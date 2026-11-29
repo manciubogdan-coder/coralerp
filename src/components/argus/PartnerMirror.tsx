@@ -18,7 +18,7 @@ type Partner = { key?: string; id: number; name: string; group?: string | null; 
 type Item = { product: { id: number; name: string; unitsPerCase: number }; defaults: PriceConfig; components: SheetComponent[] };
 type ListResult = { eur: { rate: number } | null; logistics: { distribution?: Record<string, PriceConfig | null> }; rules?: { rules: any }; items: Array<Item | { product: { id: number; name: string }; error: string }> };
 type Sheet = ReturnType<typeof configuredSheet>["sheet"];
-type Line = { a: Article; ppp?: number | null; sheet: Sheet | null; m: ReturnType<typeof mirrorLine> | null; error?: string };
+type Line = { a: Article; source?: { item: Item; result: ListResult }; ppp?: number | null; sheet: Sheet | null; m: ReturnType<typeof mirrorLine> | null; error?: string };
 type Row = { p: Partner; lines: Line[]; error?: string; sales: number; actual: number; proposedRevenue: number; proposed: number; covered: number; missing: number };
 
 const PERIODS = [["1", "Ultima lună"], ["3", "3 luni"], ["6", "6 luni"], ["12", "1 an"], ["custom", "Personalizat"]] as const;
@@ -33,8 +33,8 @@ export const MONTHS_RO = ["Ianuarie", "Februarie", "Martie", "Aprilie", "Mai", "
 /** Cost month shown and sent to price_list: by default the last whole month, like the price calculator. */
 export const defaultCostMonth = () => lastClosedMonth(new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Bucharest" }));
 
-export function sheetFor(it: Item, res: ListResult, partner: string, ym = defaultCostMonth()): Sheet {
-  const cfg: PriceConfig = { year: ym.year, month: ym.month, rawPriceMode: "annual", route: it.defaults.route, supplyBasis: "pallet", ...(it.defaults.labourLine ? { labourLine: it.defaults.labourLine } : {}), rates: { profitPct: profitFor(it.product.name, null, partner).pct }, components: {} };
+export function sheetFor(it: Item, res: ListResult, partner: string, ym = defaultCostMonth(), targets: { marginPct?: number; profitPct?: number } = {}): Sheet {
+  const cfg: PriceConfig = { year: ym.year, month: ym.month, rawPriceMode: "annual", route: it.defaults.route, supplyBasis: "pallet", ...(it.defaults.labourLine ? { labourLine: it.defaults.labourLine } : {}), rates: { profitPct: profitFor(it.product.name, null, partner).pct, ...targets }, components: {} };
   const comps = it.components.map((c) => ({ ...c, ...(c.kind === "mp" || c.kind === "marfa" ? { price: c.annualPrice ?? null } : {}) }));
   const effective = prefilledConfig({ ...it, logistics: res.logistics }, cfg);
   return configuredSheet({ ...it, components: comps }, ZERO(res.eur?.rate ?? 0), effective).sheet;
@@ -42,18 +42,18 @@ export function sheetFor(it: Item, res: ListResult, partner: string, ym = defaul
 
 function summarize(p: Partner, lines: Line[]): Row {
   const ok = lines.filter((l) => l.m);
-  const s = (f: (m: NonNullable<Line["m"]>) => number) => ok.reduce((t, l) => t + f(l.m!), 0);
+  const s = (f: (m: NonNullable<Line["m"]>) => number) => ok.reduce((t, l) => t + (l.m ? f(l.m) : 0), 0);
   return { p, lines, sales: s((m) => m.value), actual: s((m) => m.actualProfit), proposedRevenue: s((m) => m.proposedRevenue), proposed: s((m) => m.proposedProfit), covered: ok.length, missing: lines.length - ok.length };
 }
 
 /** What-if and reverse target cost for one product: the user types the price the buyer accepts. */
-function Simulator({ l }: { l: Line }) {
-  const s = l.sheet!;
+function Simulator({ l }: { l: Line & { sheet: Sheet } }) {
+  const s = l.sheet;
   const n = s.unitsPerCase || 1;
-  const [price, setPrice] = useState(n2(currentPrice(l.a, "latest").price || l.m!.actualPrice).replace(/\./g, ""));
+  const [price, setPrice] = useState(n2(currentPrice(l.a, "latest").price || (l.m?.actualPrice ?? 0)).replace(/\./g, ""));
   const v = Number(price.replace(",", "."));
   const valid = Number.isFinite(v) && v > 0;
-  const margin = priceRules().marginPct;
+  const margin = s.delivered > 0 ? Math.round(s.grossMargin / s.delivered * 10000) / 100 : 0;
   const profitPct = s.profitPct ?? priceRules().profitPct;
   const unit = valid ? profitPerPiece(s, v) : 0;
   const target = valid ? targetCost(v, s.feePct, margin, profitPct) : 0;
@@ -88,7 +88,8 @@ function Simulator({ l }: { l: Line }) {
 
 /** Pallet density / case size what-if: distribution is paid per pallet, more pieces per pallet = cheaper piece. */
 function Density({ l, margin, profitPct }: { l: Line; margin: number; profitPct: number }) {
-  const s = l.sheet!;
+  const s = l.sheet;
+  if (!s) return null;
   const n = s.unitsPerCase || 1;
   const ppp = l.ppp ?? 0;
   const dist = s.logistics / n;
@@ -188,7 +189,10 @@ export default function PartnerMirror() {
   const [partners, setPartners] = useState<Partner[] | null>(null);
   const [loaded, setLoaded] = useState<{ start: string; end: string; lastStart?: string } | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [rows, setRows] = useState<Row[]>([]);
+  const [sourceRows, setRows] = useState<Row[]>([]);
+  const [targets, setTargets] = useState<{ marginPct?: number; profitPct?: number }>({});
+  const [targetDrafts, setTargetDrafts] = useState<{ marginPct?: string; profitPct?: string }>({});
+  const [targetError, setTargetError] = useState<string | null>(null);
   const [progress, setProgress] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<Set<number>>(new Set());
@@ -197,6 +201,23 @@ export default function PartnerMirror() {
   const [basis, setBasis] = useState<PriceBasis>("latest");
   const [costMonth, setCostMonth] = useState(defaultCostMonth);
   const thisYear = new Date().getFullYear();
+  const rows = useMemo(() => sourceRows.map((r) => ({ ...summarize(r.p, r.lines.map((l) => {
+    if (!l.source) return l;
+    const sheet = sheetFor(l.source.item, l.source.result, r.p.name, costMonth, targets);
+    return { ...l, sheet, m: sheet.complete ? mirrorLine(sheet, l.a.qty, l.a.value) : null };
+  })), error: r.error })), [sourceRows, costMonth, targets]);
+  const editTarget = (key: "marginPct" | "profitPct", draft: string) => {
+    const drafts = { ...targetDrafts, [key]: draft };
+    setTargetDrafts(drafts);
+    const marginPct = Number((drafts.marginPct ?? String(priceRules().marginPct)).replace(",", "."));
+    const profitPct = Number((drafts.profitPct ?? String(priceRules().profitPct)).replace(",", "."));
+    if (Object.values(drafts).some((v) => !v.trim()) || !Number.isFinite(marginPct) || !Number.isFinite(profitPct) || marginPct < 0 || profitPct < 0 || marginPct > 95 || profitPct > 89 || marginPct + profitPct > 95) {
+      setTargetError("Introdu procente pozitive sau zero, cu marja brută + profitabilitatea de cel mult 95%. Ultimul calcul valid rămâne afișat.");
+      return;
+    }
+    setTargetError(null);
+    setTargets({ ...(drafts.marginPct != null ? { marginPct } : {}), ...(drafts.profitPct != null ? { profitPct } : {}) });
+  };
 
   const range = () => {
     if (period === "custom") {
@@ -245,7 +266,7 @@ export default function PartnerMirror() {
           const it = res.items.find((x) => x.product.id === a.id);
           if (!it || !isItem(it)) return { a, sheet: null, m: null, error: it && !isItem(it) ? it.error : "Fără fișă" };
           const sheet = sheetFor(it, res, p.name, costMonth);
-          return sheet.complete ? { a, ppp: it.defaults.piecesPerPallet ?? null, sheet, m: mirrorLine(sheet, a.qty, a.value) } : { a, sheet, m: null, error: `Fișă incompletă: ${[...sheet.missingInputs, ...sheet.missingPrices].slice(0, 3).join(", ")}` };
+          return sheet.complete ? { a, source: { item: it, result: res }, ppp: it.defaults.piecesPerPallet ?? null, sheet, m: mirrorLine(sheet, a.qty, a.value) } : { a, source: { item: it, result: res }, sheet, m: null, error: `Fișă incompletă: ${[...sheet.missingInputs, ...sheet.missingPrices].slice(0, 3).join(", ")}` };
         }));
       } catch (e) { return { ...summarize(p, []), error: (e as Error).message }; }
     };
@@ -324,6 +345,12 @@ export default function PartnerMirror() {
             </div>
             <Button size="sm" variant={stale ? "default" : "outline"} onClick={loadPartners} disabled={!!progress}>{progress && !rows.length && stale ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Users className="mr-1 h-4 w-4" />}{partners && !stale ? "Reîncarcă partenerii" : "Încarcă partenerii"}</Button>
           </div>
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="space-y-1"><Label htmlFor="mirror-margin" className="text-xs">Marjă brută (%)</Label><Input id="mirror-margin" className="h-8 w-28" inputMode="decimal" value={targetDrafts.marginPct ?? String(priceRules().marginPct)} onChange={(e) => editTarget("marginPct", e.target.value)} /></div>
+            <div className="space-y-1"><Label htmlFor="mirror-profit" className="text-xs">Profitabilitate țintă (%)</Label><Input id="mirror-profit" className="h-8 w-28" inputMode="decimal" value={targetDrafts.profitPct ?? String(priceRules().profitPct)} onChange={(e) => editTarget("profitPct", e.target.value)} /></div>
+            <Button size="sm" variant="outline" onClick={() => { setTargets({}); setTargetDrafts({}); setTargetError(null); }}>Valorile din reguli</Button>
+          </div>
+          {targetError && <p role="alert" className="text-xs text-destructive">{targetError}</p>}
           {partners && !stale && <>
             <Label className="text-xs">2. Alege partenerii</Label>
             <PartnerPicker partners={partners} selected={selected} setSelected={choose} />
@@ -410,7 +437,7 @@ export default function PartnerMirror() {
                       <td className={`text-right font-medium ${pj ? tone(pj.profit) : ""}`}>{pj ? n0(pj.profit) : "—"}</td>
                       <td className="text-right">{l.m && <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => setSim(sim === k ? null : k)}>Simulează</Button>}</td>
                     </tr>
-                    {sim === k && l.m && <tr><td colSpan={10} className="py-2"><Simulator l={l} /></td></tr>}
+                    {sim === k && l.m && <tr><td colSpan={10} className="py-2">{l.sheet && <Simulator l={{ ...l, sheet: l.sheet }} />}</td></tr>}
                   </Fragment>;
                 })}</tbody>
               </table>
