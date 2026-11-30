@@ -40,6 +40,7 @@ import TaskuriPage from "./pages/TaskuriPage";
 import NotifRulesPage from "./pages/NotifRulesPage";
 import ForecastPage from "./pages/dashboard/ForecastPage";
 import NomenclatoarePage from "./pages/NomenclatoarePage";
+import IncomingGoodsPage from "./pages/IncomingGoodsPage";
 import NotFound from "./pages/NotFound";
 import AppSidebar from "./components/AppSidebar";
 import InventoryOverviewPage from "./pages/InventoryPage";
@@ -222,6 +223,7 @@ const AppShell = () => {
                     </ProtectedRoute>
                   }
                 />
+                <Route path="/depozit-mp/marfa-de-primit" element={<ProtectedRoute requireDepartment="depozit_mp"><ForceInventoryType type="materii-prime"><IncomingGoodsPage /></ForceInventoryType></ProtectedRoute>} />
                 <Route path="/depozit-mp/forecast" element={<Navigate to="/achizitii" replace />} />
 
                 {/* ========== DEPOZIT AMBALAJE ========== */}
@@ -245,6 +247,7 @@ const AppShell = () => {
                     </ProtectedRoute>
                   }
                 />
+                <Route path="/depozit-ambalaje/marfa-de-primit" element={<ProtectedRoute requireDepartment="depozit_ambalaje"><ForceInventoryType type="ambalaje"><IncomingGoodsPage /></ForceInventoryType></ProtectedRoute>} />
                 <Route path="/depozit-ambalaje/forecast" element={<Navigate to="/achizitii" replace />} />
 
                 {/* ========== ETICHETE ========== */}
@@ -268,6 +271,7 @@ const AppShell = () => {
                     </ProtectedRoute>
                   }
                 />
+                <Route path="/etichete/marfa-de-primit" element={<ProtectedRoute requireDepartment="etichete"><ForceInventoryType type="etichete"><IncomingGoodsPage /></ForceInventoryType></ProtectedRoute>} />
                 <Route path="/etichete/forecast" element={<Navigate to="/achizitii" replace />} />
                 <Route
                   path="/productie"

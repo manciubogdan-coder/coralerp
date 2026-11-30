@@ -73,6 +73,7 @@ const GROUPS: DeptGroup[] = [
     items: [
       { name: 'Stoc MP', icon: Package, path: '/depozit-mp' },
       { name: 'Recepție MP', icon: ClipboardCheck, path: '/depozit-mp/receptie' },
+      { name: 'Marfă de primit', icon: Truck, path: '/depozit-mp/marfa-de-primit' },
       { name: 'Nomenclatoare', icon: Layers, path: '/depozit-mp/nomenclatoare' },
     ],
   },
@@ -81,6 +82,7 @@ const GROUPS: DeptGroup[] = [
     label: 'Depozit Ambalaje',
     items: [
       { name: 'Stoc Ambalaje', icon: Boxes, path: '/depozit-ambalaje' },
+      { name: 'Marfă de primit', icon: Truck, path: '/depozit-ambalaje/marfa-de-primit' },
       { name: 'Nomenclatoare', icon: Layers, path: '/depozit-ambalaje/nomenclatoare' },
     ],
   },
@@ -89,6 +91,7 @@ const GROUPS: DeptGroup[] = [
     label: 'Etichete',
     items: [
       { name: 'Stoc Etichete', icon: Tag, path: '/etichete' },
+      { name: 'Marfă de primit', icon: Truck, path: '/etichete/marfa-de-primit' },
       { name: 'Nomenclatoare', icon: Layers, path: '/etichete/nomenclatoare' },
     ],
   },
