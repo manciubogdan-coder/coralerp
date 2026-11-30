@@ -16,6 +16,7 @@ import { TuburiFolieStock } from "@/components/inventory/TuburiFolieStock";
 import HusePaleti from "@/components/inventory/HusePaleti";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import PrereceptieView from "@/components/inventory/PrereceptieView";
+import IncomingGoodsPage from "@/pages/IncomingGoodsPage";
 
 const InventoryManagement = () => {
   const { inventoryType } = useInventoryType();
@@ -105,6 +106,7 @@ const InventoryManagement = () => {
           <TabsTrigger value="inventory" className="flex-shrink-0 text-xs md:text-sm">Stoc Curent</TabsTrigger>
           <TabsTrigger value="transfers" className="flex-shrink-0 text-xs md:text-sm">Istoric Transferuri</TabsTrigger>
           <TabsTrigger value="prereceptie" className="flex-shrink-0 text-xs md:text-sm">Prerecepție</TabsTrigger>
+          <TabsTrigger value="incoming" className="flex-shrink-0 text-xs md:text-sm">Marfă de primit</TabsTrigger>
           <TabsTrigger value="receptions" className="flex-shrink-0 text-xs md:text-sm">Istoric Recepții</TabsTrigger>
           <TabsTrigger value="daily-stock" className="flex-shrink-0 text-xs md:text-sm">Stoc Început Zi</TabsTrigger>
           <TabsTrigger value="daily-quality" className="flex-shrink-0 text-xs md:text-sm">Stoc Zilnic Calitate</TabsTrigger>
@@ -146,6 +148,10 @@ const InventoryManagement = () => {
           </div>
         </TabsContent>
         
+        <TabsContent value="incoming">
+          <IncomingGoodsPage />
+        </TabsContent>
+
         <TabsContent value="prereceptie">
           <div className="bg-white rounded-lg shadow-md p-4">
             <PrereceptieView key={refreshKey} />
