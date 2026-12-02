@@ -36,6 +36,7 @@ interface Props {
 }
 
 interface Row {
+  code?: string | null;
   key: string;
   productId: string | null;
   name: string;
@@ -493,6 +494,7 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
         const name = p?.name || v.name;
         const bufferDetail = sevenDayBuffer(actualByProduct[p?.id] || {}, todayStr);
         return {
+          code: p?.cod_produs || p?.product_code || null,
           qualityLoss: qualityByProduct[p?.id] || {},
           commitments: commitments[p?.id] || {}, snapshots: snapshotsByProduct[p?.id] || {},
           received: receivedByProduct[p?.id] || {}, outbound: outboundByProduct[p?.id] || {},
@@ -576,7 +578,7 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
   const filtered = useMemo(() => {
     if (!searchTerm) return rows;
     const s = searchTerm.toLowerCase();
-    return rows.filter((r) => r.name.toLowerCase().includes(s));
+    return rows.filter((r) => r.name.toLowerCase().includes(s) || (r.code || "").toLowerCase().includes(s));
   }, [rows, searchTerm]);
 
   const grouped = useMemo(() => {
@@ -765,7 +767,7 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
   const exportExcel = () => {
     if (view === "proiectie") {
       const data = filtered.map((r) => {
-        const line: Record<string, string | number> = { Material: r.name, "U.M.": r.unit };
+        const line: Record<string, string | number> = { Material: r.name, ...(r.code ? { Cod: r.code } : {}), "U.M.": r.unit };
         const values = projection.get(r.key);
         projCols.forEach((c) => {
           const date = weekly ? `Săpt. ${format(c.first, "dd.MM")}–${format(c.last, "dd.MM.yyyy")}` : format(c.first, "dd.MM.yyyy");
@@ -1137,6 +1139,7 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
                             <button type="button" onClick={() => setGapKey(r.key)} className={cn("text-left hover:underline", issues && "text-destructive")} title="Vezi de unde vine diferența de stoc">
                               {issues && "⚠ "}{r.name}
                             </button>
+                            {r.code ? <span className="block text-[10px] font-normal font-mono text-muted-foreground">Cod: {r.code}</span> : null}
                             {issues ? (
                               <button type="button" onClick={() => setGapKey(r.key)} className="block text-left text-[10px] font-normal text-destructive hover:underline max-w-[180px]">
                                 {issues[0].text}
