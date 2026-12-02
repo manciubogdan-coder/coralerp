@@ -55,9 +55,11 @@ const moveText = (m: TruckMove, day: string) => m.to === day
 const Block: React.FC<{ icon: React.ReactNode; title: string; hint: string; items: TruckItem[] }> = ({ icon, title, hint, items }) => {
   const list = truckLines(items);
   const total = list.reduce((s, l) => s + (l.ordered + l.toOrder) / l.per, 0);
+  const ordPal = list.reduce((s, l) => s + l.ordered / l.per, 0);
   return (
     <div className="rounded-md border p-3">
       <div className="flex items-center gap-2 font-medium">{icon}{title}<span className="ml-auto text-lg tabular-nums">{p1(total)} pal</span></div>
+      <p className="text-xs tabular-nums text-muted-foreground">comandat {p1(ordPal)} pal · propus {p1(total - ordPal)} pal</p>
       <p className="text-xs text-muted-foreground mb-2">{hint}</p>
       {list.length === 0 ? <p className="text-sm text-muted-foreground">—</p> : (
         <div className="space-y-1 text-sm">{list.map((l) => (
@@ -143,13 +145,13 @@ const TruckComposer: React.FC<{ rows: any[]; today: string; onOrdered?: () => vo
       <CardContent className="space-y-3">
         {weeks.map((w, wi) => {
           const live = w.filter((d) => d.status !== 'merged');
-          const sum = live.reduce((s, d) => s + d.pallets, 0); const cap = live.filter((d) => d.pallets > 0).length * TRUCK_MAX;
+          const sum = live.reduce((s, d) => s + d.pallets, 0); const ordSum = live.reduce((s, d) => s + d.ordered, 0); const cap = live.filter((d) => d.pallets > 0).length * TRUCK_MAX;
           return (
           <div key={w[0].day} className="space-y-1">
             <div className="flex flex-wrap gap-x-3 text-xs">
               <span className="font-medium text-muted-foreground">{wi === 0 ? 'Săptămâna aceasta' : wi === 1 ? 'Săptămâna viitoare' : 'Mai departe'}</span>
               <span className={cn('tabular-nums', sum > cap + 0.05 ? 'text-destructive font-medium' : 'text-muted-foreground')}>
-                {p1(sum)} pal în total · {live.filter((d) => d.pallets > 0).length} camioane duc cel mult {cap} pal{sum > cap + 0.05 ? ` · ${p1(sum - cap)} pal nu încap în câte un camion pe zi` : ''}
+                {p1(sum)} pal în total (comandat {p1(ordSum)} · propus {p1(sum - ordSum)}) · {live.filter((d) => d.pallets > 0).length} camioane duc cel mult {cap} pal{sum > cap + 0.05 ? ` · ${p1(sum - cap)} pal nu încap în câte un camion pe zi` : ''}
               </span>
             </div>
             <div className="grid grid-cols-3 md:grid-cols-6 gap-2">
@@ -158,6 +160,7 @@ const TruckComposer: React.FC<{ rows: any[]; today: string; onOrdered?: () => vo
                   className={cn('rounded-md border-2 p-2 text-left transition-shadow', TONE[d.status], day === d.day && 'ring-2 ring-ring')}>
                   <div className="text-xs text-muted-foreground">{dLabel(d.day)} <span className="text-[10px]">· pt. {covers(d.day)}</span></div>
                   <div className="text-2xl font-semibold tabular-nums leading-tight">{d.status === 'merged' ? '—' : p1(d.pallets)}<span className="text-xs font-normal"> pal</span></div>
+                  {d.status !== 'merged' && d.pallets > 0 && <div className="text-[11px] tabular-nums"><span className="font-medium">comandat {p1(d.ordered)}</span> · propus {p1(d.pallets - d.ordered)}</div>}
                   <div className="text-xs font-medium">{statusText(d)}</div>
                   {d.edited && <div className="text-[11px] font-medium text-primary">modificat de tine</div>}
                   {[...d.movesIn, ...d.movesOut].map((m) => <div key={m.id} className="text-[11px] text-muted-foreground">{moveText(m, d.day)}</div>)}
