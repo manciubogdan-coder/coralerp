@@ -7,7 +7,7 @@ import { useCollaborationAlerts } from '@/contexts/CollaborationAlertsContext';
 import { useEvidentaAndradaAccess } from '@/hooks/use-evidenta-andrada-access';
 import { useTractionTrackerAccess } from '@/hooks/use-traction-tracker-access';
 import { DEPARTMENTS } from '@/lib/departments';
-import { ShieldAlert, MessageSquare, ListTodo, Bell, ClipboardList, Target } from 'lucide-react';
+import { ShieldAlert, MessageSquare, ListTodo, Bell, ClipboardList, Target, BarChart3 } from 'lucide-react';
 
 interface CollabTile {
   label: string;
@@ -18,6 +18,12 @@ interface CollabTile {
 }
 
 const COLLAB_TILES: CollabTile[] = [
+  {
+    label: 'Rapoarte',
+    description: 'Toate rapoartele, explicate: ce arată, când le folosești și unde sunt.',
+    rootPath: '/rapoarte',
+    icon: BarChart3,
+  },
   {
     label: 'Chat',
     description: 'Mesaje directe, grupuri și canale de departament.',

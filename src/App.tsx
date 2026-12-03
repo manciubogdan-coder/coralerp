@@ -34,6 +34,7 @@ import CalitateHub from "./pages/CalitateHub";
 import EvidentaAndradaHub from "./pages/EvidentaAndradaHub";
 import TractionTrackerHub from "./pages/TractionTrackerHub";
 import EvidentaDocumenteHub from "./pages/EvidentaDocumenteHub";
+import ReportsCenterPage from "./pages/ReportsCenterPage";
 import VanzariHub from "./pages/VanzariHub";
 import ChatPage from "./pages/ChatPage";
 import TaskuriPage from "./pages/TaskuriPage";
@@ -164,6 +165,7 @@ const AppShell = () => {
 
                 {/* ========== PROFIL ========== */}
                 <Route path="/profil" element={<ProfilePage />} />
+                <Route path="/rapoarte" element={<ReportsCenterPage />} />
 
                 {/* ========== ACHIZIȚII ========== */}
                 <Route
