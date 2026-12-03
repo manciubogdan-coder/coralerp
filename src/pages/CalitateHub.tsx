@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { ShieldCheck, Package, Boxes, Tag } from "lucide-react";
+import { ShieldCheck, Package, Boxes, Tag, RotateCcw, Loader2 } from "lucide-react";
 import { ForceInventoryType, type InventoryType } from "@/context/inventory-type";
 import { DailyStockGroupView } from "@/components/inventory/DailyStockGroupView";
 import DailyStockQuality from "@/components/inventory/DailyStockQuality";
@@ -13,12 +13,22 @@ import SupplierAnalyticsReport from "@/components/inventory/SupplierAnalyticsRep
 import MarfaRestocataView from "@/components/productie/MarfaRestocataView";
 import BackToHubButton from "@/components/BackToHubButton";
 
+const ReturnsReportPage = React.lazy(() => import("@/pages/ReturnsReportPage"));
+
 type DepotKey = "materii-prime" | "ambalaje" | "etichete";
+type HubTab = DepotKey | "retururi";
 
 const DEPOTS: { key: DepotKey; label: string; type: InventoryType; icon: typeof Package }[] = [
   { key: "materii-prime", label: "Materii Prime", type: "materii-prime", icon: Package },
   { key: "ambalaje", label: "Ambalaje", type: "ambalaje", icon: Boxes },
   { key: "etichete", label: "Etichete", type: "etichete", icon: Tag },
+];
+
+const RETURNS_TAB = { key: "retururi" as const, label: "Retururi clienți", icon: RotateCcw };
+
+const HUB_TABS: { key: HubTab; label: string; icon: typeof Package }[] = [
+  ...DEPOTS.map((d) => ({ key: d.key as HubTab, label: d.label, icon: d.icon })),
+  RETURNS_TAB,
 ];
 
 const SUB_TABS = [
@@ -114,12 +124,12 @@ const DepotPanel: React.FC<{ type: InventoryType }> = ({ type }) => {
 };
 
 const CalitateHub: React.FC = () => {
-  const [depot, setDepot] = useState<DepotKey>(() => {
+  const [tab, setTab] = useState<HubTab>(() => {
     if (typeof window === "undefined") return "materii-prime";
-    const v = localStorage.getItem("calitate.depot") as DepotKey | null;
-    return v && DEPOTS.some((d) => d.key === v) ? v : "materii-prime";
+    const v = localStorage.getItem("calitate.depot") as HubTab | null;
+    return v && HUB_TABS.some((d) => d.key === v) ? v : "materii-prime";
   });
-  React.useEffect(() => { localStorage.setItem("calitate.depot", depot); }, [depot]);
+  React.useEffect(() => { localStorage.setItem("calitate.depot", tab); }, [tab]);
 
   return (
     <div className="container mx-auto px-2 md:px-6 py-3 md:py-6 space-y-3 md:space-y-4">
@@ -131,16 +141,16 @@ const CalitateHub: React.FC = () => {
           <div>
             <h1 className="text-2xl font-bold">Calitate</h1>
             <p className="text-sm text-muted-foreground">
-              Stocuri, calitate, consum pe loturi și recepții — pe fiecare depozit.
+              Stocuri, calitate, consum pe loturi, recepții și retururi clienți — pe fiecare depozit.
             </p>
           </div>
         </div>
         <BackToHubButton />
       </div>
 
-      <Tabs value={depot} onValueChange={(v) => setDepot(v as DepotKey)} className="w-full">
-        <TabsList className="grid w-full grid-cols-3 mb-4">
-          {DEPOTS.map((d) => {
+      <Tabs value={tab} onValueChange={(v) => setTab(v as HubTab)} className="w-full">
+        <TabsList className="grid w-full grid-cols-2 md:grid-cols-4 mb-4">
+          {HUB_TABS.map((d) => {
             const Icon = d.icon;
             return (
               <TabsTrigger key={d.key} value={d.key} className="gap-2">
@@ -155,9 +165,24 @@ const CalitateHub: React.FC = () => {
         {DEPOTS.map((d) => (
           <TabsContent key={d.key} value={d.key}>
             {/* Render-uim doar dacă e activ pentru a evita request-uri inutile */}
-            {depot === d.key && <DepotPanel type={d.type} />}
+            {tab === d.key && <DepotPanel type={d.type} />}
           </TabsContent>
         ))}
+
+        <TabsContent value="retururi">
+          {tab === "retururi" && (
+            <React.Suspense
+              fallback={
+                <div className="flex items-center justify-center py-12 text-muted-foreground">
+                  <Loader2 className="h-6 w-6 animate-spin mr-2" />
+                  Se încarcă raportul de retururi…
+                </div>
+              }
+            >
+              <ReturnsReportPage embedded />
+            </React.Suspense>
+          )}
+        </TabsContent>
       </Tabs>
     </div>
   );

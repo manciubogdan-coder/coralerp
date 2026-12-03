@@ -32,7 +32,7 @@ function presets() {
 interface Data { start: string; end: string; lag: number; returnStart: string; returnEnd: string; returns: ReturnLine[]; shipped: ShippedRow[]; shippedDays: ShippedDay[]; productionWarning?: string | null }
 type Filter = { client?: string; store?: string; art?: string; category?: string };
 
-const ReturnsReportPage: React.FC = () => {
+const ReturnsReportPage: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
   const p0 = presets()[0];
   const [start, setStart] = useState(p0.s); const [end, setEnd] = useState(p0.e);
   const [data, setData] = useState<Data | null>(null); const [loading, setLoading] = useState(false); const [err, setErr] = useState('');
@@ -129,14 +129,16 @@ const ReturnsReportPage: React.FC = () => {
   const shownLines = q ? lines.filter((l) => `${l.partner} ${l.art} ${l.reasonText} ${l.doc} ${(l.production ?? []).map((w) => `${w.operator} ${w.line} ${w.order}`).join(" ")}`.toLowerCase().includes(q)) : lines;
 
   return (
-    <div className="container mx-auto px-2 md:px-6 py-3 md:py-6 space-y-4">
-      <div className="flex items-start justify-between gap-3 flex-wrap">
-        <div>
-          <h1 className="text-2xl font-bold flex items-center gap-2"><RotateCcw className="h-6 w-6 text-primary" /> Retururi clienți</h1>
-          <p className="text-muted-foreground text-sm">Din Senior: rândurile cu minus de pe avizele de expediție, cu motivul scris în descriere.</p>
+    <div className={embedded ? "w-full space-y-4" : "container mx-auto px-2 md:px-6 py-3 md:py-6 space-y-4"}>
+      {!embedded && (
+        <div className="flex items-start justify-between gap-3 flex-wrap">
+          <div>
+            <h1 className="text-2xl font-bold flex items-center gap-2"><RotateCcw className="h-6 w-6 text-primary" /> Retururi clienți</h1>
+            <p className="text-muted-foreground text-sm">Din Senior: rândurile cu minus de pe avizele de expediție, cu motivul scris în descriere.</p>
+          </div>
+          <BackToHubButton />
         </div>
-        <BackToHubButton />
-      </div>
+      )}
 
       <Card><CardContent className="pt-4 space-y-3">
         <div className="flex flex-wrap gap-2">{presets().map((p) => <Button key={p.label} size="sm" variant={start === p.s && end === p.e ? 'default' : 'outline'} onClick={() => { setStart(p.s); setEnd(p.e); }}>{p.label}</Button>)}</div>
