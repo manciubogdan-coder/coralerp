@@ -1,49 +1,28 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { useAuth } from '@/contexts/AuthContext';
 import { useCollaborationAlerts } from '@/contexts/CollaborationAlertsContext';
 import { useEvidentaAndradaAccess } from '@/hooks/use-evidenta-andrada-access';
 import { useTractionTrackerAccess } from '@/hooks/use-traction-tracker-access';
 import { DEPARTMENTS } from '@/lib/departments';
-import { ShieldAlert, MessageSquare, ListTodo, Bell, ClipboardList, Target, BarChart3 } from 'lucide-react';
+import { ArrowUpRight, ArrowRight, Search, X, ShieldAlert, MessageSquare, ListTodo, Bell, ClipboardList, Target, BarChart3, Box, Sparkles, type LucideIcon } from 'lucide-react';
+import argusLogo from '@/assets/argus-logo.png';
 
-interface CollabTile {
-  label: string;
-  description: string;
-  rootPath: string;
-  icon: React.ComponentType<{ className?: string }>;
-  adminOnly?: boolean;
-}
-
-const COLLAB_TILES: CollabTile[] = [
-  {
-    label: 'Rapoarte',
-    description: 'Toate rapoartele și graficele într-un loc, fiecare explicat.',
-    rootPath: '/rapoarte',
-    icon: BarChart3,
-  },
-  {
-    label: 'Chat',
-    description: 'Mesaje directe, grupuri și canale de departament.',
-    rootPath: '/chat',
-    icon: MessageSquare,
-  },
-  {
-    label: 'Taskuri',
-    description: 'Kanban personal și de echipă, deadline-uri și recurențe.',
-    rootPath: '/taskuri',
-    icon: ListTodo,
-  },
-  {
-    label: 'Reguli notificări',
-    description: 'Configurează cine primește notificări la fiecare eveniment.',
-    rootPath: '/administrativ/notificari-reguli',
-    icon: Bell,
-    adminOnly: true,
-  },
+interface HomeTile { label: string; rootPath: string; icon: LucideIcon; subtitle: string; }
+const GROUPS = [
+  { title: 'Aprovizionare', caption: 'Intrări & stocuri', tone: 'supply', paths: ['/achizitii', '/depozit-mp', '/depozit-ambalaje', '/etichete'] },
+  { title: 'Fabrică', caption: 'Producție & echipamente', tone: 'factory', paths: ['/productie', '/operator', '/mentenanta', '/evidenta-andrada'] },
+  { title: 'Livrare & calitate', caption: 'Clienți & trasabilitate', tone: 'delivery', paths: ['/picking', '/vanzari', '/calitate', '/evidenta-documente'] },
+  { title: 'Management', caption: 'Coordonare & obiective', tone: 'management', paths: ['/administrativ', '/traction-tracker'] },
 ];
+const SUBTITLES: Record<string, string> = {
+  '/achizitii': 'Comenzi · Planificare', '/depozit-mp': 'Stoc · Recepții · Transferuri',
+  '/depozit-ambalaje': 'Stoc · Consum', '/etichete': 'Stoc · Loturi', '/productie': 'Planificare · Producție',
+  '/operator': 'Comenzi · Linii', '/mentenanta': 'Utilaje · Intervenții', '/picking': 'Pregătire · Expediții',
+  '/vanzari': 'Clienți · Comenzi', '/calitate': 'Recepții · Calitate', '/administrativ': 'Configurări · Utilizatori',
+  '/evidenta-documente': 'Documente · Furnizori',
+};
 
 const DepartmentHub: React.FC = () => {
   const navigate = useNavigate();
@@ -51,146 +30,100 @@ const DepartmentHub: React.FC = () => {
   const { chatUnread, taskUnread } = useCollaborationAlerts();
   const { allowed: canSeeEvidenta } = useEvidentaAndradaAccess();
   const { allowed: canSeeTraction } = useTractionTrackerAccess();
-
-  // Toate hub-urile (inclusiv Calitate și Operator) provin din DEPARTMENTS;
-  // tile-ul apare doar dacă userul are rolul corespunzător (sau e admin).
-  const accessible = DEPARTMENTS.filter((d) => hasDepartment(d.id));
-
-  const collab = COLLAB_TILES.filter((t) => !t.adminOnly || isAdmin);
+  const [query, setQuery] = useState('');
+  // Keep the existing permission sources: this is a presentation-only redesign.
+  const tiles: HomeTile[] = DEPARTMENTS.filter(d => hasDepartment(d.id)).map(d => ({
+    label: d.label, rootPath: d.rootPath, icon: d.icon, subtitle: SUBTITLES[d.rootPath] ?? d.short,
+  }));
+  if (canSeeEvidenta) tiles.push({ label: 'Evidență Andrada', rootPath: '/evidenta-andrada', icon: ClipboardList, subtitle: 'Loturi · Rebut · Cântar' });
+  if (canSeeTraction) tiles.push({ label: 'Traction Tracker', rootPath: '/traction-tracker', icon: Target, subtitle: 'Obiective · Acțiuni' });
+  const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('ro-RO');
+  const matches = (tile: HomeTile) => normalize(`${tile.label} ${tile.subtitle}`).includes(normalize(query.trim()));
+  const groups = GROUPS.map(group => ({ ...group, tiles: tiles.filter(tile => group.paths.includes(tile.rootPath) && matches(tile)) })).filter(group => group.tiles.length > 0);
+  const collaboration = [
+    { label: 'Rapoarte', subtitle: 'Analiză & rezultate', rootPath: '/rapoarte', icon: BarChart3, count: 0 },
+    { label: 'Chat', subtitle: 'Conversații de echipă', rootPath: '/chat', icon: MessageSquare, count: chatUnread },
+    { label: 'Taskuri', subtitle: 'Activități & termene', rootPath: '/taskuri', icon: ListTodo, count: taskUnread },
+    ...(isAdmin ? [{ label: 'Reguli notificări', subtitle: 'Evenimente & destinatari', rootPath: '/administrativ/notificari-reguli', icon: Bell, count: 0 }] : []),
+  ].filter(matches);
+  const canSeeManagement = hasDepartment('administrativ');
+  const date = new Intl.DateTimeFormat('ro-RO', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Bucharest' }).format(new Date());
+  const noResults = groups.length === 0 && collaboration.length === 0;
 
   return (
-    <div className="container mx-auto py-6 space-y-8">
-      <div>
-        <h1 className="text-2xl font-bold">Coral ERP</h1>
-        <p className="text-muted-foreground">
-          Bun venit{profile?.name ? `, ${profile.name}` : ''}. Selectează un departament pentru a începe.
-        </p>
-      </div>
-
-      {accessible.length === 0 && !canSeeEvidenta && !canSeeTraction ? (
-        <Card>
-          <CardContent className="py-10 flex flex-col items-center text-center gap-3">
-            <ShieldAlert className="h-10 w-10 text-amber-500" />
-            <p className="text-lg font-medium">Nu ai încă acces la niciun departament</p>
-            <p className="text-sm text-muted-foreground max-w-md">
-              Roagă un administrator să-ți atribuie cel puțin un rol din pagina
-              <span className="font-mono"> /administrativ/users</span>.
-            </p>
-          </CardContent>
-        </Card>
-      ) : (
-        <div>
-          <h2 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide mb-3">
-            Departamente
-          </h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {accessible.map((dept) => {
-              const Icon = dept.icon;
-              return (
-                <Card
-                  key={`${dept.id}-${dept.rootPath}`}
-                  onClick={() => navigate(dept.rootPath)}
-                  className="cursor-pointer hover:border-primary transition-colors"
-                >
-                  <CardHeader>
-                    <div className="flex items-center gap-3">
-                      <div className="p-2 rounded-md bg-primary/10 text-primary">
-                        <Icon className="h-6 w-6" />
-                      </div>
-                      <CardTitle className="text-lg">{dept.label}</CardTitle>
-                    </div>
-                  </CardHeader>
-                  <CardContent>
-                    <CardDescription>{dept.description}</CardDescription>
-                  </CardContent>
-                </Card>
-              );
-            })}
-            {canSeeEvidenta && (
-              <Card
-                key="evidenta-andrada"
-                onClick={() => navigate('/evidenta-andrada')}
-                className="cursor-pointer hover:border-primary transition-colors"
-              >
-                <CardHeader>
-                  <div className="flex items-center gap-3">
-                    <div className="p-2 rounded-md bg-primary/10 text-primary">
-                      <ClipboardList className="h-6 w-6" />
-                    </div>
-                    <CardTitle className="text-lg">Evidență Andrada</CardTitle>
-                  </div>
-                </CardHeader>
-                <CardContent>
-                  <CardDescription>
-                    Evidență loturi pe producători: rebut, pierdere tehnologică și cântar.
-                  </CardDescription>
-                </CardContent>
-              </Card>
-            )}
-            {canSeeTraction && (
-              <Card
-                key="traction-tracker"
-                onClick={() => navigate('/traction-tracker')}
-                className="cursor-pointer hover:border-primary transition-colors"
-              >
-                <CardHeader>
-                  <div className="flex items-center gap-3">
-                    <div className="p-2 rounded-md bg-primary/10 text-primary">
-                      <Target className="h-6 w-6" />
-                    </div>
-                    <CardTitle className="text-lg">Traction Tracker</CardTitle>
-                  </div>
-                </CardHeader>
-                <CardContent>
-                  <CardDescription>
-                    Dashboard management: obiective strategice, KPI-uri și acțiuni pe departament.
-                  </CardDescription>
-                </CardContent>
-              </Card>
-            )}
+    <div className="command-home">
+      <div className="command-inner">
+        <header className="command-heading">
+          <div>
+            <div className="command-eyebrow"><span className="command-mark" /> SPAȚIUL TĂU DE LUCRU</div>
+            <h1>Coral ERP<span className="command-title-dot">.</span></h1>
+            <p className="command-greeting">Bun venit{profile?.name ? `, ${profile.name}` : ''}<span className="hidden sm:inline"> — {date}</span></p>
           </div>
-        </div>
-      )}
+          <div className="command-search">
+            <Search className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <input aria-label="Caută un modul" placeholder="Caută un modul…" value={query} onChange={e => setQuery(e.target.value)} />
+            {query && <Button variant="ghost" size="icon-xs" onClick={() => setQuery('')} aria-label="Șterge căutarea"><X /></Button>}
+          </div>
+        </header>
 
-      <div>
-        <h2 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide mb-3">
-          Colaborare
-        </h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {collab.map((t) => {
-            const Icon = t.icon;
-            const unread = t.rootPath === '/chat' ? chatUnread : t.rootPath === '/taskuri' ? taskUnread : 0;
-            return (
-              <Card
-                key={t.rootPath}
-                onClick={() => navigate(t.rootPath)}
-                className="cursor-pointer hover:border-primary transition-colors"
-              >
-                <CardHeader>
-                  <div className="flex items-center gap-3">
-                    <div className="p-2 rounded-md bg-primary/10 text-primary">
-                      <Icon className="h-6 w-6" />
-                    </div>
-                    <CardTitle className="text-lg flex items-center gap-2">
-                      {t.label}
-                      {unread > 0 && (
-                        <Badge className="bg-destructive text-destructive-foreground border-0">
-                          {unread > 99 ? '99+' : unread}
-                        </Badge>
-                      )}
-                    </CardTitle>
-                  </div>
-                </CardHeader>
-                <CardContent>
-                  <CardDescription>{t.description}</CardDescription>
-                </CardContent>
-              </Card>
-            );
-          })}
-        </div>
+        {canSeeManagement && !query.trim() && (
+          <section className="command-feature-row" aria-label="Viziune și Argus">
+            <div className="command-feature-main">
+              <div className="command-feature-icon"><Box className="h-6 w-6" /></div>
+              <div className="min-w-0"><span className="command-eyebrow">PERSPECTIVA DE ANSAMBLU</span><h2>Fabrica, într-o altă dimensiune.</h2></div>
+              <Button variant="outline" className="command-launch" onClick={() => navigate('/administrativ/viziune')}>Viziune 3D <ArrowUpRight /></Button>
+            </div>
+            <Button variant="ghost" className="command-argus" onClick={() => navigate('/administrativ/argus')}>
+              <img src={argusLogo} alt="" className="h-10 w-10 rounded-md object-contain" />
+              <span className="text-left"><span className="block text-base font-semibold">Argus</span><span className="command-muted text-xs">Inteligență de business</span></span>
+              <ArrowUpRight className="ml-auto" />
+            </Button>
+          </section>
+        )}
+
+        <section aria-label="Departamente" className="command-workspace">
+          <div className="command-section-heading"><h2>Departamentele tale</h2><span>{tiles.length.toString().padStart(2, '0')} module</span></div>
+          {tiles.length === 0 && !query && <div className="command-empty"><ShieldAlert className="h-6 w-6" /><p>Nu ai încă acces la niciun departament. Un administrator îți poate atribui accesul.</p></div>}
+          <div className={`command-groups ${groups.length <= 2 ? 'command-groups-compact' : ''}`}>
+            {groups.map((group, index) => (
+              <section key={group.tone} className={`command-group command-tone-${group.tone}`}>
+                <div className="command-group-heading">
+                  <span className="command-group-number">{(index + 1).toString().padStart(2, '0')}</span>
+                  <div><h3>{group.title}</h3><p>{group.caption}</p></div>
+                  <ArrowRight className="ml-auto h-4 w-4 command-muted" aria-hidden="true" />
+                </div>
+                <div className="space-y-2.5">
+                  {group.tiles.map(tile => {
+                    const Icon = tile.icon;
+                    return <Button key={tile.rootPath} variant="ghost" className="command-tile group" onClick={() => navigate(tile.rootPath)}>
+                      <span className="command-tile-icon"><Icon className="h-5 w-5" /></span>
+                      <span className="min-w-0 flex-1 text-left"><span className="command-tile-title">{tile.label}</span><span className="command-tile-subtitle">{tile.subtitle}</span></span>
+                      <ArrowUpRight className="command-tile-arrow" />
+                    </Button>;
+                  })}
+                </div>
+              </section>
+            ))}
+          </div>
+        </section>
+
+        <section className="command-collaboration" aria-label="Colaborare și rapoarte">
+          <div className="command-section-heading"><h2>În legătură cu echipa</h2><Sparkles className="h-4 w-4 command-muted" aria-hidden="true" /></div>
+          <div className="command-collab-grid">
+            {collaboration.map(tile => {
+              const Icon = tile.icon;
+              return <Button key={tile.rootPath} variant="ghost" className="command-collab-tile" onClick={() => navigate(tile.rootPath)}>
+                <Icon className="h-5 w-5 shrink-0" />
+                <span className="min-w-0 text-left"><span className="block font-semibold">{tile.label}</span><span className="command-muted block text-xs mt-1">{tile.subtitle}</span></span>
+                {tile.count > 0 ? <span className="command-unread ml-auto">{tile.count > 99 ? '99+' : tile.count}</span> : <ArrowUpRight className="ml-auto command-muted" />}
+              </Button>;
+            })}
+          </div>
+        </section>
+        {noResults && query && <div className="command-empty"><Search className="h-5 w-5" /><p>Niciun modul găsit pentru „{query}”.</p><Button variant="ghost" onClick={() => setQuery('')}>Resetează</Button></div>}
+        <footer className="command-footer"><span>CORAL <span className="command-muted">/</span> ERP</span><span>Oameni. Procese. Perspective.</span></footer>
       </div>
     </div>
   );
 };
-
 export default DepartmentHub;
