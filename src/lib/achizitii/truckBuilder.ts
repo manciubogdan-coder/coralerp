@@ -26,6 +26,14 @@ export const HORIZON = 14;
 
 /** Trucks from Italy load Mon–Sat and arrive the next day: Tuesday to Sunday (no Monday arrival). */
 export const isArrivalDay = (d: string) => isoWeekday(d) !== 1;
+/** Saved deliveries take precedence over the weekly timetable, including exceptional Mondays. */
+export function arrivalDayForOrders(rows: Pick<RadarRow, 'orderedPerDate'>[], base = isArrivalDay, extraDays: string[] = []) {
+  const dates = new Set(extraDays);
+  rows.forEach((r) => Object.entries(r.orderedPerDate || {}).forEach(([day, qty]) => {
+    if (qty > 0) dates.add(day);
+  }));
+  return (day: string) => base(day) || dates.has(day);
+}
 /** Truck that must bring the goods for production on `day`: the last arrival before that day. */
 export function arrivalFor(day: string, isArrival: (d: string) => boolean = isArrivalDay): string {
   let d = addDays(day, -1);
@@ -111,10 +119,12 @@ export interface ComposeOptions {
   /** Move ids the buyer turned down ("Nu muta"). */
   refused?: Set<string>;
   arrivalDay?: (d: string) => boolean;
+  extraArrivals?: string[];
 }
 
 export function composeWeek(rows: RadarRow[], today: string, opts: ComposeOptions = {}): TruckDay[] {
-  const { horizon = HORIZON, min = TRUCK_MIN, max = TRUCK_MAX, refused = new Set<string>(), arrivalDay = isArrivalDay } = opts;
+  const { horizon = HORIZON, min = TRUCK_MIN, max = TRUCK_MAX, refused = new Set<string>() } = opts;
+  const arrivalDay = arrivalDayForOrders(rows, opts.arrivalDay, opts.extraArrivals);
   const days = range(today, horizon + LOOK_DAYS + 5);
   const loading = days.filter(arrivalDay);
   if (!loading.length) return [];
@@ -173,7 +183,8 @@ export function composeWeek(rows: RadarRow[], today: string, opts: ComposeOption
     const p = pal(bucket.get(d)!);
     const prev = visible[k - 1];
     const id = `merge:${d}>${prev}`;
-    if (p <= EPS || p >= TINY || !prev || merged.has(prev) || refused.has(id) || dayDiff(prev, d) > 2) return;
+    if (p <= EPS || p >= TINY || !prev || merged.has(prev) || refused.has(id) || dayDiff(prev, d) > 2
+      || bucket.get(d)?.some((i) => i.ordered) || noNorm.get(d)?.size) return;
     // No room on the previous truck: first make room by sending its sturdy goods one truck earlier.
     const excess = pal(bucket.get(prev)!) + p - max;
     const before = visible[k - 2];

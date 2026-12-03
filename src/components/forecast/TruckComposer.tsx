@@ -2,9 +2,13 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Calendar } from '@/components/ui/calendar';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { format } from 'date-fns';
+import { ro } from 'date-fns/locale';
 import { Truck, Leaf, Package, ArrowRightLeft, Pencil, Download, ShoppingCart, Plus, Trash2, RotateCcw, Check } from 'lucide-react';
 import {
-  arrivalFor, composeWeek, isSturdy, orderDeadline, summarizeTruck, truckLines, TINY, TRUCK_MAX, TRUCK_MIN,
+  arrivalFor, arrivalDayForOrders, composeWeek, isArrivalDay, isSturdy, orderDeadline, summarizeTruck, truckLines, TINY, TRUCK_MAX, TRUCK_MIN,
   type TruckDay, type TruckItem, type TruckMove,
 } from '@/lib/achizitii/truckBuilder';
 import { addDays, isoWeekday } from '@/lib/achizitii/truckRadar';
@@ -21,7 +25,7 @@ const dLabel = (d: string) => `${wd(d)} ${d.slice(8, 10)}.${d.slice(5, 7)}`;
 const norm = (s: string) => s.trim().toLowerCase();
 
 /** Production days a truck arriving on `d` brings goods for (e.g. Sunday → Lu, Ma). */
-const covers = (d: string) => Array.from({ length: 7 }, (_, i) => addDays(d, i + 1)).filter((p) => arrivalFor(p) === d).map(wd).join(', ');
+const covers = (d: string, arrivalDay: (day: string) => boolean) => Array.from({ length: 7 }, (_, i) => addDays(d, i + 1)).filter((p) => arrivalFor(p, arrivalDay) === d).map(wd).join(', ');
 
 /** A line of a truck the buyer edited by hand (replaces the proposed "to order" goods of that truck). */
 interface EditLine { id: string; name: string; kg: number; due?: string }
@@ -80,9 +84,16 @@ const TruckComposer: React.FC<{ rows: any[]; today: string; onOrdered?: () => vo
   const [editing, setEditing] = useState(false);
   const [ordering, setOrdering] = useState(false);
   const [day, setDay] = useState<string | null>(null);
+  const [calendarOpen, setCalendarOpen] = useState(false);
   useEffect(() => { try { localStorage.setItem(STORE, JSON.stringify(edits)); } catch { /* storage full or blocked */ } }, [edits]);
 
-  const week = useMemo(() => composeWeek(rows, today, { refused }), [rows, today, refused]);
+  const extraArrivals = useMemo(() => Object.keys(edits).filter((d) => d >= today), [edits, today]);
+  const arrivalDay = useMemo(() => arrivalDayForOrders(rows, isArrivalDay, extraArrivals), [rows, extraArrivals]);
+  const week = useMemo(() => {
+    const last = extraArrivals.reduce((a, b) => a > b ? a : b, addDays(today, 13));
+    const horizon = Math.min(90, Math.max(14, Math.round((Date.parse(last) - Date.parse(today)) / 86400000) + 1));
+    return composeWeek(rows, today, { refused, extraArrivals, horizon });
+  }, [rows, today, refused, extraArrivals]);
   const kgRows = useMemo(() => rows.filter((r) => r.productId && ((r.unit || 'kg').toLowerCase() === 'kg' || palletQuantityFor(r.name, r.unit))), [rows]);
   const rowByName = useMemo(() => new Map(kgRows.map((r) => [norm(r.name), r])), [kgRows]);
   const rowByKey = useMemo(() => new Map(kgRows.map((r) => [r.key, r])), [kgRows]);
@@ -124,7 +135,7 @@ const TruckComposer: React.FC<{ rows: any[]; today: string; onOrdered?: () => vo
     setEditing(true);
   };
   const resetEdit = (d: string) => { setEdits((e) => { const n = { ...e }; delete n[d]; return n; }); setEditing(false); };
-  const sheetOf = (v: View): TruckSheet => ({ day: v.day, covers: covers(v.day), deadline: orderDeadline(v.day), lines: truckLines(v.items),
+  const sheetOf = (v: View): TruckSheet => ({ day: v.day, covers: covers(v.day, arrivalDay), deadline: orderDeadline(v.day), lines: truckLines(v.items),
     noNorm: [...v.noNorm, ...v.extra.map((x) => `${x.name} ${kg(x.kg)}`)], edited: v.edited });
   const orderLines = (v: View): TruckOrderLine[] => [
     ...truckLines(v.items).filter((l) => l.toOrder > 0 && rowByKey.get(l.key)).map((l) => ({ key: l.key, productId: rowByKey.get(l.key).productId, name: l.name, unit: l.unit || 'kg', kg: l.toOrder })),
@@ -136,11 +147,25 @@ const TruckComposer: React.FC<{ rows: any[]; today: string; onOrdered?: () => vo
       <CardHeader className="pb-2">
         <div className="flex flex-wrap items-center gap-2">
           <CardTitle className="text-base flex items-center gap-2"><Truck className="h-5 w-5" /> Camioane — următoarele 2 săptămâni</CardTitle>
+          <Popover open={calendarOpen} onOpenChange={setCalendarOpen}>
+            <PopoverTrigger asChild><Button size="sm" variant="outline"><Plus className="h-4 w-4 mr-1" /> Alege ziua camionului</Button></PopoverTrigger>
+            <PopoverContent className="w-auto p-0" align="start">
+              <Calendar mode="single" locale={ro} defaultMonth={new Date(`${day || today}T12:00:00`)}
+                selected={day ? new Date(`${day}T12:00:00`) : undefined}
+                disabled={(d) => format(d, 'yyyy-MM-dd') < today || format(d, 'yyyy-MM-dd') > addDays(today, 89)}
+                onSelect={(d) => {
+                  if (!d) return;
+                  const selectedDay = format(d, 'yyyy-MM-dd');
+                  setEdits((e) => ({ ...e, [selectedDay]: e[selectedDay] || [] }));
+                  setDay(selectedDay); setEditing(true); setCalendarOpen(false);
+                }} initialFocus className="pointer-events-auto" />
+            </PopoverContent>
+          </Popover>
           <Button size="sm" variant="outline" className="ml-auto" onClick={() => exportTrucks(views.filter((v) => v.status !== 'merged' && v.pallets > 0).map(sheetOf), `Camioane_${today.replace(/-/g, '')}.xlsx`)}>
             <Download className="h-4 w-4 mr-1" /> Export toate camioanele
           </Button>
         </div>
-        <p className="text-xs text-muted-foreground">Fiecare căsuță = ziua în care sosește camionul (marți–sâmbătă); marfa se folosește a doua zi, sâmbăta aduce pentru duminică, luni și marți. Un camion pe zi, {TRUCK_MIN}–{TRUCK_MAX} paleți. Ce nu încape se mută pe camioanele de dinainte care au loc: întâi căpățânile și radicchio, apoi salatele/aromatele pentru prima zi (doar cu o zi mai devreme). Apasă pe o zi ca să vezi, să modifici sau să comanzi.</p>
+        <p className="text-xs text-muted-foreground">Sosire obișnuită marți–duminică · excepțiile păstrează data livrării · {TRUCK_MIN}–{TRUCK_MAX} paleți/camion</p>
       </CardHeader>
       <CardContent className="space-y-3">
         {weeks.map((w, wi) => {
@@ -158,7 +183,8 @@ const TruckComposer: React.FC<{ rows: any[]; today: string; onOrdered?: () => vo
               {w.map((d) => (
                 <button key={d.day} type="button" onClick={() => { setDay(day === d.day ? null : d.day); setEditing(false); }}
                   className={cn('rounded-md border-2 p-2 text-left transition-shadow', TONE[d.status], day === d.day && 'ring-2 ring-ring')}>
-                  <div className="text-xs text-muted-foreground">{dLabel(d.day)} <span className="text-[10px]">· pt. {covers(d.day)}</span></div>
+                  <div className="text-xs text-muted-foreground">{dLabel(d.day)} <span className="text-[10px]">· pt. {covers(d.day, arrivalDay)}</span></div>
+                  {!isArrivalDay(d.day) && <div className="text-[10px] font-medium text-primary">Sosire excepțională</div>}
                   <div className="text-2xl font-semibold tabular-nums leading-tight">{d.status === 'merged' ? '—' : p1(d.pallets)}<span className="text-xs font-normal"> pal</span></div>
                   {d.status !== 'merged' && d.pallets > 0 && <div className="text-[11px] tabular-nums"><span className="font-medium">comandat {p1(d.ordered)}</span> · propus {p1(d.pallets - d.ordered)}</div>}
                   <div className="text-xs font-medium">{statusText(d)}</div>
@@ -172,7 +198,7 @@ const TruckComposer: React.FC<{ rows: any[]; today: string; onOrdered?: () => vo
         {sel && (
           <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-2 rounded-md bg-muted/50 p-2">
-              <div className="text-sm"><b>Camion {dLabel(sel.day)}</b> · pentru {covers(sel.day)} · comanda se poate schimba până pe <b>{dLabel(orderDeadline(sel.day))}</b></div>
+              <div className="text-sm"><b>Camion {dLabel(sel.day)}</b> · pentru {covers(sel.day, arrivalDay)} · comanda se poate schimba până pe <b>{dLabel(orderDeadline(sel.day))}</b></div>
               <div className="ml-auto flex flex-wrap gap-2">
                 {!editing && <Button size="sm" variant="outline" onClick={() => startEdit(sel)}><Pencil className="h-4 w-4 mr-1" /> Modifică</Button>}
                 <Button size="sm" variant="outline" onClick={() => exportTrucks([sheetOf(sel)], `Camion_${sel.day.replace(/-/g, '')}.xlsx`)}><Download className="h-4 w-4 mr-1" /> Export Excel</Button>
