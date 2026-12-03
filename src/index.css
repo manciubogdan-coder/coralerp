@@ -620,3 +620,78 @@ html[data-style="modern"] .rounded-lg.border.bg-card,
 html[data-style="modern"] .rounded-xl.border.bg-card {
   box-shadow: 0 18px 40px -30px hsl(202 45% 2% / .95);
 }
+
+/* ── Modern theme: readable surfaces, fields and tabs ── */
+@layer base {
+  html[data-style="modern"].dark {
+    --background: 202 30% 5%;
+    --card: 200 20% 9.5%;
+    --popover: 200 20% 10%;
+    --muted: 200 17% 14%;
+    --muted-foreground: 200 14% 72%;
+    --accent: 196 30% 18%;
+    --border: 200 16% 21%;
+    --input: 200 16% 27%;
+    --secondary: 152 45% 42%;
+  }
+}
+html[data-style="modern"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+html[data-style="modern"] textarea,
+html[data-style="modern"] select,
+html[data-style="modern"] [role="combobox"] {
+  background-color: hsl(200 18% 12%);
+  border-color: hsl(200 16% 28%);
+  color: hsl(180 16% 95%);
+  color-scheme: dark;
+}
+html[data-style="modern"] input::placeholder,
+html[data-style="modern"] textarea::placeholder { color: hsl(200 12% 60%); opacity: 1; }
+html[data-style="modern"] input:focus-visible,
+html[data-style="modern"] textarea:focus-visible { border-color: hsl(183 74% 62% / .6); }
+
+/* tabs: clear active pill */
+html[data-style="modern"] [role="tablist"] { background-color: hsl(200 18% 11%); border: 1px solid hsl(var(--border)); }
+html[data-style="modern"] [role="tab"] { color: hsl(200 14% 74%); }
+html[data-style="modern"] [role="tab"]:hover { color: hsl(180 16% 95%); background-color: hsl(200 16% 16%); }
+html[data-style="modern"] [role="tab"][data-state="active"] {
+  background-color: hsl(183 74% 62% / .14); color: hsl(183 74% 72%);
+  box-shadow: inset 0 0 0 1px hsl(183 74% 62% / .45);
+}
+
+/* outline/secondary buttons: visible frame */
+html[data-style="modern"] button.border-input,
+html[data-style="modern"] a.border-input { background-color: hsl(200 18% 12%); border-color: hsl(200 16% 30%); }
+html[data-style="modern"] button.border-input:hover,
+html[data-style="modern"] a.border-input:hover { border-color: hsl(183 74% 62% / .55); background-color: hsl(196 30% 17%); }
+
+/* tables */
+html[data-style="modern"] thead th { color: hsl(200 14% 78%); background-color: hsl(200 18% 11%); }
+html[data-style="modern"] tbody tr:hover { background-color: hsl(196 30% 14% / .6); }
+
+/* hard-coded light classes from the classic look */
+html[data-style="modern"] .bg-white,
+html[data-style="modern"] .bg-gray-50, html[data-style="modern"] .bg-gray-100,
+html[data-style="modern"] .bg-slate-50, html[data-style="modern"] .bg-slate-100,
+html[data-style="modern"] .bg-zinc-50, html[data-style="modern"] .bg-neutral-50 { background-color: hsl(var(--card)); }
+html[data-style="modern"] .bg-gray-200, html[data-style="modern"] .bg-slate-200 { background-color: hsl(var(--muted)); }
+html[data-style="modern"] .text-black, html[data-style="modern"] .text-gray-900,
+html[data-style="modern"] .text-gray-800, html[data-style="modern"] .text-slate-900,
+html[data-style="modern"] .text-slate-800 { color: hsl(var(--foreground)); }
+html[data-style="modern"] .text-gray-700, html[data-style="modern"] .text-gray-600,
+html[data-style="modern"] .text-slate-700, html[data-style="modern"] .text-slate-600,
+html[data-style="modern"] .text-gray-500, html[data-style="modern"] .text-slate-500 { color: hsl(var(--muted-foreground)); }
+html[data-style="modern"] .border-gray-100, html[data-style="modern"] .border-gray-200,
+html[data-style="modern"] .border-gray-300, html[data-style="modern"] .border-slate-200 { border-color: hsl(var(--border)); }
+html[data-style="modern"] .bg-blue-50, html[data-style="modern"] .bg-sky-50, html[data-style="modern"] .bg-indigo-50 { background-color: hsl(212 60% 55% / .13); }
+html[data-style="modern"] .bg-green-50, html[data-style="modern"] .bg-emerald-50, html[data-style="modern"] .bg-lime-50 { background-color: hsl(152 56% 50% / .12); }
+html[data-style="modern"] .bg-red-50, html[data-style="modern"] .bg-rose-50 { background-color: hsl(0 75% 60% / .13); }
+html[data-style="modern"] .bg-amber-50, html[data-style="modern"] .bg-yellow-50, html[data-style="modern"] .bg-orange-50 { background-color: hsl(38 90% 58% / .13); }
+html[data-style="modern"] .bg-purple-50, html[data-style="modern"] .bg-violet-50 { background-color: hsl(262 70% 65% / .13); }
+html[data-style="modern"] .bg-blue-100 { background-color: hsl(212 60% 55% / .2); }
+html[data-style="modern"] .bg-green-100, html[data-style="modern"] .bg-emerald-100 { background-color: hsl(152 56% 50% / .19); }
+html[data-style="modern"] .bg-red-100 { background-color: hsl(0 75% 60% / .2); }
+html[data-style="modern"] .bg-amber-100, html[data-style="modern"] .bg-yellow-100, html[data-style="modern"] .bg-orange-100 { background-color: hsl(38 90% 58% / .2); }
+html[data-style="modern"] [class*="text-blue-7"], html[data-style="modern"] [class*="text-blue-8"], html[data-style="modern"] [class*="text-blue-9"] { color: hsl(210 90% 74%); }
+html[data-style="modern"] [class*="text-green-7"], html[data-style="modern"] [class*="text-green-8"], html[data-style="modern"] [class*="text-green-9"], html[data-style="modern"] [class*="text-emerald-7"], html[data-style="modern"] [class*="text-emerald-8"] { color: hsl(152 60% 66%); }
+html[data-style="modern"] [class*="text-red-7"], html[data-style="modern"] [class*="text-red-8"], html[data-style="modern"] [class*="text-red-9"] { color: hsl(0 85% 74%); }
+html[data-style="modern"] [class*="text-amber-7"], html[data-style="modern"] [class*="text-amber-8"], html[data-style="modern"] [class*="text-amber-9"], html[data-style="modern"] [class*="text-yellow-8"], html[data-style="modern"] [class*="text-orange-7"], html[data-style="modern"] [class*="text-orange-8"] { color: hsl(38 92% 68%); }
