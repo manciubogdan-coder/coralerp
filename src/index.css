@@ -695,3 +695,14 @@ html[data-style="modern"] [class*="text-blue-7"], html[data-style="modern"] [cla
 html[data-style="modern"] [class*="text-green-7"], html[data-style="modern"] [class*="text-green-8"], html[data-style="modern"] [class*="text-green-9"], html[data-style="modern"] [class*="text-emerald-7"], html[data-style="modern"] [class*="text-emerald-8"] { color: hsl(152 60% 66%); }
 html[data-style="modern"] [class*="text-red-7"], html[data-style="modern"] [class*="text-red-8"], html[data-style="modern"] [class*="text-red-9"] { color: hsl(0 85% 74%); }
 html[data-style="modern"] [class*="text-amber-7"], html[data-style="modern"] [class*="text-amber-8"], html[data-style="modern"] [class*="text-amber-9"], html[data-style="modern"] [class*="text-yellow-8"], html[data-style="modern"] [class*="text-orange-7"], html[data-style="modern"] [class*="text-orange-8"] { color: hsl(38 92% 68%); }
+
+/* ── Modern theme: scrollbars ── */
+html[data-style="modern"] [role="tablist"] { overflow-y: hidden; scrollbar-width: none; box-sizing: border-box; }
+html[data-style="modern"] [role="tablist"]::-webkit-scrollbar { display: none; }
+html[data-style="modern"] * { scrollbar-width: thin; scrollbar-color: hsl(200 16% 26%) transparent; }
+html[data-style="modern"] *::-webkit-scrollbar { width: 8px; height: 8px; }
+html[data-style="modern"] *::-webkit-scrollbar-track { background: transparent; }
+html[data-style="modern"] *::-webkit-scrollbar-thumb { background: hsl(200 16% 24%); border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }
+html[data-style="modern"] *::-webkit-scrollbar-thumb:hover { background: hsl(183 50% 40%); background-clip: padding-box; border: 2px solid transparent; }
+html[data-style="modern"] *::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+html[data-style="modern"] *::-webkit-scrollbar-corner { background: transparent; }
