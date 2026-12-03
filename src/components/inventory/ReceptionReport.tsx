@@ -47,6 +47,9 @@ import { resolveMissingOperators } from "@/lib/receptionOperator";
 import { isSupplierQualityLoss, productQuantity, rowQuantity, supplierQualityLossBase, type QuantityRow } from "@/lib/receptionQuality";
 import QualityEmailAutomation from "@/components/inventory/QualityEmailAutomation";
 import QualityFinalization from "@/components/inventory/QualityFinalization";
+import { QualityVisionPanel, QualityDiscrepancyNotice } from "./QualityVisionPanel";
+import { useAuth } from "@/contexts/AuthContext";
+import type { QualityVisionResult } from "../../../supabase/functions/_shared/qualityVisionRules";
 
 type InventoryRow = {
   id: string;
@@ -308,6 +311,13 @@ const ReceptionReport: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [groups, setGroups] = useState<SupplierGroup[]>([]);
+  const { isApproved, hasDepartment } = useAuth();
+  const canUseVision = isApproved && hasDepartment('calitate');
+  const [qualityAnalyses, setQualityAnalyses] = useState<Record<string, { result: QualityVisionResult; paths: string[] }>>({});
+  const analysisFor = (row: ReportRow) => {
+    const saved = qualityAnalyses[row.inventory_id];
+    return saved?.paths.join('|') === row.photos.slice(-6).map(p => p.path).join('|') ? saved.result : null;
+  };
   const [defectsList, setDefectsList] = useState<LookupRow[]>([]);
   const [crateTypeMap, setCrateTypeMap] = useState<Map<string, string>>(new Map());
   const [crateTypesList, setCrateTypesList] = useState<LookupRow[]>([]);
@@ -644,7 +654,7 @@ const ReceptionReport: React.FC = () => {
   }, [date, inventoryType]);
 
   // Persist o singură linie în DB (folosit pentru autosave + salvare imediată poze)
-  const persistRow = async (row: ReportRow) => {
+  const persistRow = async (row: ReportRow, strict = false) => {
     if (row.is_missing) return;
     try {
       const { error } = await (supabase as any)
@@ -668,6 +678,7 @@ const ReceptionReport: React.FC = () => {
         }], { onConflict: "inventory_id" });
       if (error) throw error;
     } catch (e) {
+      if (strict) throw new Error('Recomandarea nu a fost salvată. Verifică conexiunea și încearcă din nou.');
       console.error("Autosave eșuat", e);
     }
   };
@@ -1901,6 +1912,7 @@ const ReceptionReport: React.FC = () => {
                           <p className="text-[11px] font-medium uppercase text-muted-foreground">Pierd. %</p>
                           <Input type="number" step="0.01" disabled={r.is_missing} value={r.pierdere_calitativa_procent}
                             onChange={(e) => updateRow(gIdx, rIdx, "pierdere_calitativa_procent", e.target.value)} className="h-11 text-base" />
+                          <QualityDiscrepancyNotice manual={r.pierdere_calitativa_procent} result={analysisFor(r)} />
                         </div>
                         {renderMobileInfo("Pierdere kg", pkg != null ? String(pkg) : "—")}
                         {renderMobileInfo("Kg considerate", r.is_missing ? "—" : String(calcKgConsiderateRotunjit(r)), "text-primary")}
@@ -2112,6 +2124,7 @@ const ReceptionReport: React.FC = () => {
                             value={r.pierdere_calitativa_procent}
                             onChange={(e) => updateRow(gIdx, rIdx, "pierdere_calitativa_procent", e.target.value)}
                             className="h-8 text-sm px-2 w-full min-w-[90px]" />
+                          <QualityDiscrepancyNotice manual={r.pierdere_calitativa_procent} result={analysisFor(r)} />
                         </TableCell>
                         <TableCell className="text-center">
                           <Checkbox checked={r.transmis_la_furnizor} disabled={r.is_missing}
@@ -2201,14 +2214,16 @@ const ReceptionReport: React.FC = () => {
 
       {/* Photo dialog */}
       <Dialog open={!!photoDialog} onOpenChange={(o) => !o && setPhotoDialog(null)}>
-        <DialogContent className="max-w-3xl">
+        <DialogContent className="max-w-3xl max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>
               Poze: {photoDialog && groups[photoDialog.groupIdx]?.rows[photoDialog.rowIdx]?.denumire_produs}
             </DialogTitle>
           </DialogHeader>
           {photoDialog && (() => {
-            const row = groups[photoDialog.groupIdx].rows[photoDialog.rowIdx];
+            const group = groups[photoDialog.groupIdx];
+            const row = group?.rows[photoDialog.rowIdx];
+            if (!group || !row) return null;
             return (
               <div className="space-y-4">
                 <div className="flex flex-col sm:flex-row gap-2">
@@ -2232,7 +2247,7 @@ const ReceptionReport: React.FC = () => {
                 {row.photos.length === 0 ? (
                   <p className="text-sm text-muted-foreground text-center py-8">Nu există poze.</p>
                 ) : (
-                  <div className="grid grid-cols-3 gap-3 max-h-[60vh] overflow-y-auto">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 max-h-[30vh] overflow-y-auto">
                     {row.photos.map((p, i) => (
                       <div key={p.path} className="relative group">
                         <a href={p.url} target="_blank" rel="noreferrer">
@@ -2246,6 +2261,28 @@ const ReceptionReport: React.FC = () => {
                     ))}
                   </div>
                 )}
+                {inventoryType === 'materii-prime' && !row.is_missing && canUseVision && <QualityVisionPanel
+                  key={row.inventory_id}
+                  receiptId={row.inventory_id}
+                  paths={row.photos.map(p => p.path)}
+                  supplier={group.supplierName}
+                  manufacturer={row.producator}
+                  quantity={row.cantitate_receptionata}
+                  unit={row.unit}
+                  manual={row.pierdere_calitativa_procent}
+                  result={analysisFor(row)}
+                  catalogue={defectsList.map(d => d.name)}
+                  onResult={(result, paths) => setQualityAnalyses(prev => ({ ...prev, [row.inventory_id]: { result, paths } }))}
+                  onManualChange={value => updateRow(photoDialog.groupIdx, photoDialog.rowIdx, 'pierdere_calitativa_procent', value)}
+                  onApply={async result => {
+                    if (!result.estimable || result.estimate === null || !analysisFor(row)) throw new Error('Reanalizează fotografiile înainte de aplicare.');
+                    const pending = autosaveTimers.current.get(row.inventory_id);
+                    if (pending) { clearTimeout(pending); autosaveTimers.current.delete(row.inventory_id); }
+                    const changed = { ...row, pierdere_calitativa_procent: String(result.estimate), defects: [...new Set([...row.defects, ...result.defects])] };
+                    await persistRow(changed, true);
+                    setGroups(prev => prev.map(g => ({ ...g, rows: g.rows.map(r => r.inventory_id === row.inventory_id ? { ...r, pierdere_calitativa_procent: changed.pierdere_calitativa_procent, defects: changed.defects } : r) })));
+                  }}
+                />}
               </div>
             );
           })()}

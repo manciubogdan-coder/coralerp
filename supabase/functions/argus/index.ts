@@ -1,5 +1,7 @@
 import { corsHeaders as baseCors } from "npm:@supabase/supabase-js@2/cors";
 import { returnsReport } from "./returnsReport.ts";
+import { qualityVision } from "./qualityVision.ts";
+import { requireQualityReader } from "../_shared/qualityVisionAccess.ts";
 import { createOpenAI } from "npm:@ai-sdk/openai@4";
 import { createAnthropic } from "npm:@ai-sdk/anthropic@4";
 import { loadMemory, memoryTools, backfillMemory } from "./memory.ts";
@@ -556,6 +558,7 @@ Deno.serve(async (req) => {
     if (action === "cron_agents") return await handleCron();
     const token = req.headers.get("x-app-token");
     const auth = action === 'horeca_groups_read' ? await requireHorecaReader(token, LEGACY_URL, LEGACY_ANON)
+      : action === 'quality_vision' ? await requireQualityReader(token, LEGACY_URL, LEGACY_ANON)
       : SALES_PRICING_ACTIONS.has(action) ? await requirePricing(token)
       : PURCHASING_RADAR_ACTIONS.has(action) ? await requirePurchasing(token) : await requireAdmin(token);
     if ("error" in auth) return json({ error: auth.error }, auth.status);
@@ -567,6 +570,11 @@ Deno.serve(async (req) => {
 
 
     switch (action) {
+      case 'quality_vision': {
+        if (req.method !== 'POST') return json({ error: 'Metodă invalidă.' }, 405);
+        try { return await qualityVision(c, await req.json(), corsHeaders); }
+        catch (e) { return json({ error: e instanceof Error ? e.message : 'Analiza nu poate fi pornită.' }, 400); }
+      }
       case 'horeca_groups_read': {
         if (req.method !== 'GET') return json({ error: 'Metodă invalidă.' }, 405);
         return json(await loadHorecaGroups(c.cloud));
