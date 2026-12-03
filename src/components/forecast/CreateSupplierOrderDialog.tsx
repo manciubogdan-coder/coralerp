@@ -1,4 +1,4 @@
-import { palletsFor, palletKgFor, summarizePallets } from "@/lib/forecastGroups";
+import { palletsFor, palletQuantityFor, summarizePallets } from "@/lib/forecastGroups";
 import React, { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import {
@@ -245,8 +245,8 @@ const CreateSupplierOrderDialog: React.FC<Props> = ({ open, onOpenChange, invent
                     </TableCell>
                     <TableCell className="text-right whitespace-nowrap text-sm">
                       {(() => {
-                        const pal = String(l.unit || "kg").toLowerCase() === "kg" ? palletsFor(l.name, Number(qtys[l.key]) || 0) : null;
-                        return pal === null ? "—" : `${fmt(pal)} (${palletKgFor(l.name)} kg/palet)`;
+                        const pal = palletsFor(l.name, Number(qtys[l.key]) || 0, l.unit);
+                        return pal === null ? "—" : `${fmt(pal)} (${palletQuantityFor(l.name, l.unit)} ${l.unit || "kg"}/palet)`;
                       })()}
                     </TableCell>
                     <TableCell className="w-[40px]">
@@ -262,7 +262,7 @@ const CreateSupplierOrderDialog: React.FC<Props> = ({ open, onOpenChange, invent
                   <TableCell colSpan={2} className="font-semibold">
                     Total
                   </TableCell>
-                  <TableCell className="text-right font-semibold whitespace-nowrap">{fmt(palletTotals.kg)} kg</TableCell>
+                  <TableCell className="text-right font-semibold whitespace-nowrap">{fmt(palletTotals.kg)} kg{palletTotals.pieces > 0 && <span className="block">{fmt(palletTotals.pieces)} buc</span>}</TableCell>
                   <TableCell className="text-right whitespace-nowrap">
                     <span className="font-semibold">{fmt(palletTotals.pallets)} paleți</span>
                     <span className="block text-[11px] text-muted-foreground">
@@ -281,8 +281,9 @@ const CreateSupplierOrderDialog: React.FC<Props> = ({ open, onOpenChange, invent
             <Plus className="h-4 w-4 mr-1" /> Adaugă produs
           </Button>
 
-          {palletTotals.byClass.length > 0 && (
+          {(palletTotals.byClass.length > 0 || palletTotals.byPieces.length > 0) && (
             <div className="text-xs text-muted-foreground flex flex-wrap gap-x-4 gap-y-1">
+              {palletTotals.byPieces.map((c) => <span key={`buc-${c.perPalletPieces}`}>{fmt(c.pallets)} paleți de {c.perPalletPieces} buc = {fmt(c.pieces)} buc</span>)}
               {palletTotals.byClass.map((c) => (
                 <span key={c.perPalletKg}>
                   {fmt(c.pallets)} paleți de {c.perPalletKg} kg = {fmt(c.kg)} kg

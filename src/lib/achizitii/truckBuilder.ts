@@ -9,7 +9,7 @@
 // (heads/radicchio up to MAX_AGE_STURDY days before use, leaves/herbs only one truck earlier and never older than the
 // Saturday→Tuesday goods), and only what still does not fit needs a second truck.
 import { project, addDays, isoWeekday, type RadarRow } from './truckRadar';
-import { palletKgFor, sequentialOrderPlan } from '../forecastGroups';
+import { palletKgFor, palletQuantityFor, sequentialOrderPlan } from '../forecastGroups';
 
 export const TRUCK_MIN = 22;
 export const TRUCK_MAX = 26;
@@ -37,7 +37,7 @@ export function arrivalFor(day: string, isArrival: (d: string) => boolean = isAr
 export const isSturdy = (name: string) => (palletKgFor(name) ?? 0) >= 400;
 
 export interface TruckItem {
-  key: string; name: string; kg: number; per: number; sturdy: boolean;
+  key: string; name: string; unit?: string; kg: number; per: number; sturdy: boolean;
   /** Already ordered at the supplier for this day (not moved except when a tiny day is merged). */
   ordered: boolean;
   /** Production day the goods are needed for (delivery day for goods already ordered). */
@@ -130,8 +130,8 @@ export function composeWeek(rows: RadarRow[], today: string, opts: ComposeOption
     if (same) { same.kg += it.kg; if (it.due < same.due) same.due = it.due; } else list.push(it);
   };
 
-  rows.filter((r) => r.productId && (r.unit || 'kg').toLowerCase() === 'kg').forEach((r) => {
-    const per = palletKgFor(r.name);
+  rows.filter((r) => r.productId && ((r.unit || 'kg').toLowerCase() === 'kg' || palletQuantityFor(r.name, r.unit))).forEach((r) => {
+    const per = palletQuantityFor(r.name, r.unit);
     const plan = dailyOrders(r, days, today);
     days.forEach((d, i) => {
       const ord = r.orderedPerDate?.[d] || 0;
@@ -140,7 +140,7 @@ export function composeWeek(rows: RadarRow[], today: string, opts: ComposeOption
         if (plan[i] > 0) noNorm.get(needSlot(d))!.add(r.name);
         return;
       }
-      const base = { key: r.key, name: r.name, per, sturdy: isSturdy(r.name), due: d };
+      const base = { key: r.key, name: r.name, unit: r.unit || 'kg', per, sturdy: isSturdy(r.name), due: d };
       if (ord > 0) add(slotOf(d), { ...base, kg: ord, ordered: true });
       if (plan[i] > 0) add(needSlot(d), { ...base, kg: Math.ceil(plan[i]), ordered: false });
     });
@@ -159,7 +159,7 @@ export function composeWeek(rows: RadarRow[], today: string, opts: ComposeOption
       if (left <= EPS) break;
       const take = Math.min(it.kg, Math.round(left * it.per));
       if (take <= 0) continue;
-      it.kg -= take; left -= take / it.per; kg += take; moved += take / it.per; names.add(it.name);
+      it.kg -= take; left -= take / it.per; kg += (it.unit || 'kg').toLowerCase() === 'kg' ? take : 0; moved += take / it.per; names.add(it.name);
       bucket.get(to)!.push({ ...it, kg: take, movedFrom: from });
     }
     bucket.set(from, src.filter((i) => i.kg > 0));
@@ -185,7 +185,7 @@ export function composeWeek(rows: RadarRow[], today: string, opts: ComposeOption
     if (pal(bucket.get(prev)!) + p > max + EPS) return;
     const items = bucket.get(d)!;
     bucket.get(prev)!.push(...items.map((i) => ({ ...i, movedFrom: d })));
-    moves.push({ id, kind: 'merge', from: d, to: prev, pallets: p, kg: items.reduce((s, i) => s + i.kg, 0), names: [...new Set(items.map((i) => i.name))] });
+    moves.push({ id, kind: 'merge', from: d, to: prev, pallets: p, kg: items.reduce((s, i) => s + ((i.unit || 'kg').toLowerCase() === 'kg' ? i.kg : 0), 0), names: [...new Set(items.map((i) => i.name))] });
     bucket.set(d, []);
     const nn = noNorm.get(d)!; nn.forEach((n) => noNorm.get(prev)!.add(n)); nn.clear();
     merged.set(d, prev);
@@ -247,7 +247,7 @@ export function composeWeek(rows: RadarRow[], today: string, opts: ComposeOption
 }
 
 export interface TruckLine {
-  key: string; name: string; sturdy: boolean; per: number;
+  key: string; name: string; unit?: string; sturdy: boolean; per: number;
   /** Already ordered at the supplier / still to order (kg). */
   ordered: number; toOrder: number;
   /** Production days the goods are for, and trucks they were moved from. */
@@ -257,7 +257,7 @@ export interface TruckLine {
 export function truckLines(items: TruckItem[]): TruckLine[] {
   const m = new Map<string, TruckLine>();
   items.forEach((i) => {
-    const e = m.get(i.key) ?? { key: i.key, name: i.name, sturdy: i.sturdy, per: i.per, ordered: 0, toOrder: 0, dues: [], from: [] };
+    const e = m.get(i.key) ?? { key: i.key, name: i.name, unit: i.unit || 'kg', sturdy: i.sturdy, per: i.per, ordered: 0, toOrder: 0, dues: [], from: [] };
     if (i.ordered) e.ordered += i.kg; else e.toOrder += i.kg;
     if (!e.dues.includes(i.due)) e.dues.push(i.due);
     if (i.movedFrom && !e.from.includes(i.movedFrom)) e.from.push(i.movedFrom);

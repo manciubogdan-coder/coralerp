@@ -62,9 +62,17 @@ export const palletKgFor = (name: string): number | null => {
   return null;
 };
 
-export const palletsFor = (name: string, kg: number): number | null => {
-  const per = palletKgFor(name);
-  return per && kg > 0 ? kg / per : null;
+/** Quantity per pallet in the product's own unit; piece goods must never become kilograms. */
+export const palletQuantityFor = (name: string, unit = 'kg'): number | null => {
+  const u = norm(unit || 'kg');
+  if (u === 'kg') return palletKgFor(name);
+  const n = norm(name);
+  return ['buc', 'bucati', 'pcs'].includes(u) && n.includes('spanac') && n.includes('bio') ? 1000 : null;
+};
+
+export const palletsFor = (name: string, qty: number, unit = 'kg'): number | null => {
+  const per = palletQuantityFor(name, unit);
+  return per && qty > 0 ? qty / per : null;
 };
 
 export interface PalletClass {
@@ -75,6 +83,8 @@ export interface PalletClass {
 
 export interface PalletSummary {
   kg: number;
+  pieces: number;
+  byPieces: { perPalletPieces: number; pieces: number; pallets: number }[];
   pallets: number;
   wholePallets: number;
   byClass: PalletClass[];
@@ -84,22 +94,30 @@ export interface PalletSummary {
 export const summarizePallets = (rows: { name: string; unit?: string; qty: number }[]): PalletSummary => {
   const byClass = new Map<number, number>();
   let kg = 0;
+  let pieces = 0;
+  const pieceClasses = new Map<number, number>();
   let wholePallets = 0;
   for (const r of rows) {
-    if (String(r.unit || "kg").toLowerCase() !== "kg") continue;
-    const per = palletKgFor(r.name);
+    const per = palletQuantityFor(r.name, r.unit);
     const qty = Math.max(Number(r.qty) || 0, 0);
     if (!per || qty <= 0) continue;
-    kg += qty;
     wholePallets += Math.ceil(qty / per);
-    byClass.set(per, (byClass.get(per) || 0) + qty);
+    if (norm(r.unit || 'kg') === 'kg') {
+      kg += qty;
+      byClass.set(per, (byClass.get(per) || 0) + qty);
+    } else {
+      pieces += qty;
+      pieceClasses.set(per, (pieceClasses.get(per) || 0) + qty);
+    }
   }
   const classes = [...byClass.entries()]
     .map(([perPalletKg, k]) => ({ perPalletKg, kg: k, pallets: k / perPalletKg }))
     .sort((a, b) => b.perPalletKg - a.perPalletKg);
   return {
     kg,
-    pallets: classes.reduce((s, c) => s + c.pallets, 0),
+    pieces,
+    byPieces: [...pieceClasses].map(([perPalletPieces, pieces]) => ({ perPalletPieces, pieces, pallets: pieces / perPalletPieces })),
+    pallets: classes.reduce((s, c) => s + c.pallets, 0) + [...pieceClasses].reduce((s, [per, qty]) => s + qty / per, 0),
     wholePallets,
     byClass: classes,
   };

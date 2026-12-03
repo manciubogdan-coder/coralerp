@@ -13,7 +13,7 @@ const border = { top: { style: 'thin', color: { rgb: 'BFBFBF' } }, bottom: { sty
 const font = { name: 'Arial', sz: 10 };
 
 export function truckSheet(t: TruckSheet) {
-  const head = ['Produs', 'Tip', 'Pentru producția din', 'Comandat deja (kg)', 'De comandat (kg)', 'Total (kg)', 'kg/palet', 'Paleți'];
+  const head = ['Produs', 'Tip', 'Pentru producția din', 'Comandat deja', 'De comandat', 'Total cantitate', 'Cantitate/palet', 'Paleți', 'UM'];
   const aoa: any[][] = [
     [`Camion ${label(t.day)} · pentru ${t.covers}`],
     [`Comanda se poate modifica până pe ${label(t.deadline)}${t.edited ? ' · modificat manual' : ''}`],
@@ -25,13 +25,14 @@ export function truckSheet(t: TruckSheet) {
     const r = first + i;
     aoa.push([l.name, l.sturdy ? 'Rezistent' : 'Perisabil', l.dues.map(label).join(', '), Math.round(l.ordered), Math.round(l.toOrder),
       { t: 'n', f: `D${r}+E${r}`, v: Math.round(l.ordered) + Math.round(l.toOrder) }, l.per,
-      { t: 'n', f: `F${r}/G${r}`, v: (Math.round(l.ordered) + Math.round(l.toOrder)) / l.per }]);
+      { t: 'n', f: `F${r}/G${r}`, v: (Math.round(l.ordered) + Math.round(l.toOrder)) / l.per }, l.unit || 'kg']);
   });
   const last = first + t.lines.length - 1;
+  const mixed = t.lines.some((l) => (l.unit || 'kg').toLowerCase() !== 'kg');
   const sum = (c: string, v: number) => (t.lines.length ? { t: 'n', f: `SUM(${c}${first}:${c}${last})`, v } : 0);
   aoa.push(['TOTAL', '', '',
-    sum('D', t.lines.reduce((s, l) => s + Math.round(l.ordered), 0)), sum('E', t.lines.reduce((s, l) => s + Math.round(l.toOrder), 0)),
-    sum('F', t.lines.reduce((s, l) => s + Math.round(l.ordered) + Math.round(l.toOrder), 0)), '',
+    mixed ? '' : sum('D', t.lines.reduce((s, l) => s + Math.round(l.ordered), 0)), mixed ? '' : sum('E', t.lines.reduce((s, l) => s + Math.round(l.toOrder), 0)),
+    mixed ? '' : sum('F', t.lines.reduce((s, l) => s + Math.round(l.ordered) + Math.round(l.toOrder), 0)), '',
     sum('H', t.lines.reduce((s, l) => s + (Math.round(l.ordered) + Math.round(l.toOrder)) / l.per, 0))]);
   if (t.noNorm.length) { aoa.push([]); aoa.push([`Fără normă de palet (nu intră în paleți): ${t.noNorm.join(', ')}`]); }
 
@@ -50,7 +51,7 @@ export function truckSheet(t: TruckSheet) {
   });
   ws['!cols'] = [
     { wch: Math.max(18, ...t.lines.map((l) => l.name.length + 2)) }, { wch: 11 },
-    { wch: Math.max(20, ...t.lines.map((l) => l.dues.length * 9)) }, { wch: 17 }, { wch: 16 }, { wch: 11 }, { wch: 9 }, { wch: 9 },
+    { wch: Math.max(20, ...t.lines.map((l) => l.dues.length * 9)) }, { wch: 17 }, { wch: 16 }, { wch: 11 }, { wch: 17 }, { wch: 9 }, { wch: 8 },
   ];
   ws['!rows'] = [{ hpt: 20 }, {}, {}, { hpt: 28 }];
   return ws;

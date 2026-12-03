@@ -1,7 +1,7 @@
 import * as XLSX from 'xlsx';
 import { format } from 'date-fns';
 import { ro } from 'date-fns/locale';
-import { palletKgFor, summarizePallets } from './forecastGroups';
+import { palletsFor, summarizePallets } from './forecastGroups';
 
 export interface PurchaseOrderItem {
   product_code: string | null;
@@ -35,9 +35,8 @@ const generateOrderNumber = (): string => {
 };
 
 const palletsOfItem = (item: PurchaseOrderItem): number | null => {
-  if (String(item.unit || "kg").toLowerCase() !== "kg") return null;
-  const per = palletKgFor(item.product_name);
-  return per && item.quantity > 0 ? Math.round((item.quantity / per) * 100) / 100 : null;
+  const pal = palletsFor(item.product_name, item.quantity, item.unit);
+  return pal == null ? null : Math.round(pal * 100) / 100;
 };
 
 /** One purchase order sheet (same layout for single and multi-supplier exports). */
@@ -112,6 +111,9 @@ export const buildPurchaseOrderSheet = (data: PurchaseOrderData) => {
   sheetData.push(["", "", "TOTAL PRODUSE:", data.items.length, "", palletTotals.pallets > 0 ? Math.round(palletTotals.pallets * 100) / 100 : "", ""]);
   if (palletTotals.pallets > 0) {
     sheetData.push(["", "", "TOTAL PALEȚI DE ÎNCĂRCAT:", palletTotals.wholePallets, "", `${Math.round(palletTotals.kg * 100) / 100} kg`, ""]);
+    palletTotals.byPieces.forEach(c => {
+      sheetData.push(["", "", `Paleți de ${c.perPalletPieces} buc:`, Math.round(c.pallets * 100) / 100, "", `${c.pieces} buc`, ""]);
+    });
     palletTotals.byClass.forEach(c => {
       sheetData.push(["", "", `Paleți de ${c.perPalletKg} kg:`, Math.round(c.pallets * 100) / 100, "", `${Math.round(c.kg * 100) / 100} kg`, ""]);
     });

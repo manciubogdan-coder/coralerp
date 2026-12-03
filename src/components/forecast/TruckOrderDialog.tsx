@@ -5,10 +5,10 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { FileSpreadsheet, Truck } from 'lucide-react';
 import { toast } from '@/hooks/use-custom-toast';
-import { palletKgFor } from '@/lib/forecastGroups';
+import { palletQuantityFor } from '@/lib/forecastGroups';
 import { exportPurchaseOrders } from '@/lib/purchaseOrderExport';
 
-export interface TruckOrderLine { key: string; productId: string; name: string; kg: number }
+export interface TruckOrderLine { key: string; productId: string; name: string; kg: number; unit?: string }
 
 const fmt = (n: number, d = 1) => n.toLocaleString('ro-RO', { maximumFractionDigits: d });
 const chunks = <T,>(a: T[], n: number) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n));
@@ -57,12 +57,12 @@ const TruckOrderDialog: React.FC<{
 
   const name = (id: string) => suppliers.find((s) => s.id === id)?.name || '';
   const groups = useMemo(() => {
-    const m = new Map<string, { kg: number; pallets: number; count: number }>();
+    const m = new Map<string, { kg: number; pieces: number; pallets: number; count: number }>();
     lines.forEach((l) => {
       const q = Number(qty[l.key]) || 0; if (q <= 0) return;
       const s = supplierOf[l.key] || '';
-      const g = m.get(s) ?? { kg: 0, pallets: 0, count: 0 };
-      g.kg += q; g.pallets += q / (palletKgFor(l.name) || Infinity); g.count += 1; m.set(s, g);
+      const g = m.get(s) ?? { kg: 0, pieces: 0, pallets: 0, count: 0 };
+      if ((l.unit || 'kg').toLowerCase() === 'kg') g.kg += q; else g.pieces += q; g.pallets += q / (palletQuantityFor(l.name, l.unit) || Infinity); g.count += 1; m.set(s, g);
     });
     return [...m.entries()];
   }, [lines, qty, supplierOf]);
@@ -87,7 +87,7 @@ const TruckOrderDialog: React.FC<{
       active.forEach((l) => bySupplier.set(supplierOf[l.key], [...(bySupplier.get(supplierOf[l.key]) || []), l]));
       exportPurchaseOrders([...bySupplier.entries()].map(([sid, ls]) => ({
         supplier_name: name(sid), order_date: new Date(),
-        items: ls.map((l) => ({ product_code: codes[l.key] || null, product_name: l.name, quantity: Number(qty[l.key]), unit: 'kg', expected_delivery_date: delivery })),
+        items: ls.map((l) => ({ product_code: codes[l.key] || null, product_name: l.name, quantity: Number(qty[l.key]), unit: l.unit || 'kg', expected_delivery_date: delivery })),
       })), `Comenzi_camion_${day.replace(/-/g, '')}.xlsx`);
       toast({ title: 'Comenzile au fost salvate', description: `${rows.length} produse la ${bySupplier.size} furnizori, livrare ${dayLabel}` });
       onCreated();
@@ -109,7 +109,7 @@ const TruckOrderDialog: React.FC<{
           {loading && <p className="text-sm text-muted-foreground">Caut furnizorii obișnuiți…</p>}
           <div className="border rounded-md divide-y">
             {lines.map((l) => {
-              const q = Number(qty[l.key]) || 0; const per = palletKgFor(l.name);
+              const q = Number(qty[l.key]) || 0; const per = palletQuantityFor(l.name, l.unit);
               return (
                 <div key={l.key} className="flex flex-wrap items-center gap-2 p-2 text-sm">
                   <span className="flex-1 min-w-[140px] font-medium">{l.name}</span>
@@ -118,9 +118,9 @@ const TruckOrderDialog: React.FC<{
                     <option value="">Alege furnizorul…</option>
                     {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                   </select>
-                  <Input type="number" min={0} className="w-24 text-right" value={qty[l.key] ?? ''} aria-label={`Kg ${l.name}`}
+                  <Input type="number" min={0} className="w-24 text-right" value={qty[l.key] ?? ''} aria-label={`Cantitate ${l.name} (${l.unit || 'kg'})`}
                     onChange={(e) => setQty((p) => ({ ...p, [l.key]: e.target.value }))} />
-                  <span className="w-20 text-right tabular-nums text-muted-foreground">{per ? `${fmt(q / per)} pal` : 'fără normă'}</span>
+                  <span className="text-muted-foreground">{l.unit || 'kg'}</span><span className="w-20 text-right tabular-nums text-muted-foreground">{per ? `${fmt(q / per)} pal` : 'fără normă'}</span>
                 </div>);
             })}
           </div>
@@ -129,7 +129,7 @@ const TruckOrderDialog: React.FC<{
               <div className="font-medium">Pe furnizori</div>
               {groups.map(([sid, g]) => (
                 <div key={sid || 'none'} className="flex gap-2"><span className="flex-1">{sid ? name(sid) : <span className="text-destructive">fără furnizor</span>}</span>
-                  <span className="tabular-nums">{g.count} produse · {fmt(g.kg, 0)} kg · {fmt(g.pallets)} pal</span></div>))}
+                  <span className="tabular-nums">{g.count} produse · {fmt(g.kg, 0)} kg{g.pieces > 0 ? ` · ${fmt(g.pieces, 0)} buc` : ''} · {fmt(g.pallets)} pal</span></div>))}
             </div>)}
         </div>
         <DialogFooter className="p-6 pt-3 border-t">

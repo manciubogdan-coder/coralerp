@@ -1186,7 +1186,7 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
                                         <span>{fmt(suggestion)}</span>
                                         {step && suggestion > 0 && <span className="text-[10px] font-normal text-muted-foreground">{inventoryType === 'materii-prime' ? `camion ${format(new Date(`${arrivalFor(step.day)}T12:00:00`), 'dd.MM')}` : `sosire ${format(new Date(`${step.day}T12:00:00`), 'dd.MM')}`}</span>}
                                         {orderBy && suggestion > 0 && <span className={cn("text-[10px] font-normal", late ? "text-destructive" : "text-muted-foreground")}>{late ? 'termen depășit' : `până la ${format(new Date(`${orderBy}T12:00:00`), 'dd.MM')}`}</span>}
-                                        {(() => { const pal = r.unit?.toLowerCase() === 'kg' ? palletsFor(r.name, suggestion) : null; return pal ? <span className="text-[10px] text-muted-foreground font-normal">{pal.toFixed(1)} pal</span> : null; })()}
+                                        {(() => { const pal = palletsFor(r.name, suggestion, r.unit); return pal ? <span className="text-[10px] text-muted-foreground font-normal">{pal.toFixed(1)} pal</span> : null; })()}
                                       </Button>
                                     </PopoverTrigger>
                                     <PopoverContent className="w-80 max-w-[calc(100vw-2rem)] max-h-[70vh] overflow-y-auto text-xs space-y-2">
@@ -1253,7 +1253,7 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
                       {totals.map(({ c, kgAll, other }) => <td key={c.key} className="px-3 py-1.5 text-right tabular-nums border-r" title={other ? `${other} materiale în alte unități nu sunt incluse` : undefined}>{kgAll > 0 ? f(kgAll) : '—'}</td>)}
                     </tr>
                     <tr>
-                      <td className="sticky left-0 bg-background border-r px-2 py-1.5 font-medium" title="Paleți întregi: căpățâni 400 kg, radicchio 500 kg, frunze/aromate 220 kg">Paleți (întregi)</td>
+                      <td className="sticky left-0 bg-background border-r px-2 py-1.5 font-medium" title="Căpățâni 400 kg, radicchio 500 kg, frunze 220 kg, aromate 200 kg; Bio Baby Spanac 1.000 buc/palet">Paleți</td>
                       {totals.map(({ c, pal }) => <td key={c.key} className="px-3 py-1.5 text-right tabular-nums border-r text-primary font-semibold">{pal.pallets > 0 ? pal.pallets.toFixed(1) : '—'}</td>)}
                     </tr>
                   </>;

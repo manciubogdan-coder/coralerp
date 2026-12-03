@@ -8,14 +8,14 @@ import {
   type TruckDay, type TruckItem, type TruckMove,
 } from '@/lib/achizitii/truckBuilder';
 import { addDays, isoWeekday } from '@/lib/achizitii/truckRadar';
-import { palletKgFor } from '@/lib/forecastGroups';
+import { palletQuantityFor } from '@/lib/forecastGroups';
 import { exportTrucks, type TruckSheet } from '@/lib/achizitii/truckExport';
 import TruckOrderDialog, { type TruckOrderLine } from './TruckOrderDialog';
 import { cn } from '@/lib/utils';
 
 const WD = ['Lu', 'Ma', 'Mi', 'Jo', 'Vi', 'Sâ', 'Du'];
 const p1 = (n: number) => n.toLocaleString('ro-RO', { maximumFractionDigits: 1, minimumFractionDigits: 0 });
-const kg = (n: number) => `${Math.round(n).toLocaleString('ro-RO')} kg`;
+const kg = (n: number, unit = 'kg') => `${Math.round(n).toLocaleString('ro-RO')} ${unit}`;
 const wd = (d: string) => WD[isoWeekday(d) - 1];
 const dLabel = (d: string) => `${wd(d)} ${d.slice(8, 10)}.${d.slice(5, 7)}`;
 const norm = (s: string) => s.trim().toLowerCase();
@@ -65,8 +65,8 @@ const Block: React.FC<{ icon: React.ReactNode; title: string; hint: string; item
         <div className="space-y-1 text-sm">{list.map((l) => (
           <div key={l.key} className="flex items-baseline gap-2 border-b last:border-0 py-0.5">
             <span className="flex-1 truncate">{l.name}{l.from.length > 0 && <span className="text-xs text-muted-foreground"> · din {l.from.map(wd).join(', ')}</span>}</span>
-            {l.toOrder > 0 && <span className="tabular-nums font-medium">{kg(l.toOrder)}</span>}
-            {l.ordered > 0 && <span className="text-xs text-muted-foreground tabular-nums">{kg(l.ordered)} comandat</span>}
+            {l.toOrder > 0 && <span className="tabular-nums font-medium">{kg(l.toOrder, l.unit)}</span>}
+            {l.ordered > 0 && <span className="text-xs text-muted-foreground tabular-nums">{kg(l.ordered, l.unit)} comandat</span>}
             <span className="w-14 text-right tabular-nums text-muted-foreground">{p1((l.ordered + l.toOrder) / l.per)} pal</span>
           </div>))}</div>)}
     </div>
@@ -83,7 +83,7 @@ const TruckComposer: React.FC<{ rows: any[]; today: string; onOrdered?: () => vo
   useEffect(() => { try { localStorage.setItem(STORE, JSON.stringify(edits)); } catch { /* storage full or blocked */ } }, [edits]);
 
   const week = useMemo(() => composeWeek(rows, today, { refused }), [rows, today, refused]);
-  const kgRows = useMemo(() => rows.filter((r) => r.productId && (r.unit || 'kg').toLowerCase() === 'kg'), [rows]);
+  const kgRows = useMemo(() => rows.filter((r) => r.productId && ((r.unit || 'kg').toLowerCase() === 'kg' || palletQuantityFor(r.name, r.unit))), [rows]);
   const rowByName = useMemo(() => new Map(kgRows.map((r) => [norm(r.name), r])), [kgRows]);
   const rowByKey = useMemo(() => new Map(kgRows.map((r) => [r.key, r])), [kgRows]);
 
@@ -98,9 +98,9 @@ const TruckComposer: React.FC<{ rows: any[]; today: string; onOrdered?: () => vo
     const extra: View['extra'] = []; const noNorm: string[] = [];
     lines.forEach((l) => {
       const r = rowByName.get(norm(l.name)); if (!r || !(l.kg > 0)) return;
-      const per = palletKgFor(r.name);
+      const per = palletQuantityFor(r.name, r.unit);
       if (!per) { extra.push({ key: r.key, productId: r.productId, name: r.name, kg: l.kg }); noNorm.push(r.name); return; }
-      items.push({ key: r.key, name: r.name, kg: l.kg, per, sturdy: isSturdy(r.name), ordered: false, due: l.due || addDays(d.day, 1) });
+      items.push({ key: r.key, name: r.name, unit: r.unit || 'kg', kg: l.kg, per, sturdy: isSturdy(r.name), ordered: false, due: l.due || addDays(d.day, 1) });
     });
     return { ...d, items, ...summarizeTruck(items), mergedInto: undefined, edited: true, extra, noNorm, movesIn: [], movesOut: [] };
   }), [week, edits, rowByName]);
@@ -127,7 +127,7 @@ const TruckComposer: React.FC<{ rows: any[]; today: string; onOrdered?: () => vo
   const sheetOf = (v: View): TruckSheet => ({ day: v.day, covers: covers(v.day), deadline: orderDeadline(v.day), lines: truckLines(v.items),
     noNorm: [...v.noNorm, ...v.extra.map((x) => `${x.name} ${kg(x.kg)}`)], edited: v.edited });
   const orderLines = (v: View): TruckOrderLine[] => [
-    ...truckLines(v.items).filter((l) => l.toOrder > 0 && rowByKey.get(l.key)).map((l) => ({ key: l.key, productId: rowByKey.get(l.key).productId, name: l.name, kg: l.toOrder })),
+    ...truckLines(v.items).filter((l) => l.toOrder > 0 && rowByKey.get(l.key)).map((l) => ({ key: l.key, productId: rowByKey.get(l.key).productId, name: l.name, unit: l.unit || 'kg', kg: l.toOrder })),
     ...v.extra,
   ];
 
@@ -187,11 +187,11 @@ const TruckComposer: React.FC<{ rows: any[]; today: string; onOrdered?: () => vo
                   <span className="ml-auto text-sm tabular-nums">{p1(sel.pallets)} pal · {statusText(sel)}</span>
                 </div>
                 {sel.items.some((i) => i.ordered) && (
-                  <p className="text-xs text-muted-foreground">Deja comandat (rămâne): {truckLines(sel.items.filter((i) => i.ordered)).map((l) => `${l.name} ${kg(l.ordered)}`).join(' · ')}</p>)}
+                  <p className="text-xs text-muted-foreground">Deja comandat (rămâne): {truckLines(sel.items.filter((i) => i.ordered)).map((l) => `${l.name} ${kg(l.ordered, l.unit)}`).join(' · ')}</p>)}
                 <datalist id="truck-products">{kgRows.map((r) => <option key={r.key} value={r.name} />)}</datalist>
                 <div className="divide-y">
                   {edits[sel.day].map((l) => {
-                    const r = rowByName.get(norm(l.name)); const per = r ? palletKgFor(r.name) : null;
+                    const r = rowByName.get(norm(l.name)); const per = r ? palletQuantityFor(r.name, r.unit) : null;
                     return (
                       <div key={l.id} className="flex flex-wrap items-center gap-2 py-1.5">
                         <div className="flex-1 min-w-[160px]">
@@ -199,9 +199,9 @@ const TruckComposer: React.FC<{ rows: any[]; today: string; onOrdered?: () => vo
                             onChange={(e) => setLines(sel.day, (ls) => ls.map((x) => x.id === l.id ? { ...x, name: e.target.value } : x))} />
                           {l.name && !r && <span className="text-[11px] text-destructive">produs necunoscut în forecast</span>}
                         </div>
-                        <Input type="number" min={0} className="w-24 text-right" value={l.kg || ''} aria-label={`Kg ${l.name}`}
+                        <Input type="number" min={0} className="w-24 text-right" value={l.kg || ''} aria-label={`Cantitate ${l.name} (${r?.unit || 'kg'})`}
                           onChange={(e) => setLines(sel.day, (ls) => ls.map((x) => x.id === l.id ? { ...x, kg: Number(e.target.value) || 0 } : x))} />
-                        <span className="text-sm text-muted-foreground">kg</span>
+                        <span className="text-sm text-muted-foreground">{r?.unit || 'kg'}</span>
                         <span className="w-20 text-right text-sm tabular-nums text-muted-foreground">{per ? `${p1(l.kg / per)} pal` : r ? 'fără normă' : '—'}</span>
                         <Button size="icon" variant="ghost" aria-label={`Scoate ${l.name}`} onClick={() => setLines(sel.day, (ls) => ls.filter((x) => x.id !== l.id))}><Trash2 className="h-4 w-4" /></Button>
                       </div>);
