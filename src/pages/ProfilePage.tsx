@@ -11,6 +11,7 @@ import BackToHubButton from "@/components/BackToHubButton";
 import { Camera, Save, Sun, Moon, Monitor, Image as ImageIcon, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import PushNotificationsCard from "@/components/PushNotificationsCard";
+import { useTheme, saveThemeStyle, type ThemeStyle } from "@/contexts/ThemeContext";
 
 type Mode = "light" | "dark" | "auto";
 type Palette = "coral" | "blue" | "green" | "violet" | "mocha";
@@ -36,6 +37,11 @@ const GRADIENTS: { id: string; label: string; css: string }[] = [
 const ProfilePage: React.FC = () => {
   const { user, profile, refreshProfile } = useAuth();
   const { toast } = useToast();
+  const { style: themeStyle } = useTheme();
+  const pickStyle = (next: ThemeStyle) => {
+    saveThemeStyle(user?.id, next);
+    toast({ title: next === "modern" ? "Tema modernă activată" : "Tema clasică activată" });
+  };
 
   const [displayName, setDisplayName] = useState("");
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
@@ -221,6 +227,34 @@ const ProfilePage: React.FC = () => {
                 </button>
               ))}
             </div>
+          </div>
+
+          {/* STIL INTERFATA */}
+          <div>
+            <Label className="mb-2 block">Temă aplicație</Label>
+            <div className="grid grid-cols-2 gap-2">
+              {([
+                { id: "modern", label: "Modernă (implicit)", hint: "Fundal închis, aspect cockpit" },
+                { id: "classic", label: "Clasică", hint: "Aspectul vechi, deschis sau închis" },
+              ] as { id: ThemeStyle; label: string; hint: string }[]).map((o) => (
+                <button
+                  key={o.id}
+                  type="button"
+                  onClick={() => pickStyle(o.id)}
+                  aria-pressed={themeStyle === o.id}
+                  className={cn(
+                    "border rounded-lg p-3 text-left transition-colors",
+                    themeStyle === o.id ? "border-primary ring-2 ring-primary" : "hover:bg-accent"
+                  )}
+                >
+                  <span className="block text-sm font-medium">{o.label}</span>
+                  <span className="block text-xs text-muted-foreground">{o.hint}</span>
+                </button>
+              ))}
+            </div>
+            {themeStyle === "modern" && (
+              <p className="mt-2 text-xs text-muted-foreground">Tema modernă e mereu închisă; modul luminos/întunecat se aplică la tema clasică.</p>
+            )}
           </div>
 
           {/* PALETA */}

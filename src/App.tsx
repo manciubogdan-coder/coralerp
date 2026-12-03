@@ -138,7 +138,7 @@ const AppShell = () => {
         <AppSidebar />
         <SidebarInset>
           <div className="flex flex-col min-h-screen w-full">
-            <div className="flex items-center justify-between p-2 sm:p-4 border-b">
+            <div className="app-topbar flex items-center justify-between p-2 sm:p-4 border-b">
               <SidebarTrigger className="mr-2 sm:mr-4" />
               <div className="flex items-center gap-2">
                 <Button
@@ -155,7 +155,7 @@ const AppShell = () => {
                 <UserMenu />
               </div>
             </div>
-            <main className="flex-1 p-2 sm:p-4">
+            <main className="app-main flex-1 p-2 sm:p-4">
               <Routes>
                 {/* Hub principal */}
                 <Route path="/" element={<DepartmentHub />} />

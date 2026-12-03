@@ -558,3 +558,65 @@
   .command-home .command-collab-tile, .command-home .command-collab-tile:hover { transition: none; transform: none; }
   .command-grid, .command-grid-floor, .command-scan, .command-hero-floor, .command-hero-lane, .command-live-dot, .command-unread, .command-argus-wave i, .command-reveal { animation: none; }
 }
+
+/* ══════════ Modern theme (default) — html[data-style="modern"], always with .dark ══════════ */
+@layer base {
+  html[data-style="modern"].dark {
+    --background: 200 26% 6%;
+    --foreground: 180 16% 95%;
+    --card: 200 18% 9%;
+    --card-foreground: 180 16% 95%;
+    --popover: 200 20% 8%;
+    --popover-foreground: 180 16% 95%;
+    --muted: 200 16% 13%;
+    --muted-foreground: 200 12% 66%;
+    --accent: 200 15% 16%;
+    --accent-foreground: 180 16% 95%;
+    --border: 200 16% 18%;
+    --input: 200 16% 20%;
+    --sidebar-background: 202 30% 5%;
+    --sidebar-foreground: 180 12% 88%;
+    --sidebar-primary: 183 74% 62%;
+    --sidebar-primary-foreground: 202 34% 5%;
+    --sidebar-accent: 200 16% 13%;
+    --sidebar-accent-foreground: 180 16% 95%;
+    --sidebar-border: 200 16% 16%;
+    --sidebar-ring: 183 74% 62%;
+    --mobile-menu-bg: 202 30% 5%;
+    --mobile-menu-text: 180 12% 90%;
+  }
+  html[data-style="modern"] body {
+    font-family: 'Space Grotesk', 'Segoe UI', system-ui, sans-serif;
+    background:
+      radial-gradient(90% 50% at 8% -10%, hsl(183 74% 62% / .07), transparent 60%),
+      radial-gradient(80% 45% at 96% 0%, hsl(8 88% 70% / .05), transparent 60%),
+      hsl(var(--background));
+    background-attachment: fixed;
+  }
+}
+html[data-style="modern"] .app-topbar {
+  position: sticky; top: 0; z-index: 30;
+  background: hsl(202 30% 5% / .72);
+  -webkit-backdrop-filter: blur(14px) saturate(1.3);
+  backdrop-filter: blur(14px) saturate(1.3);
+  border-bottom: 1px solid hsl(var(--border));
+  box-shadow: 0 1px 0 hsl(183 74% 62% / .06), 0 14px 30px -24px hsl(202 45% 2% / .9);
+}
+html[data-style="modern"] .app-topbar::after {
+  content: ''; position: absolute; left: 8%; right: 8%; bottom: -1px; height: 1px;
+  background: linear-gradient(90deg, transparent, hsl(183 74% 62% / .45), transparent);
+  pointer-events: none;
+}
+html[data-style="modern"] .app-topbar button { border-radius: 10px; }
+html[data-style="modern"] .app-topbar button[class*="border"] {
+  background: hsl(200 18% 10% / .7); border-color: hsl(var(--border));
+}
+html[data-style="modern"] .app-topbar button[class*="border"]:hover {
+  border-color: hsl(183 74% 62% / .45); color: hsl(183 74% 62%);
+}
+/* home already paints its own deck; drop the double line under the bar */
+html[data-style="modern"] .command-home { border-top: 0; }
+html[data-style="modern"] .rounded-lg.border.bg-card,
+html[data-style="modern"] .rounded-xl.border.bg-card {
+  box-shadow: 0 18px 40px -30px hsl(202 45% 2% / .95);
+}
