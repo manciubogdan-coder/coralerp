@@ -1,7 +1,7 @@
 // Raport Calitate: pentru un produs MP într-o lună, fiecare lot intrat — pierderea calitativă estimată la recepție
 // față de ce s-a pierdut de fapt la sortare (rebut) și ca pierdere tehnologică (diferența de cântar), plus ce s-a produs.
 // Procentele de sortare/tehnologic/final sunt din MP dat în producție, deci se adună la 100%.
-import type { LotJourney } from "./lotJourney";
+import type { LotJourney, JourneyDay } from "./lotJourney";
 
 export interface LotQualityRow {
   receptionId: string;
@@ -24,6 +24,8 @@ export interface LotQualityRow {
   productionDays: number;
   piecesByGrams: Record<number, number>;
   products: { name: string; packGrams: number | null; pieces: number }[];
+  /** Zilele în care s-a lucrat lotul, pentru detaliu. */
+  days: JourneyDay[];
 }
 
 export interface ProductQualitySummary {
@@ -83,6 +85,7 @@ export function lotQualityRow(j: LotJourney): LotQualityRow {
     productionDays: j.days.filter((d) => d.mpKg > 0).length,
     piecesByGrams: t.piecesByGrams,
     products: sortProducts(products),
+    days: j.days.filter((d) => d.mpKg > 0),
   };
 }
 

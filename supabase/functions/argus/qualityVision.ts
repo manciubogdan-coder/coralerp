@@ -3,7 +3,7 @@ import type {} from '../_shared/generated/ai-gateway/models.d.ts';
 import { encodeBase64 } from 'jsr:@std/encoding@1/base64';
 import { z } from 'npm:zod@3.25.76';
 import type { Clients } from '../_shared/appData.ts';
-import { parseQualityVision, qualityPhotoPaths, qualityVisionContext, QUALITY_VISION_INSTRUCTIONS } from '../_shared/qualityVisionRules.ts';
+import { parseQualityVision, qualityPhotoPaths, qualityVisionContext, summarizeTeamHistory, type TeamHistoryLot, QUALITY_VISION_INSTRUCTIONS } from '../_shared/qualityVisionRules.ts';
 import { cachedQualityAnalysis, qualityAnalysisKey, qualityContentHash, type QualityAnalysisEntry, type QualityAnalysisStore } from '../_shared/qualityAnalysisCache.ts';
 
 const requestSchema = z.object({ receiptId: z.string().uuid(), photoPaths: z.array(z.string().max(500)).min(1).max(6) }).strict();
@@ -18,6 +18,27 @@ const outputSchema = {
     normalRemoval: { type: 'string' }, sampleWarning: { type: 'string' },
   },
 };
+
+/** Defectele trecute de echipă la alte loturi ale aceluiași produs, ultimele 60 de zile; niciodată lotul analizat. */
+async function teamHistory(c: Clients, productId: string | null, receiptId: string, receiptDate: string | null) {
+  if (!productId) return null;
+  const base = receiptDate ? new Date(receiptDate) : new Date();
+  const since = new Date(base.getTime() - 60 * 86400000).toISOString();
+  const ids: string[] = [];
+  for (let offset = 0; ; offset += 1000) {
+    const page = await c.legacyUser.from('reception_records').select('id').eq('product_id', productId).gte('receipt_date', since).neq('id', receiptId).order('id').range(offset, offset + 999);
+    if (page.error) throw new Error('Istoricul recepțiilor nu a putut fi citit.');
+    ids.push(...(page.data ?? []).map(x => String(x.id)));
+    if ((page.data ?? []).length < 1000) break;
+  }
+  const rows: TeamHistoryLot[] = [];
+  for (let i = 0; i < ids.length; i += 50) {
+    const page = await c.legacyUser.from('reception_report_data').select('defects,observations,pierdere_calitativa_procent').in('inventory_id', ids.slice(i, i + 50));
+    if (page.error) throw new Error('Istoricul defectelor nu a putut fi citit.');
+    rows.push(...(page.data ?? []).map(x => ({ defects: x.defects, observations: x.observations, pct: x.pierdere_calitativa_procent })));
+  }
+  return summarizeTeamHistory(rows);
+}
 
 /** Read only: applying a recommendation remains an explicit operational UI save. */
 export async function qualityVision(c: Clients, body: unknown, cors: Record<string, string>) {
@@ -48,7 +69,7 @@ export async function qualityVision(c: Clients, body: unknown, cors: Record<stri
     catalogue.push(...(page.data ?? []).map(d => String(d.name)));
     if ((page.data ?? []).length < 1000) break;
   }
-  const context = qualityVisionContext(product, catalogue);
+  const context = qualityVisionContext(product, catalogue, await teamHistory(c, r.product_id, receiptId, r.receipt_date));
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {

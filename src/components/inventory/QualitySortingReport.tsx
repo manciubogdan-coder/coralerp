@@ -1,5 +1,5 @@
-import React, { useMemo } from "react";
-import { FileSpreadsheet, Loader2, RefreshCw } from "lucide-react";
+import React, { useMemo, useState } from "react";
+import { ChevronDown, ChevronRight, FileSpreadsheet, Loader2, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "@/hooks/use-custom-toast";
@@ -7,7 +7,7 @@ import { exportToExcel } from "@/lib/excelExport";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { useLotJourneys } from "@/hooks/evidenta/useLotJourneys";
 import { buildLotJourneys, lotMaterialKey } from "@/lib/evidenta/lotJourney";
-import { lotQualityRow, summarizeProduct, type LotQualityRow } from "@/lib/evidenta/productQualityMonth";
+import { lotQualityRow, summarizeProduct, type LotQualityRow, type ProductQualitySummary } from "@/lib/evidenta/productQualityMonth";
 
 const thisMonth = () => new Date().toLocaleString("sv-SE", { timeZone: "Europe/Bucharest" }).slice(0, 7);
 const monthRange = (m: string) => {
@@ -20,48 +20,99 @@ const fmtDay = (s: string) => `${s.slice(8, 10)}.${s.slice(5, 7)}`;
 const gapClass = (g: number | null) => (g == null ? "text-muted-foreground" : g > 3 ? "text-red-400" : g < -3 ? "text-amber-400" : "text-emerald-400");
 const gapText = (g: number | null) => (g == null ? "—" : `${g > 0 ? "+" : ""}${fmt(g)} pct`);
 
-const Stat: React.FC<{ label: string; value: string; sub?: string; className?: string }> = ({ label, value, sub, className }) => (
-  <div className="rounded-lg border bg-card p-3">
-    <div className="text-xs text-muted-foreground">{label}</div>
-    <div className={`text-xl font-semibold ${className || ""}`}>{value}</div>
-    {sub && <div className="text-xs text-muted-foreground">{sub}</div>}
+const pct = (n: number | null) => (n == null ? "—" : `${fmt(n)}%`);
+const time = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString("ro-RO", { timeZone: "Europe/Bucharest", hour: "2-digit", minute: "2-digit" }) : "—");
+const td = "px-2 py-1.5 text-right whitespace-nowrap";
+
+interface Material { key: string; name: string; rows: LotQualityRow[]; s: ProductQualitySummary }
+
+const LotDetail: React.FC<{ r: LotQualityRow }> = ({ r }) => (
+  <div className="space-y-2 p-3 bg-muted/20">
+    <div className="flex flex-wrap gap-x-6 gap-y-1 text-xs">
+      <span>Furnizor: <b>{r.supplier ?? "—"}</b></span>
+      <span>Producător: <b>{r.producer ?? "—"}</b></span>
+      <span>Kg NIR: <b>{fmt(r.nirKg)}</b></span>
+      <span>Credit (CN): <b>{r.creditKg == null ? "—" : `${fmt(r.creditKg)} kg`}</b></span>
+      <span>Zile de producție: <b>{r.productionDays}</b></span>
+    </div>
+    {!r.days.length ? <div className="text-xs text-muted-foreground">Lotul nu a fost încă lucrat.</div> : (
+      <div className="overflow-x-auto rounded border bg-background">
+        <table className="w-full text-xs">
+          <thead className="bg-muted"><tr className="text-left">
+            {["Zi producție", "Vechime", "Linii", "Kg MP", "Rebut kg", "% rebut", "Dif. cântar kg", "Finit kg", "Start–stop", "Ce s-a produs"].map((h) => <th key={h} className="px-2 py-1.5 whitespace-nowrap">{h}</th>)}
+          </tr></thead>
+          <tbody>
+            {r.days.map((d) => (
+              <tr key={d.day} className="border-t align-top">
+                <td className="px-2 py-1.5 whitespace-nowrap">{fmtDay(d.day)}</td>
+                <td className={td}>{d.ageDays} zile</td>
+                <td className="px-2 py-1.5">{d.lines.join(", ") || "—"}</td>
+                <td className={td}>{fmt(d.mpKg)}</td>
+                <td className={td}>{fmt(d.rebut)}</td>
+                <td className={td}>{pct(d.mpKg > 0 ? Math.round((d.rebut / d.mpKg) * 1000) / 10 : null)}</td>
+                <td className={td}>{fmt(d.difCantar)}</td>
+                <td className={td}>{fmt(d.kgFinal)}</td>
+                <td className="px-2 py-1.5 whitespace-nowrap">{time(d.autoStart)}–{time(d.autoStop)}</td>
+                <td className="px-2 py-1.5 min-w-48">{d.products.map((p) => `${p.name}: ${fmt(p.pieces, 0)} buc`).join(" · ") || "—"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    )}
   </div>
 );
 
 export const QualitySortingReport: React.FC = () => {
   const [month, setMonth] = usePersistentState("calitate-sortare.month", thisMonth());
-  const [product, setProduct] = usePersistentState("calitate-sortare.product", "");
+  const [search, setSearch] = useState("");
+  const [openMat, setOpenMat] = useState<string | null>(null);
+  const [openLot, setOpenLot] = useState<string | null>(null);
   const { start, end } = monthRange(/^\d{4}-\d{2}$/.test(month) ? month : thisMonth());
   const { data, isLoading, isFetching, error, refetch } = useLotJourneys(start, end, "intrare");
 
-  const journeys = useMemo(() => (data ? buildLotJourneys(data) : []), [data]);
-  const productNames = useMemo(() => {
-    const m = new Map<string, string>();
-    for (const j of journeys) { const k = lotMaterialKey(j.reception.product); if (!m.has(k)) m.set(k, j.reception.product); }
-    return [...m.entries()].sort((a, b) => a[1].localeCompare(b[1]));
-  }, [journeys]);
-  const selectedKey = product && productNames.some(([k]) => k === product) ? product : productNames[0]?.[0] || "";
-
-  const rows: LotQualityRow[] = useMemo(
-    () => journeys.filter((j) => lotMaterialKey(j.reception.product) === selectedKey).map(lotQualityRow)
-      .sort((a, b) => a.receiptDay.localeCompare(b.receiptDay) || a.lot.localeCompare(b.lot)),
-    [journeys, selectedKey],
-  );
-  const s = useMemo(() => summarizeProduct(rows), [rows]);
-  const name = productNames.find(([k]) => k === selectedKey)?.[1] || "";
+  const materials: Material[] = useMemo(() => {
+    if (!data) return [];
+    const groups = new Map<string, { name: string; rows: LotQualityRow[] }>();
+    for (const j of buildLotJourneys(data)) {
+      const k = lotMaterialKey(j.reception.product);
+      const g = groups.get(k) || { name: j.reception.product, rows: [] };
+      g.rows.push(lotQualityRow(j));
+      groups.set(k, g);
+    }
+    return [...groups.entries()].map(([key, g]) => {
+      const rows = g.rows.sort((a, b) => a.receiptDay.localeCompare(b.receiptDay) || a.lot.localeCompare(b.lot));
+      return { key, name: g.name, rows, s: summarizeProduct(rows) };
+    }).sort((a, b) => b.s.nirKg - a.s.nirKg || a.name.localeCompare(b.name));
+  }, [data]);
+  const shown = materials.filter((m) => m.name.toLowerCase().includes(search.trim().toLowerCase()));
+  const all = useMemo(() => summarizeProduct(materials.flatMap((m) => m.rows)), [materials]);
 
   const handleExport = () => {
-    if (!rows.length) { toast({ title: "Nu există date" }); return; }
-    exportToExcel(rows.map((r) => ({
-      "Data NIR": fmtDay(r.receiptDay), "Lot": r.lot, "Furnizor": r.supplier ?? "", "Producător": r.producer ?? "",
+    if (!shown.length) { toast({ title: "Nu există date" }); return; }
+    exportToExcel(shown.flatMap((m) => m.rows.map((r) => ({
+      "Materie primă": m.name, "Data NIR": fmtDay(r.receiptDay), "Lot": r.lot, "Furnizor": r.supplier ?? "", "Producător": r.producer ?? "",
       "Kg NIR": r.nirKg, "% calitativ la recepție": r.receptionPct ?? "", "Kg CN": r.creditKg ?? "",
       "Kg MP în producție": r.mpKg, "Kg rebut sortare": r.rebutKg, "% sortare": r.sortPct ?? "",
       "Kg pierdere tehnologică / cântar": r.techKg, "% tehnologic": r.techPct ?? "",
       "Kg produs finit": r.finalKg, "% produs finit": r.finalPct ?? "",
       "Diferență sortare − recepție (pct)": r.gapPts ?? "", "Zile producție": r.productionDays,
       "Produse (bucăți)": r.products.map((p) => `${p.name}: ${p.pieces}`).join("; "),
-    })), `Calitate_vs_sortare_${name}_${month}.xlsx`);
+    }))), `Calitate_vs_sortare_${month}.xlsx`);
   };
+
+  const heads = ["Kg NIR", "% recepție", "Kg în prod.", "% sortare", "Dif. vs recepție", "% tehn.", "% finit"];
+  const nums = (x: { nirKg: number; receptionPct: number | null; mpKg: number; sortPct: number | null; gapPts: number | null; techPct: number | null; finalPct: number | null }) => (
+    <>
+      <td className={td}>{fmt(x.nirKg, 0)}</td>
+      <td className={td}>{pct(x.receptionPct)}</td>
+      <td className={td}>{fmt(x.mpKg, 0)}</td>
+      <td className={`${td} font-medium`}>{pct(x.sortPct)}</td>
+      <td className={`${td} ${gapClass(x.gapPts)}`}>{gapText(x.gapPts)}</td>
+      <td className={td}>{pct(x.techPct)}</td>
+      <td className={td}>{pct(x.finalPct)}</td>
+    </>
+  );
 
   return (
     <div className="space-y-4">
@@ -71,79 +122,78 @@ export const QualitySortingReport: React.FC = () => {
           <Input type="month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} className="h-9 w-44" />
         </label>
         <label className="text-sm">
-          <span className="block text-xs text-muted-foreground mb-1">Produs</span>
-          <select value={selectedKey} onChange={(e) => setProduct(e.target.value)} className="h-9 min-w-52 rounded-md border bg-background px-2 text-sm">
-            {productNames.length === 0 && <option value="">—</option>}
-            {productNames.map(([k, n]) => <option key={k} value={k}>{n}</option>)}
-          </select>
+          <span className="block text-xs text-muted-foreground mb-1">Caută materie primă</span>
+          <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="ex. mentă" className="h-9 w-56" />
         </label>
         <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching}><RefreshCw className={`h-4 w-4 mr-1 ${isFetching ? "animate-spin" : ""}`} />Reîncarcă</Button>
         <Button variant="outline" size="sm" onClick={handleExport}><FileSpreadsheet className="h-4 w-4 mr-1" />Excel</Button>
       </div>
       <p className="text-xs text-muted-foreground">
-        Pentru fiecare lot intrat în lună: cât a estimat calitatea la recepție, cât s-a aruncat de fapt la sortare și cât s-a pierdut tehnologic (diferența la cântar).
-        Procentele de sortare, tehnologic și produs finit sunt din kg de MP dat în producție, deci se adună la 100%. Producția vine pe produs și zi; dacă în aceeași zi au intrat mai multe loturi, se împarte după kg.
+        Apasă pe o materie primă ca să vezi loturile ei, apoi pe un lot ca să vezi fiecare zi în care s-a lucrat. Procentele de sortare, tehnologic și produs finit sunt din kg de MP dat în producție, deci se adună la 100%.
+        Producția vine pe produs și zi; dacă în aceeași zi au intrat mai multe loturi, se împarte după kg.
       </p>
 
       {isLoading ? (
         <div className="flex items-center justify-center gap-2 p-8 text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Se încarcă loturile…</div>
       ) : error ? (
         <div className="p-4 text-sm text-destructive">Nu am putut încărca datele: {(error as Error).message}</div>
-      ) : !rows.length ? (
+      ) : !shown.length ? (
         <div className="p-8 text-center text-sm text-muted-foreground">Niciun lot în luna aleasă.</div>
       ) : (
-        <>
-          <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2">
-            <Stat label="Loturi / kg NIR" value={`${s.lots} · ${fmt(s.nirKg, 0)} kg`} sub={`${fmt(s.mpKg, 0)} kg date în producție`} />
-            <Stat label="Estimat la recepție" value={`${fmt(s.receptionPct)}%`} sub="pierdere calitativă, medie pe kg" />
-            <Stat label="Real la sortare" value={`${fmt(s.sortPct)}%`} sub={`${fmt(s.rebutKg, 0)} kg rebut`} />
-            <Stat label="Sortare − recepție" value={gapText(s.gapPts)} className={gapClass(s.gapPts)} sub="peste 0 = mai rău decât s-a estimat" />
-            <Stat label="Tehnologic / cântar" value={`${fmt(s.techPct)}%`} sub={`${fmt(s.techKg, 0)} kg`} />
-            <Stat label="Produs finit" value={`${fmt(s.finalPct)}%`} sub={`${fmt(s.finalKg, 0)} kg`} />
-          </div>
-
-          <div className="rounded-lg border p-3">
-            <div className="text-sm font-medium mb-2">Ce s-a produs din {name} în loturile lunii</div>
-            <div className="flex flex-wrap gap-2">
-              {s.products.map((p) => (
-                <span key={p.name} className="rounded-md border bg-muted/40 px-2 py-1 text-xs">{p.name}: <b>{fmt(p.pieces, 0)}</b> buc</span>
-              ))}
-              {!s.products.length && <span className="text-xs text-muted-foreground">Nicio producție găsită pentru aceste loturi.</span>}
-            </div>
-          </div>
-
-          <div className="overflow-x-auto rounded-lg border">
-            <table className="w-full text-sm">
-              <thead className="sticky top-0 bg-muted">
-                <tr className="text-left text-xs">
-                  {["NIR", "Lot", "Furnizor", "Kg NIR", "% recepție", "Kg în prod.", "Sortare kg", "% sortare", "Dif. vs recepție", "Tehnologic kg", "% tehn.", "Finit kg", "% finit", "Produse"].map((h) => (
-                    <th key={h} className="px-2 py-2 whitespace-nowrap">{h}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((r) => (
-                  <tr key={r.receptionId} className="border-t align-top">
-                    <td className="px-2 py-1.5 whitespace-nowrap">{fmtDay(r.receiptDay)}</td>
-                    <td className="px-2 py-1.5">{r.lot || "—"}</td>
-                    <td className="px-2 py-1.5">{r.supplier ?? "—"}{r.producer ? <div className="text-xs text-muted-foreground">{r.producer}</div> : null}</td>
-                    <td className="px-2 py-1.5 text-right">{fmt(r.nirKg)}</td>
-                    <td className="px-2 py-1.5 text-right">{r.receptionPct == null ? "—" : `${fmt(r.receptionPct)}%`}</td>
-                    <td className="px-2 py-1.5 text-right">{fmt(r.mpKg)}</td>
-                    <td className="px-2 py-1.5 text-right">{fmt(r.rebutKg)}</td>
-                    <td className="px-2 py-1.5 text-right font-medium">{r.sortPct == null ? "—" : `${fmt(r.sortPct)}%`}</td>
-                    <td className={`px-2 py-1.5 text-right whitespace-nowrap ${gapClass(r.gapPts)}`}>{gapText(r.gapPts)}</td>
-                    <td className="px-2 py-1.5 text-right">{fmt(r.techKg)}</td>
-                    <td className="px-2 py-1.5 text-right">{r.techPct == null ? "—" : `${fmt(r.techPct)}%`}</td>
-                    <td className="px-2 py-1.5 text-right">{fmt(r.finalKg)}</td>
-                    <td className="px-2 py-1.5 text-right">{r.finalPct == null ? "—" : `${fmt(r.finalPct)}%`}</td>
-                    <td className="px-2 py-1.5 text-xs min-w-48">{r.products.length ? r.products.map((p) => `${p.name}: ${fmt(p.pieces, 0)}`).join(" · ") : <span className="text-muted-foreground">nelucrat încă</span>}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </>
+        <div className="overflow-x-auto rounded-lg border">
+          <table className="w-full text-sm">
+            <thead className="sticky top-0 bg-muted">
+              <tr className="text-left text-xs">
+                <th className="px-2 py-2">Materie primă</th><th className="px-2 py-2">Loturi</th>
+                {heads.map((h) => <th key={h} className="px-2 py-2 whitespace-nowrap text-right">{h}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((m) => {
+                const open = openMat === m.key;
+                return (
+                  <React.Fragment key={m.key}>
+                    <tr className="border-t cursor-pointer hover:bg-muted/40" onClick={() => { setOpenMat(open ? null : m.key); setOpenLot(null); }}>
+                      <td className="px-2 py-1.5 font-medium"><span className="inline-flex items-center gap-1">{open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}{m.name}</span></td>
+                      <td className="px-2 py-1.5">{m.s.lots}</td>
+                      {nums(m.s)}
+                    </tr>
+                    {open && (
+                      <tr><td colSpan={9} className="p-0">
+                        <div className="border-l-4 border-primary/50 bg-muted/10">
+                          <table className="w-full text-sm">
+                            <thead><tr className="text-left text-xs text-muted-foreground">
+                              <th className="px-2 py-1.5 pl-8">NIR · Lot · Furnizor</th>
+                              {heads.map((h) => <th key={h} className="px-2 py-1.5 whitespace-nowrap text-right">{h}</th>)}
+                            </tr></thead>
+                            <tbody>
+                              {m.rows.map((r) => {
+                                const lo = openLot === r.receptionId;
+                                return (
+                                  <React.Fragment key={r.receptionId}>
+                                    <tr className="border-t cursor-pointer hover:bg-muted/40" onClick={() => setOpenLot(lo ? null : r.receptionId)}>
+                                      <td className="px-2 py-1.5 pl-8"><span className="inline-flex items-center gap-1">{lo ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}{fmtDay(r.receiptDay)} · {r.lot || "—"} · {r.supplier ?? "—"}</span></td>
+                                      {nums(r)}
+                                    </tr>
+                                    {lo && <tr><td colSpan={8} className="p-0"><LotDetail r={r} /></td></tr>}
+                                  </React.Fragment>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      </td></tr>
+                    )}
+                  </React.Fragment>
+                );
+              })}
+              <tr className="border-t bg-muted/50 font-semibold">
+                <td className="px-2 py-1.5">Total</td><td className="px-2 py-1.5">{all.lots}</td>
+                {nums(all)}
+              </tr>
+            </tbody>
+          </table>
+        </div>
       )}
     </div>
   );
