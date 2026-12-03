@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { canAnalyzeQuality, parseQualityVision, qualityDiscrepancy, qualityPhotoPaths, qualityVisionContext } from '../../supabase/functions/_shared/qualityVisionRules';
 import { requireQualityReader } from '../../supabase/functions/_shared/qualityVisionAccess';
 
-const result = { estimable: true, estimate: 35, low: 30, high: 40, confidence: 'medium', explanation: 'Tije excesive.', defects: ['Tije', 'Inventat'], normalRemoval: 'Tulpini normale excluse.', sampleWarning: 'Cântăriți eșantionul.' };
+const result = { estimable: true, estimate: 35, low: 32, high: 38, confidence: 'medium', explanation: 'Tije excesive.', defects: ['Tije', 'Inventat'], normalRemoval: 'Tulpini normale excluse.', sampleWarning: 'Cântăriți eșantionul.' };
 describe('quality vision recommendations', () => {
   it('keeps team percentages 38 and 32 and recorded defects out of the model context', () => {
     for (const percentage of [38, 32]) {
@@ -13,8 +13,8 @@ describe('quality vision recommendations', () => {
       expect(context).not.toHaveProperty('defects');
     }
   });
-  it('keeps 35% within 30–40 and only known defects', () => {
-    expect(parseQualityVision(result, ['Tije'])).toMatchObject({ estimate: 35, low: 30, high: 40, defects: ['Tije'] });
+  it('keeps 35% within 32–38 and only known defects', () => {
+    expect(parseQualityVision(result, ['Tije'])).toMatchObject({ estimate: 35, low: 32, high: 38, defects: ['Tije'] });
   });
   it('does not offer a percentage on an insufficient or low-confidence photo', () => {
     expect(parseQualityVision({ ...result, confidence: 'low' }).estimate).toBeNull();
@@ -26,15 +26,22 @@ describe('quality vision recommendations', () => {
     expect(r.explanation).not.toContain('2–8%');
   });
   it('flags 10 versus 40 in both directions without changing the manual value', () => {
-    const r = parseQualityVision({ ...result, estimate: 40, high: 45 });
+    const r = parseQualityVision({ ...result, estimate: 40, low: 38, high: 43 });
     expect(qualityDiscrepancy('10', r)).toBe(true);
     expect(qualityDiscrepancy('70', r)).toBe(true);
     expect(qualityDiscrepancy('25', r)).toBe(false);
     expect(qualityDiscrepancy('', r)).toBe(false);
   });
+  it('gives no percentage when the interval is wider than ±3 points (10–35%)', () => {
+    const r = parseQualityVision({ ...result, estimate: 22, low: 10, high: 35 });
+    expect(r.estimable).toBe(false);
+    expect(r.estimate).toBeNull();
+    expect(r.sampleWarning).toContain('10–35%');
+    expect(parseQualityVision({ ...result, estimate: 22, low: 19, high: 25 }).estimate).toBe(22);
+  });
   it('rejects impossible percentages and inverted intervals', () => {
     expect(() => parseQualityVision({ ...result, estimate: 101 })).toThrow();
-    expect(() => parseQualityVision({ ...result, low: 36 })).toThrow();
+    expect(() => parseQualityVision({ ...result, low: 36, estimate: 35 })).toThrow();
   });
   it('accepts only the current receipt paths, rejecting traversal and external URLs', () => {
     expect(qualityPhotoPaths(['materii-prime/lot/a.jpg'], 'lot')).toEqual(['materii-prime/lot/a.jpg']);

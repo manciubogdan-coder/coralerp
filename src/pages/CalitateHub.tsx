@@ -11,6 +11,7 @@ import PrereceptieView from "@/components/inventory/PrereceptieView";
 import ReceptionReport from "@/components/inventory/ReceptionReport";
 import SupplierAnalyticsReport from "@/components/inventory/SupplierAnalyticsReport";
 import MarfaRestocataView from "@/components/productie/MarfaRestocataView";
+import QualitySortingReport from "@/components/inventory/QualitySortingReport";
 import BackToHubButton from "@/components/BackToHubButton";
 
 const ReturnsReportPage = React.lazy(() => import("@/pages/ReturnsReportPage"));
@@ -39,6 +40,7 @@ const SUB_TABS = [
   { key: "receptie", label: "Recepție" },
   { key: "raport-furnizori", label: "Raport Furnizori" },
   { key: "restocari", label: "Restocări" },
+  { key: "calitate-sortare", label: "Calitate vs sortare" },
 ] as const;
 
 type SubTabKey = (typeof SUB_TABS)[number]["key"];
@@ -48,15 +50,15 @@ const DepotPanel: React.FC<{ type: InventoryType }> = ({ type }) => {
   const [sub, setSub] = useState<SubTabKey>(() => {
     if (typeof window === "undefined") return "stoc-inceput";
     const v = localStorage.getItem(storageKey) as SubTabKey | null;
-    return v && SUB_TABS.some((t) => t.key === v) ? v : "stoc-inceput";
+    return v && SUB_TABS.some((t) => t.key === v) && (v !== "calitate-sortare" || type === "materii-prime") ? v : "stoc-inceput";
   });
   React.useEffect(() => { localStorage.setItem(storageKey, sub); }, [sub, storageKey]);
   // ForceInventoryType garantează că toate componentele copil citesc tipul corect
   return (
     <ForceInventoryType type={type}>
       <Tabs value={sub} onValueChange={(v) => setSub(v as SubTabKey)} className="w-full">
-        <TabsList className="flex w-full md:grid md:grid-cols-7 mb-4 h-auto gap-1 p-1 overflow-x-auto">
-          {SUB_TABS.map((t) => (
+        <TabsList className={`flex w-full md:grid ${type === "materii-prime" ? "md:grid-cols-8" : "md:grid-cols-7"} mb-4 h-auto gap-1 p-1 overflow-x-auto`}>
+          {SUB_TABS.filter((t) => t.key !== "calitate-sortare" || type === "materii-prime").map((t) => (
             <TabsTrigger key={t.key} value={t.key} className="flex-shrink-0 text-xs sm:text-sm whitespace-nowrap md:whitespace-normal h-auto py-2 px-3">
               {t.label}
             </TabsTrigger>
@@ -110,6 +112,12 @@ const DepotPanel: React.FC<{ type: InventoryType }> = ({ type }) => {
             </CardContent>
           </Card>
         </TabsContent>
+
+        {type === "materii-prime" && (
+          <TabsContent value="calitate-sortare">
+            <Card><CardContent className="p-4"><QualitySortingReport /></CardContent></Card>
+          </TabsContent>
+        )}
 
         <TabsContent value="restocari">
           <Card>
