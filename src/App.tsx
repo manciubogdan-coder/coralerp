@@ -136,7 +136,7 @@ const AppShell = () => {
     <SidebarProvider defaultOpen={false}>
       <div className="flex min-h-screen w-full">
         <AppSidebar />
-        <SidebarInset>
+        <SidebarInset className="min-w-0 overflow-x-clip">
           <div className="flex flex-col min-h-screen w-full min-w-0">
             <div className="app-topbar flex items-center justify-between p-2 sm:p-4 border-b">
               <SidebarTrigger className="mr-2 sm:mr-4" />
