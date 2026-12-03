@@ -8,7 +8,7 @@ describe('quality vision recommendations', () => {
     for (const percentage of [38, 32]) {
       const receipt = { name: 'Busuioc', pierdere_calitativa_procent: percentage, defects: ['Putrezire'], quantity: 154.2 };
       const context = qualityVisionContext(receipt.name, ['Frunze oxidate']);
-      expect(context).toEqual({ product: 'Busuioc', defectCatalogue: ['Frunze oxidate'] });
+      expect(context).toEqual({ product: 'Busuioc', defectCatalogue: ['Frunze oxidate'], teamHistory: null });
       expect(context).not.toHaveProperty('pierdere_calitativa_procent');
       expect(context).not.toHaveProperty('defects');
     }
