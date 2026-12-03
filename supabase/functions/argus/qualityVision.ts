@@ -3,7 +3,7 @@ import type {} from '../_shared/generated/ai-gateway/models.d.ts';
 import { encodeBase64 } from 'jsr:@std/encoding@1/base64';
 import { z } from 'npm:zod@3.25.76';
 import type { Clients } from '../_shared/appData.ts';
-import { parseQualityVision, qualityPhotoPaths, QUALITY_VISION_INSTRUCTIONS } from '../_shared/qualityVisionRules.ts';
+import { parseQualityVision, qualityPhotoPaths, qualityVisionContext, QUALITY_VISION_INSTRUCTIONS } from '../_shared/qualityVisionRules.ts';
 
 const requestSchema = z.object({ receiptId: z.string().uuid(), photoPaths: z.array(z.string().max(500)).min(1).max(6) }).strict();
 const outputSchema = {
@@ -26,7 +26,7 @@ export async function qualityVision(c: Clients, body: unknown, cors: Record<stri
   const paths = qualityPhotoPaths(parsed.data.photoPaths, receiptId);
   const [receipt, report] = await Promise.all([
     c.legacyUser.from('reception_records').select('id,name,product_id,supplier_id,supplier_name,manufacturer_id,original_quantity,net_quantity,unit,document_number,receipt_date').eq('id', receiptId).single(),
-    c.legacyUser.from('reception_report_data').select('photos,cantitate_document,pierdere_calitativa_procent').eq('inventory_id', receiptId).maybeSingle(),
+    c.legacyUser.from('reception_report_data').select('photos').eq('inventory_id', receiptId).maybeSingle(),
   ]);
   if (receipt.error || !receipt.data) throw new Error('Nu poți citi această recepție.');
   if (report.error) throw new Error('Fotografiile recepției nu au putut fi citite.');
@@ -39,9 +39,7 @@ export async function qualityVision(c: Clients, body: unknown, cors: Record<stri
     if (result.error) throw new Error('Fișa recepției nu a putut fi citită complet.');
     return result.data?.name ?? null;
   };
-  const [supplier, manufacturer, product] = await Promise.all([
-    lookup('suppliers', r.supplier_id), lookup('manufacturers', r.manufacturer_id), lookup('products', r.product_id),
-  ]);
+  const product = r.name || await lookup('products', r.product_id);
   const catalogue: string[] = [];
   for (let offset = 0; ; offset += 1000) {
     const page = await c.legacyUser.from('quality_defects').select('id,name').order('id').range(offset, offset + 999);
@@ -49,12 +47,7 @@ export async function qualityVision(c: Clients, body: unknown, cors: Record<stri
     catalogue.push(...(page.data ?? []).map(d => String(d.name)));
     if ((page.data ?? []).length < 1000) break;
   }
-  const context = {
-    product: r.name || product, supplier: r.supplier_name || supplier, manufacturer,
-    receivedQuantity: r.net_quantity ?? r.original_quantity, documentQuantity: report.data?.cantitate_document ?? null,
-    unit: r.unit, receiptDay: r.receipt_date, document: r.document_number,
-    defectCatalogue: catalogue,
-  };
+  const context = qualityVisionContext(product, catalogue);
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {

@@ -1,9 +1,18 @@
 import { describe, expect, it } from 'bun:test';
-import { canAnalyzeQuality, parseQualityVision, qualityDiscrepancy, qualityPhotoPaths } from '../../supabase/functions/_shared/qualityVisionRules';
+import { canAnalyzeQuality, parseQualityVision, qualityDiscrepancy, qualityPhotoPaths, qualityVisionContext } from '../../supabase/functions/_shared/qualityVisionRules';
 import { requireQualityReader } from '../../supabase/functions/_shared/qualityVisionAccess';
 
 const result = { estimable: true, estimate: 35, low: 30, high: 40, confidence: 'medium', explanation: 'Tije excesive.', defects: ['Tije', 'Inventat'], normalRemoval: 'Tulpini normale excluse.', sampleWarning: 'Cântăriți eșantionul.' };
 describe('quality vision recommendations', () => {
+  it('keeps team percentages 38 and 32 and recorded defects out of the model context', () => {
+    for (const percentage of [38, 32]) {
+      const receipt = { name: 'Busuioc', pierdere_calitativa_procent: percentage, defects: ['Putrezire'], quantity: 154.2 };
+      const context = qualityVisionContext(receipt.name, ['Frunze oxidate']);
+      expect(context).toEqual({ product: 'Busuioc', defectCatalogue: ['Frunze oxidate'] });
+      expect(context).not.toHaveProperty('pierdere_calitativa_procent');
+      expect(context).not.toHaveProperty('defects');
+    }
+  });
   it('keeps 35% within 30–40 and only known defects', () => {
     expect(parseQualityVision(result, ['Tije'])).toMatchObject({ estimate: 35, low: 30, high: 40, defects: ['Tije'] });
   });

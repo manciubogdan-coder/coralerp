@@ -107,15 +107,17 @@ export function QualityVisionPanel(props: Props) {
     {error && <Alert variant="destructive"><AlertTriangle className="h-4 w-4" /><AlertDescription>{error}</AlertDescription></Alert>}
     {r && <div className="space-y-3 rounded-md border bg-muted/30 p-3">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <div><span className="text-xs text-muted-foreground">Pierdere calitativă · eșantion vizibil</span><p className="text-2xl font-semibold">{r.estimable ? `${r.low}–${r.high}%` : 'Necesită cântărire'}</p></div>
+        <div><span className="text-xs text-muted-foreground">Estimare AI independentă · eșantion vizibil</span><p className="text-2xl font-semibold">{r.estimable ? `${r.low}–${r.high}%` : 'Procent neestimabil din poze'}</p></div>
         <span className="text-xs text-muted-foreground">Încredere {r.confidence === 'high' ? 'ridicată' : r.confidence === 'medium' ? 'medie' : 'scăzută'}</span>
       </div>
       <p className="text-sm">{r.explanation}</p>
       {!!r.defects.length && <p className="text-sm"><span className="font-medium">Defecte: </span>{r.defects.join(' · ')}</p>}
       {r.normalRemoval && <p className="text-xs text-muted-foreground"><span className="font-medium">Pierdere tehnologică exclusă: </span>{r.normalRemoval}</p>}
       <p className="text-xs text-muted-foreground">{r.sampleWarning || 'Estimare vizuală, nu pierdere măsurată în kg pentru întregul lot. Confirmă prin sortarea și cântărirea unui eșantion reprezentativ.'}</p>
-      <div className="flex flex-wrap items-end gap-3 border-t pt-3">
-        <div className="w-40"><Label htmlFor={`quality-pct-${props.receiptId}`} className="text-xs">Pierdere constatată (%)</Label>
+      <div className="space-y-3 border-t pt-3">
+        <p className="text-xs font-medium text-muted-foreground">Constatarea echipei de recepție · separată de analiza AI</p>
+        <div className="flex flex-wrap items-end gap-3">
+        <div className="w-48"><Label htmlFor={`quality-pct-${props.receiptId}`} className="text-xs">Procent introdus de echipă (%)</Label>
           <Input id={`quality-pct-${props.receiptId}`} type="number" min="0" max="100" step="0.1" value={props.manual} onChange={e => { const value = e.target.value; if (value === '' || (Number(value) >= 0 && Number(value) <= 100)) props.onManualChange(value); }} />
         </div>
         {r.estimable && <Button onClick={apply} disabled={loading || applying}>
@@ -123,6 +125,7 @@ export function QualityVisionPanel(props: Props) {
           {applying ? 'Salvez…' : `Aplică ${r.estimate}% și defectele`}
         </Button>}
         {applied && <span className="text-sm text-primary" role="status">Recomandare salvată</span>}
+        </div>
       </div>
       <QualityDiscrepancyNotice manual={props.manual} result={r} />
     </div>}
