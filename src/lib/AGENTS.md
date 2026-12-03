@@ -4,4 +4,4 @@
 - Argus requests use `operationalSession.ts` to refresh near-expiry operational tokens with a shared in-flight refresh and retry a pre-action HTTP 401 once; never retry permissions or downstream failures. Why: stale sessions must recover without duplicate actions or weaker server authorization.
 
 - Purchasing pallet calculations use the unit-aware `palletQuantityFor` helper across forecast, trucks, supplier orders and exports; truck quantities preserve the product unit, and piece totals stay separate from kg. Why: packaged goods must count toward truck capacity without being dropped or treated as kilograms.
-- `/rapoarte` is a catalog only (`src/lib/reportsCatalog.ts`): reports stay in their hubs; add/move a report → update its catalog entry (question, what it shows, location, access). Why: one explained index without duplicating report logic.
+- `/rapoarte` embeds the real report components (`src/components/reports/reportViews.tsx`) with explanations/access in `src/lib/reportsCatalog.ts` (same id); reports stay in their hubs too, no copied logic. Why: one explained place to read reports without forking them.

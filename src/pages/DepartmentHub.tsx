@@ -20,7 +20,7 @@ interface CollabTile {
 const COLLAB_TILES: CollabTile[] = [
   {
     label: 'Rapoarte',
-    description: 'Toate rapoartele, explicate: ce arată, când le folosești și unde sunt.',
+    description: 'Toate rapoartele și graficele într-un loc, fiecare explicat.',
     rootPath: '/rapoarte',
     icon: BarChart3,
   },

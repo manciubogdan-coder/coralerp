@@ -1,121 +1,111 @@
-import React, { useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { ArrowRight, ChevronRight, HelpCircle, Lock, Search } from "lucide-react";
+import React, { Suspense, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { BookOpen, Database, HelpCircle, Loader2, Search } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import BackToHubButton from "@/components/BackToHubButton";
 import { useAuth } from "@/contexts/AuthContext";
 import { useEvidentaAndradaAccess } from "@/hooks/use-evidenta-andrada-access";
-import { useTractionTrackerAccess } from "@/hooks/use-traction-tracker-access";
-import { REPORTS, REPORT_THEMES, canOpen, matchesSearch, type ReportTheme } from "@/lib/reportsCatalog";
+import { ForceInventoryType, type InventoryType } from "@/context/inventory-type";
+import { REPORTS, REPORT_THEMES, canOpen, matchesSearch } from "@/lib/reportsCatalog";
+import { REPORT_VIEWS } from "@/components/reports/reportViews";
 import { cn } from "@/lib/utils";
 
+const DEPOTS: { id: InventoryType; label: string }[] = [
+  { id: "materii-prime", label: "Materii prime" },
+  { id: "ambalaje", label: "Ambalaje" },
+  { id: "etichete", label: "Etichete" },
+];
+
 const ReportsCenterPage: React.FC = () => {
-  const navigate = useNavigate();
   const { isAdmin, hasDepartment } = useAuth();
   const { allowed: evidentaAndrada } = useEvidentaAndradaAccess();
-  const { allowed: traction } = useTractionTrackerAccess();
+  const [params, setParams] = useSearchParams();
   const [q, setQ] = useState("");
-  const [theme, setTheme] = useState<ReportTheme | "all">("all");
-  const ctx = { isAdmin, hasDepartment, evidentaAndrada, traction };
+  const depot = (params.get("depozit") as InventoryType) || "materii-prime";
 
-  const visible = useMemo(
-    () =>
-      REPORTS.map((r) => ({ r, locs: r.locations.filter((l) => canOpen(l.access, ctx)) }))
-        .filter(({ r, locs }) => locs.length > 0 && matchesSearch(r, q) && (theme === "all" || r.theme === theme)),
+  const allowed = useMemo(
+    () => REPORTS.filter((r) => canOpen(r.access, { isAdmin, hasDepartment, evidentaAndrada })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [q, theme, isAdmin, evidentaAndrada, traction, hasDepartment],
+    [isAdmin, evidentaAndrada, hasDepartment],
   );
+  const list = allowed.filter((r) => matchesSearch(r, q));
+  const current = allowed.find((r) => r.id === params.get("raport")) ?? allowed[0];
+  const View = current ? REPORT_VIEWS[current.id] : undefined;
+
+  const set = (k: string, v: string) => setParams((p) => { const n = new URLSearchParams(p); n.set(k, v); return n; });
 
   return (
-    <div className="container mx-auto py-6 space-y-6 max-w-6xl">
-      <div>
+    <div className="container mx-auto p-2 md:p-4 space-y-4 max-w-[1800px]">
+      <div className="flex items-center gap-3 flex-wrap">
+        <BackToHubButton />
         <h1 className="text-2xl font-bold">Rapoarte</h1>
-        <p className="text-muted-foreground max-w-3xl">
-          Toate rapoartele aplicației într-un singur loc, grupate după întrebarea la care răspund. Fiecare spune ce arată,
-          când să-l folosești și unde se află. Vezi doar rapoartele la care ai acces.
-        </p>
+        <span className="text-sm text-muted-foreground">{allowed.length} rapoarte la care ai acces</span>
       </div>
 
-      <div className="relative max-w-xl">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-        <Input
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder="Caută: rebut, furnizor, retur, normă, camion…"
-          className="pl-9"
-          aria-label="Caută raport"
-        />
-      </div>
-
-      <div className="flex flex-wrap gap-2">
-        {[{ id: "all" as const, label: "Toate" }, ...REPORT_THEMES].map((t) => (
-          <Button key={t.id} size="sm" variant={theme === t.id ? "default" : "outline"} onClick={() => setTheme(t.id)}>
-            {t.label}
-          </Button>
-        ))}
-      </div>
-
-      {visible.length === 0 && <p className="text-muted-foreground">Niciun raport nu se potrivește căutării.</p>}
-
-      {REPORT_THEMES.filter((t) => visible.some((v) => v.r.theme === t.id)).map((t) => (
-        <section key={t.id} className="space-y-3">
-          <div>
-            <h2 className="text-lg font-semibold">{t.label}</h2>
-            <p className="text-sm text-muted-foreground">{t.intro}</p>
+      <div className="grid gap-4 lg:grid-cols-[280px_1fr]">
+        <aside className="space-y-3 lg:sticky lg:top-2 lg:self-start lg:max-h-[calc(100vh-1rem)] lg:overflow-y-auto">
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+            <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Caută: rebut, normă, retur…" className="pl-9" aria-label="Caută raport" />
           </div>
-          <div className="grid gap-3 md:grid-cols-2">
-            {visible
-              .filter((v) => v.r.theme === t.id)
-              .map(({ r, locs }) => (
-                <Card key={r.id} className="flex flex-col">
-                  <CardContent className="p-4 space-y-3 flex-1 flex flex-col">
-                    <div>
-                      <h3 className="font-semibold">{r.name}</h3>
-                      <p className="text-sm font-medium text-primary flex gap-1.5 mt-1">
-                        <HelpCircle className="h-4 w-4 mt-0.5 shrink-0" />
-                        {r.question}
-                      </p>
-                    </div>
-                    <p className="text-sm">{r.shows}</p>
-                    <p className="text-xs text-muted-foreground">
-                      <span className="font-medium">Când îl folosești: </span>
-                      {r.whenToUse}
-                    </p>
-                    <div className="mt-auto space-y-1.5 pt-1">
-                      {locs.map((l) => (
-                        <button
-                          key={l.hubLabel + l.path}
-                          onClick={() => navigate(l.path)}
-                          className={cn(
-                            "w-full text-left rounded-md border px-3 py-2 text-sm hover:bg-muted transition-colors flex items-center gap-2",
-                          )}
-                        >
-                          <Badge variant="secondary" className="shrink-0">{l.hubLabel}</Badge>
-                          <span className="text-muted-foreground flex items-center flex-wrap gap-x-1 min-w-0">
-                            {l.steps.map((s, i) => (
-                              <span key={i} className="flex items-center gap-1">
-                                <ChevronRight className="h-3 w-3" />
-                                {s}
-                              </span>
-                            ))}
-                          </span>
-                          <ArrowRight className="h-4 w-4 ml-auto shrink-0" />
-                        </button>
-                      ))}
-                      {locs.length < r.locations.length && (
-                        <p className="text-xs text-muted-foreground flex items-center gap-1">
-                          <Lock className="h-3 w-3" /> Există și în alte zone la care nu ai acces.
-                        </p>
-                      )}
-                    </div>
-                  </CardContent>
-                </Card>
+          {REPORT_THEMES.filter((t) => list.some((r) => r.theme === t.id)).map((t) => (
+            <div key={t.id}>
+              <p className="text-xs font-semibold uppercase text-muted-foreground px-2 mb-1">{t.label}</p>
+              {list.filter((r) => r.theme === t.id).map((r) => (
+                <button
+                  key={r.id}
+                  onClick={() => set("raport", r.id)}
+                  className={cn("w-full text-left text-sm rounded-md px-2 py-1.5 hover:bg-muted", current?.id === r.id && "bg-primary text-primary-foreground hover:bg-primary")}
+                >
+                  {r.name}
+                </button>
               ))}
-          </div>
-        </section>
-      ))}
+            </div>
+          ))}
+          {list.length === 0 && <p className="text-sm text-muted-foreground px-2">Niciun raport găsit.</p>}
+        </aside>
+
+        <main className="min-w-0 space-y-4">
+          {!current ? (
+            <p className="text-muted-foreground">Nu ai acces la niciun raport.</p>
+          ) : (
+            <>
+              <Card>
+                <CardContent className="p-4 grid gap-4 md:grid-cols-[1.2fr_1fr]">
+                  <div className="space-y-2">
+                    <h2 className="text-xl font-semibold">{current.name}</h2>
+                    <p className="font-medium text-primary flex gap-1.5"><HelpCircle className="h-4 w-4 mt-1 shrink-0" />{current.question}</p>
+                    <p className="text-sm">{current.shows}</p>
+                    <p className="text-xs text-muted-foreground flex gap-1.5"><Database className="h-3.5 w-3.5 mt-0.5 shrink-0" />De unde vin datele: {current.source}</p>
+                  </div>
+                  <div className="text-sm rounded-md bg-muted/60 p-3">
+                    <p className="font-medium flex items-center gap-1.5 mb-1"><BookOpen className="h-4 w-4" />Cum îl citești</p>
+                    <ul className="list-disc pl-5 space-y-1">{current.howToRead.map((h) => <li key={h}>{h}</li>)}</ul>
+                  </div>
+                </CardContent>
+              </Card>
+
+              {current.depot && (
+                <div className="flex gap-2">
+                  {DEPOTS.map((d) => (
+                    <Button key={d.id} size="sm" variant={depot === d.id ? "default" : "outline"} onClick={() => set("depozit", d.id)}>{d.label}</Button>
+                  ))}
+                </div>
+              )}
+
+              <Suspense fallback={<div className="py-16 flex justify-center gap-2 text-muted-foreground"><Loader2 className="animate-spin" />Se încarcă raportul…</div>}>
+                {View && (
+                  <ForceInventoryType type={depot} key={`${current.id}-${depot}`}>
+                    <View depot={depot} />
+                  </ForceInventoryType>
+                )}
+              </Suspense>
+            </>
+          )}
+        </main>
+      </div>
     </div>
   );
 };
