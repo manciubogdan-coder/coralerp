@@ -336,7 +336,7 @@ export const DailyStockQuality = () => {
             className="w-auto min-w-[160px] h-8 text-xs"
           />
         </div>
-        <div className="flex gap-2 items-center">
+        <div className="flex flex-wrap gap-2 items-center">
           <span className="text-sm font-medium">Grupare:</span>
           <Button size="sm" variant={groupMode === 'product' ? 'default' : 'outline'} onClick={() => setGroupMode('product')}>Produs</Button>
           <Button size="sm" variant={groupMode === 'lot' ? 'default' : 'outline'} onClick={() => setGroupMode('lot')}>Lot</Button>

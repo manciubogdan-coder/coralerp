@@ -313,7 +313,7 @@ export const DailyStockGroupView = () => {
           />
         </div>
         
-        <div className="flex gap-2 items-center">
+        <div className="flex flex-wrap gap-2 items-center">
           <Button
             variant="outline"
             onClick={() => setGroupedView(!groupedView)}

@@ -743,5 +743,4 @@ html[data-style="modern"] *::-webkit-scrollbar-corner { background: transparent;
   main .flex > *, main .grid > *, main .flex-1 { min-width: 0; }
   main > *, main .rounded-lg, main .rounded-xl, main [class*="card"] { max-width: 100%; }
   main h1, main h2, main p { overflow-wrap: anywhere; }
-  main .flex:not([role="tablist"]):not(.flex-nowrap) { flex-wrap: wrap; }
 }
