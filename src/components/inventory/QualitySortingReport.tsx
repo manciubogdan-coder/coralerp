@@ -60,6 +60,56 @@ const LotDetail: React.FC<{ r: LotQualityRow }> = ({ r }) => (
         </table>
       </div>
     )}
+    {r.days.length > 0 && <CalcExplain r={r} />}
+  </div>
+);
+
+/** Arată pas cu pas din ce s-au calculat rebutul, produsul finit și pierderea tehnologică. */
+const CalcExplain: React.FC<{ r: LotQualityRow }> = ({ r }) => (
+  <div className="rounded border bg-background p-3 text-xs space-y-3">
+    <div className="font-semibold text-sm">Cum s-au calculat procentele</div>
+    <ul className="list-disc pl-5 space-y-0.5 text-muted-foreground">
+      <li><b>Kg MP</b> = kg din acest lot trecuți pe bonuri de transfer în producție în ziua respectivă.</li>
+      <li>Dacă în aceeași zi s-au dat în producție mai multe loturi din aceeași materie primă, bucățile și rebutul zilei se împart după partea lotului din kg.</li>
+      <li><b>Produs finit kg</b> = bucăți × grame. La produsele dintr-un singur ingredient se ia gramajul din denumire (ex. 100 g); la amestecuri doar gramele acestui ingredient din rețetă. Nu este cântărit, e calculat.</li>
+      <li><b>Rebut kg</b> = rebutul trecut de operator la comandă × partea ingredientului în rețetă × partea lotului.</li>
+      <li><b>Pierdere tehnologică</b> = Kg MP − rebut − produs finit, adică tot ce rămâne neexplicat (cântar, MP rămas nefolosit pe linie, bucăți sau rețete greșite, producție din altă zi).</li>
+    </ul>
+    {r.days.map((d) => {
+      const tech = d.difCantar;
+      return (
+        <div key={d.day} className="rounded border p-2 space-y-1">
+          <div className="font-medium">
+            {fmtDay(d.day)}: lotul a dat {fmt(d.mpKg)} kg{d.dayTotalKg != null && d.dayTotalKg > d.mpKg + 0.01 ? ` din ${fmt(d.dayTotalKg)} kg ai zilei (toate loturile) → partea lotului ${fmt(d.share * 100)}%` : " (singurul lot în ziua aceea)"}
+          </div>
+          {d.products.length ? (
+            <table className="w-full">
+              <thead className="text-muted-foreground"><tr className="text-left">
+                {["Produs", "Bucăți (partea lotului)", "Grame/buc. folosite", "Kg finit", "Rebut kg"].map((h) => <th key={h} className="px-2 py-1 whitespace-nowrap">{h}</th>)}
+              </tr></thead>
+              <tbody>
+                {d.products.map((p) => (
+                  <tr key={`${p.name}|${p.grams}`} className="border-t">
+                    <td className="px-2 py-1">{p.name}</td>
+                    <td className={td}>{fmt(p.pieces, 0)}</td>
+                    <td className={td}>{fmt(p.gramsUsed ?? p.grams, 0)} g {p.mono ? "(gramaj pungă)" : "(din rețetă)"}</td>
+                    <td className={td}>{fmt(p.kgFinal ?? 0)}</td>
+                    <td className={td}>{fmt(p.rebutKg ?? 0)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : <div className="text-amber-400">Nicio comandă în Operator cu acest ingredient în rețetă în ziua aceea → tot MP-ul apare ca pierdere tehnologică.</div>}
+          <div>
+            {fmt(d.mpKg)} kg MP − {fmt(d.rebut)} kg rebut{d.override?.rebut != null ? " (corectat manual)" : ""} − {fmt(d.kgFinal)} kg finit{d.override?.kgFinal != null ? " (corectat manual)" : ""} = <b>{fmt(tech)} kg pierdere tehnologică</b> ({pct(d.mpKg > 0 ? Math.round((tech / d.mpKg) * 1000) / 10 : null)})
+            {tech < 0 && <span className="text-amber-400"> — negativ: s-a produs mai mult decât s-a dat din lot, deci producția a folosit și MP din alt lot/zi sau bucățile/rețeta sunt greșite.</span>}
+          </div>
+        </div>
+      );
+    })}
+    <div className="font-medium">
+      Total lot: {fmt(r.mpKg)} kg MP = {fmt(r.rebutKg)} rebut ({pct(r.sortPct)}) + {fmt(r.finalKg)} finit ({pct(r.finalPct)}) + {fmt(r.techKg)} tehnologic ({pct(r.techPct)})
+    </div>
   </div>
 );
 

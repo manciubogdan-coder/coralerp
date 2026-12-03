@@ -58,6 +58,13 @@ export interface JourneyProduct {
   /** Gramajul pungii/caserolei (din numele produsului), ca în Excelul Andradei. */
   packGrams: number | null;
   pieces: number;
+  /** Grame folosite la kg finit pe bucată: gramajul pungii la mono, altfel partea din rețetă. */
+  gramsUsed?: number;
+  /** Kg produs finit atribuit lotului din acest produs. */
+  kgFinal?: number;
+  /** Kg rebut atribuit lotului din sesiunile acestui produs. */
+  rebutKg?: number;
+  mono?: boolean;
 }
 
 /** Coloanele de bucăți din Excelul Andradei (gramajul produsului finit). */
@@ -86,6 +93,8 @@ export interface JourneyDay {
   mpKg: number;
   /** Partea lotului din tot materialul de acest fel dat în producție în ziua respectivă (1 = singurul lot). */
   share: number;
+  /** Kg din acest material dați în producție în zi, toate loturile. */
+  dayTotalKg?: number;
   products: JourneyProduct[];
   /** Bucăți pe gramajul produsului finit (LOT_PACK_GRAMS sau OTHER_PACK). */
   piecesByGrams: Record<number, number>;
@@ -202,14 +211,19 @@ export function buildLotJourneys(input: {
           const s = u.session;
           const pieces = s.pieces * share;
           const pk = `${s.productName}|${u.grams}`;
-          const p = products.get(pk) || { name: s.productName, grams: u.grams, packGrams: u.packGrams, pieces: 0 };
+          const gramsUsed = u.mono && u.packGrams ? u.packGrams : u.grams;
+          const p = products.get(pk) || { name: s.productName, grams: u.grams, packGrams: u.packGrams, pieces: 0, gramsUsed, kgFinal: 0, rebutKg: 0, mono: u.mono };
           p.pieces += pieces;
           products.set(pk, p);
           // Produs dintr-un singur ingredient: bucăți × gramajul pungii (ca în Excel); mix: doar partea acestui material din rețetă.
-          autoKgFinal += (pieces * (u.mono && u.packGrams ? u.packGrams : u.grams)) / 1000;
+          const kg = (pieces * gramsUsed) / 1000;
+          p.kgFinal = (p.kgFinal || 0) + kg;
+          autoKgFinal += kg;
           if (!seenRebut.has(s.id)) {
             seenRebut.add(s.id);
-            autoRebut += (rebutBySession.get(s.id) || 0) * u.ingredientShare * share;
+            const rb = (rebutBySession.get(s.id) || 0) * u.ingredientShare * share;
+            p.rebutKg = (p.rebutKg || 0) + rb;
+            autoRebut += rb;
           }
           if (s.start && (!autoStart || s.start < autoStart)) autoStart = s.start;
           const end = s.end || s.start;
@@ -233,6 +247,7 @@ export function buildLotJourneys(input: {
           lines: [...d.lines],
           mpKg,
           share: r4(share),
+          dayTotalKg: r2(total),
           products: [...products.values()].sort((a, b) => (a.packGrams ?? 0) - (b.packGrams ?? 0) || a.name.localeCompare(b.name)),
           piecesByGrams,
           autoRebut: r2(autoRebut),
