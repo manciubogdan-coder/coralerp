@@ -706,3 +706,35 @@ html[data-style="modern"] *::-webkit-scrollbar-thumb { background: hsl(200 16% 2
 html[data-style="modern"] *::-webkit-scrollbar-thumb:hover { background: hsl(183 50% 40%); background-clip: padding-box; border: 2px solid transparent; }
 html[data-style="modern"] *::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
 html[data-style="modern"] *::-webkit-scrollbar-corner { background: transparent; }
+
+/* ══════════ Phone layout: tables, tabs, dialogs (whole app) ══════════ */
+@media (max-width: 768px) {
+  /* Tables: compact, readable, scroll sideways instead of squashing columns */
+  table { font-size: 12px; }
+  th, td { padding: 6px 8px !important; height: auto !important; }
+  th { white-space: nowrap; font-size: 11px; }
+  td { white-space: nowrap; }
+  td:has(> p), td.whitespace-normal { white-space: normal; }
+  div:has(> table) { overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; }
+  /* First column stays visible while scrolling sideways */
+  table:not(.no-sticky-col) tr > :first-child {
+    position: sticky; left: 0; z-index: 1;
+    background: hsl(var(--card));
+  }
+  thead tr > :first-child { z-index: 2; background: hsl(var(--muted)); }
+
+  /* Tab bars scroll instead of overflowing or wrapping into a mess */
+  [role="tablist"] {
+    display: flex !important; flex-wrap: nowrap !important; justify-content: flex-start !important;
+    overflow-x: auto; max-width: 100%; scrollbar-width: none; height: auto;
+  }
+  [role="tablist"]::-webkit-scrollbar { display: none; }
+  [role="tablist"] > [role="tab"] { flex: 0 0 auto; }
+
+  /* Dialogs fit the screen */
+  [role="dialog"] { max-width: calc(100vw - 16px) !important; max-height: 92dvh; overflow-y: auto; }
+
+  /* Never let a page scroll sideways as a whole */
+  main, #root { overflow-x: clip; }
+  .container { padding-left: 10px !important; padding-right: 10px !important; }
+}
