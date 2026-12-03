@@ -20,6 +20,11 @@ describe('quality vision recommendations', () => {
     expect(parseQualityVision({ ...result, confidence: 'low' }).estimate).toBeNull();
     expect(parseQualityVision({ ...result, estimable: false }).estimable).toBe(false);
   });
+  it('does not expose a contradictory 2–8% when the model cannot estimate sorting loss', () => {
+    const r = parseQualityVision({ ...result, estimable: false, confidence: 'low', explanation: 'Pierdere orientativă 2–8%.' });
+    expect(r.estimate).toBeNull();
+    expect(r.explanation).not.toContain('2–8%');
+  });
   it('flags 10 versus 40 in both directions without changing the manual value', () => {
     const r = parseQualityVision({ ...result, estimate: 40, high: 45 });
     expect(qualityDiscrepancy('10', r)).toBe(true);

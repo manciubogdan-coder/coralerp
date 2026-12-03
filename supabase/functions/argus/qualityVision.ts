@@ -4,6 +4,7 @@ import { encodeBase64 } from 'jsr:@std/encoding@1/base64';
 import { z } from 'npm:zod@3.25.76';
 import type { Clients } from '../_shared/appData.ts';
 import { parseQualityVision, qualityPhotoPaths, qualityVisionContext, QUALITY_VISION_INSTRUCTIONS } from '../_shared/qualityVisionRules.ts';
+import { cachedQualityAnalysis, qualityAnalysisKey, qualityContentHash, type QualityAnalysisEntry, type QualityAnalysisStore } from '../_shared/qualityAnalysisCache.ts';
 
 const requestSchema = z.object({ receiptId: z.string().uuid(), photoPaths: z.array(z.string().max(500)).min(1).max(6) }).strict();
 const outputSchema = {
@@ -60,14 +61,44 @@ export async function qualityVision(c: Clients, body: unknown, cors: Record<stri
       try {
         send({ type: 'progress', message: 'Citesc fotografiile lotului…' });
         const images: { type: 'input_image'; image_url: string; detail: 'high' }[] = [];
+        const photoHashes: string[] = [];
         for (const path of paths) {
           const download = await c.legacyUser.storage.from('reception-photos').download(path);
           if (download.error || !download.data) throw new Error('O fotografie nu poate fi citită. Reîncarc-o și încearcă din nou.');
           const blob = download.data;
           if (blob.size > 8 * 1024 * 1024) throw new Error('O fotografie depășește 8 MB. Încarcă o versiune mai mică.');
           if (!['image/jpeg', 'image/png', 'image/webp'].includes(blob.type)) throw new Error('Analiza acceptă fotografii JPG, PNG sau WebP.');
-          images.push({ type: 'input_image', image_url: `data:${blob.type};base64,${encodeBase64(new Uint8Array(await blob.arrayBuffer()))}`, detail: 'high' });
+          const bytes = new Uint8Array(await blob.arrayBuffer());
+          const hash = await qualityContentHash(bytes);
+          if (!photoHashes.includes(hash)) {
+            photoHashes.push(hash);
+            images.push({ type: 'input_image', image_url: `data:${blob.type};base64,${encodeBase64(bytes)}`, detail: 'high' });
+          }
         }
+        const key = await qualityAnalysisKey(receiptId, context, photoHashes, `openai/gpt-6-astra:${QUALITY_VISION_INSTRUCTIONS}`);
+        const table = 'reception_quality_analyses';
+        const store: QualityAnalysisStore = {
+          async read(cacheKey) {
+            const { data, error } = await c.cloud.from(table).select('status,result,error_message').eq('cache_key', cacheKey).eq('receipt_id', receiptId).maybeSingle();
+            if (error) throw new Error('Rezultatul salvat nu poate fi verificat. Nu am pornit un nou apel AI.');
+            return data as QualityAnalysisEntry | null;
+          },
+          async claim(cacheKey) {
+            const { error } = await c.cloud.from(table).insert({ cache_key: cacheKey, receipt_id: receiptId });
+            if (error?.code === '23505') return false;
+            if (error) throw new Error('Analiza nu poate fi rezervată. Nu am pornit un apel AI.');
+            return true;
+          },
+          async complete(cacheKey, result) {
+            const { data, error } = await c.cloud.from(table).update({ status: 'done', result, completed_at: new Date().toISOString() }).eq('cache_key', cacheKey).eq('status', 'processing').select('cache_key');
+            if (error || !data?.length) throw new Error('Rezultatul nu a putut fi păstrat. Nu relansa analiza.');
+          },
+          async fail(cacheKey, message) {
+            const { error } = await c.cloud.from(table).update({ status: 'failed', error_message: message, completed_at: new Date().toISOString() }).eq('cache_key', cacheKey).eq('status', 'processing');
+            if (error) console.error('Quality analysis failure state could not be saved');
+          },
+        };
+        const outcome = await cachedQualityAnalysis(store, key, async () => {
         const events = await streamResponse({
           model: 'openai/gpt-6-astra', instructions: QUALITY_VISION_INSTRUCTIONS,
           reasoning: { effort: 'low' }, max_output_tokens: 4000,
@@ -82,8 +113,10 @@ export async function qualityVision(c: Clients, body: unknown, cors: Record<stri
           if (event.type === 'response.incomplete' || event.type === 'response.refusal.done') throw new Error('Analiza nu a putut oferi o recomandare completă. Procentul tău a rămas neschimbat.');
         }
         if (!completed) throw new Error('Analiza a fost întreruptă. Procentul tău a rămas neschimbat.');
-        const result = parseQualityVision(JSON.parse(text), catalogue);
-        send({ type: 'result', receiptId, photoPaths: paths, context, result, analyzedAt: new Date().toISOString() });
+        return parseQualityVision(JSON.parse(text), catalogue);
+        });
+        const result = parseQualityVision(outcome.result, catalogue);
+        send({ type: 'result', receiptId, photoPaths: paths, context, result, cached: outcome.cached, analyzedAt: new Date().toISOString() });
       } catch (error) {
         const message = error instanceof GatewayError
           ? error.httpStatus === 402 ? 'Nu mai sunt credite AI disponibile.' : error.httpStatus === 429 ? 'Analiza AI este ocupată. Încearcă mai târziu.' : 'Analiza AI nu s-a încheiat. Procentul tău a rămas neschimbat; poți relansa analiza.'

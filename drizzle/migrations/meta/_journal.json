@@ -344,6 +344,13 @@
       "when": 1795685870746,
       "tag": "0048_restrict_horeca_group_reads",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1796324332901,
+      "tag": "0049_quality_photo_analysis_cache",
+      "breakpoints": true
     }
   ]
 }

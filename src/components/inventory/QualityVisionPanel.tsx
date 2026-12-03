@@ -36,6 +36,7 @@ export function QualityVisionPanel(props: Props) {
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
   const [applied, setApplied] = useState(false);
+  const [cached, setCached] = useState(false);
   const latestPaths = useRef(props.paths.join('|'));
   latestPaths.current = props.paths.join('|');
 
@@ -65,6 +66,7 @@ export function QualityVisionPanel(props: Props) {
         if (event.type === 'result' && event.receiptId === props.receiptId) {
           if (latestPaths.current !== signature) throw new Error('Fotografiile s-au schimbat. Reanalizează înainte de aplicare.');
           props.onResult(parseQualityVision(event.result, props.catalogue), paths);
+          setCached(event.cached === true);
           received = true;
         }
       };
@@ -99,7 +101,7 @@ export function QualityVisionPanel(props: Props) {
       </div>
       <Button variant="outline" onClick={analyze} disabled={loading || applying || !props.paths.length}>
         {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <ScanEye className="mr-2 h-4 w-4" />}
-        {loading ? 'Analizez…' : r ? 'Reanalizează pozele' : 'Analizează calitatea cu AI'}
+        {loading ? 'Analizez…' : r ? 'Verifică rezultatul salvat' : 'Analizează calitatea cu AI'}
       </Button>
     </div>
     {props.paths.length > 6 && <p className="text-xs text-muted-foreground">Se analizează ultimele 6 fotografii din {props.paths.length}.</p>}
@@ -107,9 +109,10 @@ export function QualityVisionPanel(props: Props) {
     {error && <Alert variant="destructive"><AlertTriangle className="h-4 w-4" /><AlertDescription>{error}</AlertDescription></Alert>}
     {r && <div className="space-y-3 rounded-md border bg-muted/30 p-3">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <div><span className="text-xs text-muted-foreground">Estimare AI independentă · eșantion vizibil</span><p className="text-2xl font-semibold">{r.estimable ? `${r.low}–${r.high}%` : 'Procent neestimabil din poze'}</p></div>
+        <div><span className="text-xs text-muted-foreground">Pierdere calitativă la sortare · estimare AI</span><p className="text-2xl font-semibold">{r.estimable ? `≈ ${r.estimate}%` : 'Defecte evaluate · procent neestimabil'}</p>{r.estimable && <p className="text-xs text-muted-foreground">Interval orientativ: {r.low}–{r.high}%</p>}</div>
         <span className="text-xs text-muted-foreground">Încredere {r.confidence === 'high' ? 'ridicată' : r.confidence === 'medium' ? 'medie' : 'scăzută'}</span>
       </div>
+      {cached && <p className="text-xs text-primary" role="status">Rezultat salvat · fără un nou apel AI</p>}
       <p className="text-sm">{r.explanation}</p>
       {!!r.defects.length && <p className="text-sm"><span className="font-medium">Defecte: </span>{r.defects.join(' · ')}</p>}
       {r.normalRemoval && <p className="text-xs text-muted-foreground"><span className="font-medium">Pierdere tehnologică exclusă: </span>{r.normalRemoval}</p>}
