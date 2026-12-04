@@ -53,8 +53,7 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ inventoryType }) => {
   const [orders, setOrders] = useState<HistoryOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
-  const [fromDate, setFromDate] = useState<Date>(startOfMonth(subMonths(new Date(), 3)));
-  const [toDate, setToDate] = useState<Date>(endOfMonth(new Date()));
+  const [deliveryDay, setDeliveryDay] = useState<Date>(new Date());
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [supplierFilter, setSupplierFilter] = useState<string>("all");
   const [expandedSuppliers, setExpandedSuppliers] = useState<Set<string>>(new Set());
@@ -158,7 +157,7 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ inventoryType }) => {
 
   useEffect(() => {
     fetchOrders();
-  }, [inventoryType, fromDate, toDate]);
+  }, [inventoryType, deliveryDay]);
 
   const fetchOrders = async () => {
     setLoading(true);
@@ -169,8 +168,8 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ inventoryType }) => {
       const { data: ordersData, error: ordersError } = await supabase
         .from(tables.orders)
         .select("*")
-        .gte("order_date", format(fromDate, "yyyy-MM-dd"))
-        .lte("order_date", format(toDate, "yyyy-MM-dd") + "T23:59:59")
+        .gte("expected_delivery_date", format(deliveryDay, "yyyy-MM-dd"))
+        .lte("expected_delivery_date", format(deliveryDay, "yyyy-MM-dd") + "T23:59:59")
         .order("order_date", { ascending: false });
 
       if (ordersError) throw ordersError;
@@ -382,7 +381,7 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ inventoryType }) => {
 
     exportToExcel(exportData, `Istoric_Comenzi_${inventoryLabel}_${format(new Date(), "yyyyMMdd")}.xlsx`, {
       reportTitle: `Istoric Comenzi - ${inventoryLabel}`,
-      date: `${format(fromDate, "dd.MM.yyyy")} - ${format(toDate, "dd.MM.yyyy")}`,
+      date: `Livrare ${format(deliveryDay, "dd.MM.yyyy")}`,
       filters: statusFilter !== "all" ? `Status: ${getStatusLabel(statusFilter)}` : undefined
     });
 
@@ -445,38 +444,17 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ inventoryType }) => {
           />
         </div>
 
-        <div className="flex gap-2">
+        <div className="flex items-center gap-2">
+          <span className="text-sm text-muted-foreground whitespace-nowrap">Livrare pe</span>
           <Popover>
             <PopoverTrigger asChild>
-              <Button variant="outline" className="w-[140px]">
+              <Button variant="outline" className="w-[150px]">
                 <CalendarIcon className="mr-2 h-4 w-4" />
-                {format(fromDate, "dd MMM yy", { locale: ro })}
+                {format(deliveryDay, "dd MMM yy", { locale: ro })}
               </Button>
             </PopoverTrigger>
             <PopoverContent className="w-auto p-0" align="start">
-              <Calendar
-                mode="single"
-                selected={fromDate}
-                onSelect={(date) => date && setFromDate(date)}
-                className="pointer-events-auto"
-              />
-            </PopoverContent>
-          </Popover>
-          <span className="self-center text-muted-foreground">-</span>
-          <Popover>
-            <PopoverTrigger asChild>
-              <Button variant="outline" className="w-[140px]">
-                <CalendarIcon className="mr-2 h-4 w-4" />
-                {format(toDate, "dd MMM yy", { locale: ro })}
-              </Button>
-            </PopoverTrigger>
-            <PopoverContent className="w-auto p-0" align="start">
-              <Calendar
-                mode="single"
-                selected={toDate}
-                onSelect={(date) => date && setToDate(date)}
-                className="pointer-events-auto"
-              />
+              <Calendar mode="single" selected={deliveryDay} onSelect={(date) => date && setDeliveryDay(date)} initialFocus className="p-3 pointer-events-auto" />
             </PopoverContent>
           </Popover>
         </div>

@@ -27,3 +27,13 @@ describe('supplierHint', () => {
     expect(h.listPrice).toBe(5); expect(h.lastPrice).toBe(4.8);
   });
 });
+
+import { sameProduct as sp2 } from '../../../src/lib/achizitii/supplierHints.ts';
+import { test as t2, expect as e2 } from 'bun:test';
+t2('app names match list names with spelling variants', () => {
+  e2(sp2('Radichio rosso', 'RADICCHIO ROSSO VRAC')).toBe(true);
+  e2(sp2('Indivia riccia', 'INDIVIA RICIA VRAC')).toBe(true);
+  e2(sp2('Bulls Blod', "BULL'S BLOOD VRAC")).toBe(true);
+  e2(sp2('Spanac Mare', 'SPANAC VRAC')).toBe(true);
+  e2(sp2('Rucola', 'SPANAC VRAC')).toBe(false);
+});

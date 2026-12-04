@@ -2,10 +2,20 @@
  *  delivery day, and the cheapest listed supplier. Pure: callers pass the price list and invoice lines. */
 import { matchSupplier, type InvoiceLine, type PriceList } from './supplierPriceAudit';
 
-const norm = (s: string) => s.toUpperCase().normalize('NFD').replace(/[^A-Z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+const norm = (s: string) => s.replace(/['’]/g, '').toUpperCase().normalize('NFD').replace(/[^A-Z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
 /** App product names ("Salvie") vs list/Senior names ("SALVIE VRAC"): same words once packaging words are dropped. */
-const core = (s: string) => norm(s).split(' ').filter((w) => w && !['VRAC', 'BIO', 'KG'].includes(w)).join(' ');
+/** Packaging/size words dropped, single letters dropped (BULL'S), doubled letters collapsed (RADICCHIO/RADICHIO, BLOOD/BLOD, RICCIA/RICIA). */
+const core = (s: string) => norm(s).split(' ').filter((w) => w.length > 1 && !['VRAC', 'BIO', 'KG', 'MARE', 'IT'].includes(w))
+  .map((w) => w.replace(/(.)\1+/g, '$1')).join(' ');
 export const sameProduct = (a: string, b: string) => { const x = core(a), y = core(b); return !!x && x === y; };
+/** Senior invoice article vs app product: same core, or the invoice name extends the app name with extra words. */
+const invoiceMatches = (art: string, product: string) => { const x = core(art), y = core(product); return !!y && (x === y || x.startsWith(y + ' ')); };
+/** App supplier vs Senior partner, independent of the price list: every word of the shorter name appears in the longer one. */
+const sameSupplier = (a: string, b: string) => {
+  const wa = norm(a).split(' ').filter((w) => w.length > 2 && !['SRL', 'SPA', 'SAS', 'SNC', 'DI', 'DE'].includes(w));
+  const wb = new Set(norm(b).split(' '));
+  return wa.length > 0 && wa.every((w) => wb.has(w));
+};
 
 export type SupplierHint = { listExpired: boolean; listPrice: number | null; lastPrice: number | null; lastDay: string | null; cheapest: { supplier: string; price: number } | null; isCheapest: boolean | null };
 
@@ -32,11 +42,12 @@ export function listPricesOn(list: PriceList, product: string, day: string, late
 export function supplierHint(list: PriceList, lines: InvoiceLine[], product: string, appSupplier: string, day: string): SupplierHint {
   let prices = listPricesOn(list, product, day), listExpired = false;
   if (!Object.keys(prices).length) { prices = listPricesOn(list, product, day, true); listExpired = Object.keys(prices).length > 0; }
-  const short = appSupplier ? matchSupplier(appSupplier, list) : null;
+  const short = appSupplier ? (matchSupplier(appSupplier, list)
+    ?? list.suppliers.find((s) => sameSupplier(appSupplier, s.name) || sameSupplier(s.name, appSupplier))?.name ?? null) : null;
   let last: InvoiceLine | null = null;
   for (const l of lines) {
-    if (l.q <= 0 || l.peur == null || !sameProduct(l.art, product)) continue;
-    if (!short || matchSupplier(l.sup, list) !== short) continue;
+    if (l.q <= 0 || l.peur == null || !invoiceMatches(l.art, product)) continue;
+    if (!appSupplier || !(sameSupplier(appSupplier, l.sup) || (short != null && matchSupplier(l.sup, list) === short))) continue;
     if (!last || l.day > last.day) last = l;
   }
   let cheapest: SupplierHint['cheapest'] = null;
