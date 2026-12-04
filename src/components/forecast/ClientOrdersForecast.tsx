@@ -50,6 +50,7 @@ interface Row {
   ordered: number;
   orderedPerDate: Record<string, number>;
   commitments: Record<string, number>;
+  orderLines?: { id: string; day: string; supplier: string; qty: number; orderDate: string | null; status: string }[];
   snapshots: Record<string, number>;
   received: Record<string, number>;
   returned: Record<string, number>;
@@ -453,8 +454,18 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
           : "product_orders";
       const pendingOrders = await fetchAll(() => supabase
         .from(ordersTable)
-        .select("id, product_id, quantity_ordered, expected_delivery_date, status")
+        .select("id, product_id, supplier_id, quantity_ordered, expected_delivery_date, order_date, status")
         .order("id"));
+      const supTable = inventoryType === "ambalaje" ? "ambalaje_suppliers" : inventoryType === "etichete" ? "etichete_suppliers" : "suppliers";
+      const { data: supRows } = await supabase.from(supTable).select("id, name");
+      const supName = new Map(((supRows as any[]) || []).map((x) => [x.id, x.name]));
+      const orderLinesByProduct: Record<string, Row["orderLines"]> = {};
+      pendingOrders.forEach((o: any) => {
+        const day = o.expected_delivery_date?.slice(0, 10);
+        if (!o.product_id || !day || ['cancelled', 'canceled'].includes(o.status)) return;
+        (orderLinesByProduct[o.product_id] ||= [])!.push({ id: o.id, day, supplier: supName.get(o.supplier_id) || 'Furnizor necunoscut',
+          qty: Number(o.quantity_ordered) || 0, orderDate: o.order_date?.slice(0, 10) || null, status: o.status || '' });
+      });
       const orderedByProduct = supplierDeliverySchedules(pendingOrders, todayStr);
       const commitments = historicalCommitments(pendingOrders);
 
@@ -496,7 +507,7 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
         return {
           code: p?.cod_produs || p?.product_code || null,
           qualityLoss: qualityByProduct[p?.id] || {},
-          commitments: commitments[p?.id] || {}, snapshots: snapshotsByProduct[p?.id] || {},
+          commitments: commitments[p?.id] || {}, orderLines: orderLinesByProduct[p?.id] || [], snapshots: snapshotsByProduct[p?.id] || {},
           received: receivedByProduct[p?.id] || {}, outbound: outboundByProduct[p?.id] || {},
           actualConsumption: actualByProduct[p?.id] || {}, consumptionSources: sourcesByProduct[p?.id] || [],
           transferAvg: weekdayAverages(actualByProduct[p?.id] || {}, transferRefDays),
@@ -1176,7 +1187,26 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
                             const ordered = sum((_, dk) => r.commitments[dk] || 0); const received = sum((_, dk) => r.received[dk] || 0);
                             return <React.Fragment key={day}>
                               <td className={cn("p-2 text-right tabular-nums", !weekly && day === todayKey && r.agedLots?.length && "bg-destructive/10 text-destructive")} title={v?.opening == null ? 'Snapshot lipsă pentru această zi' : 'Stoc la începutul zilei'}>{fmt(v?.opening)}{day === todayKey && <LeafStockWarning name={r.name} lots={r.agedLots || []} />}</td>
-                              <td className="p-2 text-right tabular-nums">{fmt(ordered)}</td>
+                              <td className="p-2 text-right tabular-nums">{ordered > 0 ? (
+                                <Popover>
+                                  <PopoverTrigger asChild>
+                                    <Button variant="link" size="sm" className="h-auto p-0 text-xs tabular-nums" aria-label={`Comenzi ${r.name} ${format(d, 'dd.MM')}`}>{fmt(ordered)}</Button>
+                                  </PopoverTrigger>
+                                  <PopoverContent className="w-80 max-w-[calc(100vw-2rem)] max-h-[60vh] overflow-y-auto text-xs space-y-2">
+                                    <div className="font-semibold">Comandat — {r.name}</div>
+                                    {(() => {
+                                      const days = new Set(c.idx.map((j) => format(projDays[j], 'yyyy-MM-dd')));
+                                      const ls = (r.orderLines || []).filter((o) => days.has(o.day));
+                                      const bySup = new Map<string, number>(); ls.forEach((o) => bySup.set(o.supplier, (bySup.get(o.supplier) || 0) + o.qty));
+                                      return <>
+                                        {[...bySup.entries()].map(([s2, q]) => <div key={s2} className="flex justify-between gap-3 font-medium"><span>{s2}</span><span className="tabular-nums whitespace-nowrap">{fmt(q)} {r.unit}</span></div>)}
+                                        <div className="border-t pt-1 space-y-1 text-muted-foreground">
+                                          {ls.map((o) => <div key={o.id} className="flex justify-between gap-3"><span>{o.supplier} · livrare {format(new Date(`${o.day}T12:00:00`), 'dd.MM')}{o.orderDate ? ` · comandat ${format(new Date(`${o.orderDate}T12:00:00`), 'dd.MM')}` : ''}</span><span className="tabular-nums whitespace-nowrap">{fmt(o.qty)}</span></div>)}
+                                        </div>
+                                      </>;
+                                    })()}
+                                  </PopoverContent>
+                                </Popover>) : fmt(ordered)}</td>
                               <td className={cn('p-2 text-right tabular-nums', received < ordered && day <= todayKey && 'text-destructive')}>{fmt(received)}</td>
                               <td className="p-2 text-right tabular-nums">{weekly ? <Button variant="link" size="sm" className="h-auto p-0 text-xs tabular-nums" title="Vezi cum s-a calculat consumul pe săptămână" onClick={() => setConsumptionSelection({ key: r.key, day, index: i, week: c.idx.map((j) => ({ day: format(projDays[j], 'yyyy-MM-dd'), index: j })) })}>{fmt(v?.consumption)}</Button> : <Button variant="link" size="sm" className="h-auto p-0 text-xs tabular-nums" title={day <= todayKey ? 'Vezi transferurile către producție' : 'Vezi sursele necesarului estimat'} onClick={() => setConsumptionSelection({ key: r.key, day, index: i })}>{fmt(v?.consumption)}</Button>}</td>
                               <td className={cn('p-2 text-right tabular-nums', v?.closing != null && v.closing < 0 && 'text-destructive')}>{fmt(v?.closing)}</td>

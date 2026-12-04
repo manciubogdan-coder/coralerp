@@ -7,6 +7,9 @@ import { FileSpreadsheet, Truck } from 'lucide-react';
 import { toast } from '@/hooks/use-custom-toast';
 import { palletQuantityFor } from '@/lib/forecastGroups';
 import { exportPurchaseOrders } from '@/lib/purchaseOrderExport';
+import { argusFetch } from '@/lib/argusApi';
+import { supplierHint } from '@/lib/achizitii/supplierHints';
+import type { InvoiceLine, PriceList } from '@/lib/achizitii/supplierPriceAudit';
 
 export interface TruckOrderLine { key: string; productId: string; name: string; kg: number; unit?: string }
 
@@ -24,11 +27,20 @@ const TruckOrderDialog: React.FC<{
   const [codes, setCodes] = useState<Record<string, string | null>>({});
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [priceList, setPriceList] = useState<PriceList | null>(null);
+  const [invoices, setInvoices] = useState<InvoiceLine[]>([]);
 
   useEffect(() => {
     if (!open) return;
     setQty(Object.fromEntries(lines.map((l) => [l.key, String(Math.round(l.kg))])));
     setLoading(true);
+    if (!priceList) (async () => {
+      try {
+        const end = new Date().toISOString().slice(0, 10), start = new Date(Date.now() - 120 * 86400000).toISOString().slice(0, 10);
+        const r: any = await argusFetch('supplier_price_audit', {}, { start, end });
+        if (r.list) setPriceList(r.list); setInvoices(r.lines ?? []);
+      } catch (e) { console.warn('[TruckOrderDialog] prețuri', e); }
+    })();
     (async () => {
       try {
         const { data: sup } = await supabase.from('suppliers').select('id, name').order('name');
@@ -121,6 +133,18 @@ const TruckOrderDialog: React.FC<{
                   <Input type="number" min={0} className="w-24 text-right" value={qty[l.key] ?? ''} aria-label={`Cantitate ${l.name} (${l.unit || 'kg'})`}
                     onChange={(e) => setQty((p) => ({ ...p, [l.key]: e.target.value }))} />
                   <span className="text-muted-foreground">{l.unit || 'kg'}</span><span className="w-20 text-right tabular-nums text-muted-foreground">{per ? `${fmt(q / per)} pal` : 'fără normă'}</span>
+                  {priceList && (() => {
+                    const h = supplierHint(priceList, invoices, l.name, name(supplierOf[l.key] || ''), day);
+                    const e = (n: number) => `€${n.toLocaleString('ro-RO', { minimumFractionDigits: 2, maximumFractionDigits: 3 })}`;
+                    const cheapId = h.cheapest && suppliers.find((s) => s.name.toUpperCase().includes(h.cheapest!.supplier.toUpperCase()))?.id;
+                    return <div className="basis-full text-[11px] text-muted-foreground flex flex-wrap gap-x-3 gap-y-0.5 pl-0.5">
+                      <span>Ultima factură: {h.lastPrice != null ? <b className="text-foreground">{e(h.lastPrice)}/{l.unit || 'kg'}</b> : '—'}{h.lastDay ? ` (${h.lastDay.slice(8, 10)}.${h.lastDay.slice(5, 7)})` : ''}</span>
+                      <span>Listă: {h.listPrice != null ? <b className="text-foreground">{e(h.listPrice)}</b> : 'fără preț în listă'}</span>
+                      {h.isCheapest === true && <span className="text-emerald-500">cel mai ieftin din listă</span>}
+                      {h.cheapest && h.isCheapest !== true && <span className="text-amber-500">Mai ieftin: {h.cheapest.supplier} {e(h.cheapest.price)}
+                        {cheapId && cheapId !== supplierOf[l.key] && <button type="button" className="ml-1 underline" onClick={() => setSupplierOf((p) => ({ ...p, [l.key]: cheapId }))}>alege</button>}</span>}
+                    </div>;
+                  })()}
                 </div>);
             })}
           </div>
