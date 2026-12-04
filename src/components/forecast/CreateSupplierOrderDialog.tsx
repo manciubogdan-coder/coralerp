@@ -21,7 +21,10 @@ import { format, addDays } from "date-fns";
 import { ro } from "date-fns/locale";
 import { cn } from "@/lib/utils";
 import { toast } from "@/hooks/use-custom-toast";
-import { exportPurchaseOrder } from "@/lib/purchaseOrderExport";
+import { exportPurchaseOrder, exportPurchaseOrders } from "@/lib/purchaseOrderExport";
+import { argusFetch } from "@/lib/argusApi";
+import { supplierHint } from "@/lib/achizitii/supplierHints";
+import type { InvoiceLine, PriceList } from "@/lib/achizitii/supplierPriceAudit";
 
 export interface OrderLineInput {
   key: string;
@@ -51,6 +54,10 @@ const CreateSupplierOrderDialog: React.FC<Props> = ({ open, onOpenChange, invent
   const [rows, setRows] = useState<OrderLineInput[]>([]);
   const [products, setProducts] = useState<{ id: string; name: string; default_unit?: string; cod_produs?: string }[]>([]);
   const [saving, setSaving] = useState(false);
+  const [supplierOf, setSupplierOf] = useState<Record<string, string>>({});
+  const [lastSupplier, setLastSupplier] = useState<Record<string, string>>({});
+  const [priceList, setPriceList] = useState<PriceList | null>(null);
+  const [invoices, setInvoices] = useState<InvoiceLine[]>([]);
 
   const suppliersTable =
     inventoryType === "ambalaje" ? "ambalaje_suppliers" : inventoryType === "etichete" ? "etichete_suppliers" : "suppliers";
@@ -68,6 +75,7 @@ const CreateSupplierOrderDialog: React.FC<Props> = ({ open, onOpenChange, invent
     setRows((p) => [...p, { key: `new-${Date.now()}-${p.length}`, name: "", unit: "kg", qty: 0, productId: null }]);
   const setRowName = (key: string, name: string) => {
     const match = products.find((p) => p.name.trim().toLowerCase() === name.trim().toLowerCase());
+    if (match && lastSupplier[match.id]) setSupplierOf((p) => (p[key] ? p : { ...p, [key]: lastSupplier[match.id] }));
     setRows((p) => p.map((r) => (r.key === key
       ? { ...r, name, productId: match?.id || null, code: match?.cod_produs || null, unit: match?.default_unit || r.unit }
       : r)));
@@ -88,11 +96,31 @@ const CreateSupplierOrderDialog: React.FC<Props> = ({ open, onOpenChange, invent
         if (!page || page.length < 1000) break;
       }
       setProducts(all);
+      // Last supplier per product (most recent order), as the default on each line.
+      const last: Record<string, string> = {};
+      for (let from = 0; from < 20000; from += 1000) {
+        const { data: page } = await supabase.from(ordersTable).select("product_id, supplier_id, order_date")
+          .not("supplier_id", "is", null).order("order_date", { ascending: false }).range(from, from + 999);
+        (page || []).forEach((o: any) => { if (o.product_id && !last[o.product_id]) last[o.product_id] = o.supplier_id; });
+        if (!page || page.length < 1000) break;
+      }
+      setLastSupplier(last);
+      setSupplierOf(Object.fromEntries(lines.map((l) => [l.key, (l.productId && last[l.productId]) || ""])));
+    })();
+    if (inventoryType === "materii-prime" && !priceList) (async () => {
+      try {
+        const end = new Date().toISOString().slice(0, 10), start = new Date(Date.now() - 120 * 86400000).toISOString().slice(0, 10);
+        const r: any = await argusFetch("supplier_price_audit", {}, { start, end });
+        if (r.list) setPriceList(r.list); setInvoices(r.lines ?? []);
+      } catch (e) { console.warn("[CreateSupplierOrderDialog] prețuri", e); }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, lines]);
 
-  const supplierName = useMemo(() => suppliers.find((s) => s.id === supplierId)?.name || "", [suppliers, supplierId]);
+  const nameOf = (id: string) => suppliers.find((s) => s.id === id)?.name || "";
+  const lineSupplier = (key: string) => supplierOf[key] || supplierId;
+  const applyAll = (id: string) => { setSupplierId(id); setSupplierOf((p) => Object.fromEntries(rows.map((r) => [r.key, id]).concat(Object.entries(p).filter(([k]) => !rows.some((r) => r.key === k))))); };
+  const missingSupplier = rows.some((l) => l.name.trim() && (Number(qtys[l.key]) || 0) > 0 && !lineSupplier(l.key));
 
   const palletTotals = useMemo(
     () => summarizePallets(rows.map((l) => ({ name: l.name, unit: l.unit, qty: Number(qtys[l.key]) || 0 }))),
@@ -100,7 +128,7 @@ const CreateSupplierOrderDialog: React.FC<Props> = ({ open, onOpenChange, invent
   );
 
   const handleGenerate = async () => {
-    if (!supplierName) return;
+    if (missingSupplier) { toast({ title: "Alege furnizorul la fiecare produs", variant: "destructive" }); return; }
     const items = rows
       .filter((l) => l.name.trim())
       .map((l) => ({
@@ -108,6 +136,7 @@ const CreateSupplierOrderDialog: React.FC<Props> = ({ open, onOpenChange, invent
         product_code: l.code || null,
         product_name: l.name,
         quantity: Number(qtys[l.key]) || 0,
+        supplier_id: lineSupplier(l.key),
         unit: l.unit || "kg",
         expected_delivery_date: deliveryDate,
       }))
@@ -124,7 +153,7 @@ const CreateSupplierOrderDialog: React.FC<Props> = ({ open, onOpenChange, invent
         .filter((i) => i.product_id)
         .map((i) => ({
           product_id: i.product_id,
-          supplier_id: supplierId,
+          supplier_id: i.supplier_id,
           quantity_ordered: i.quantity,
           order_date: new Date().toISOString(),
           expected_delivery_date: format(deliveryDate, "yyyy-MM-dd"),
@@ -137,12 +166,16 @@ const CreateSupplierOrderDialog: React.FC<Props> = ({ open, onOpenChange, invent
         if (error) throw error;
       }
 
-      exportPurchaseOrder({ supplier_name: supplierName, items, order_date: new Date() }, inventoryType);
+      const bySupplier = new Map<string, typeof items>();
+      items.forEach((i) => bySupplier.set(i.supplier_id, [...(bySupplier.get(i.supplier_id) || []), i]));
+      const orders = [...bySupplier.entries()].map(([sid, its]) => ({ supplier_name: nameOf(sid), items: its, order_date: new Date() }));
+      if (orders.length === 1) exportPurchaseOrder(orders[0], inventoryType);
+      else exportPurchaseOrders(orders, `Comenzi_furnizori_${format(deliveryDate, "yyyyMMdd")}.xlsx`);
 
       const skipped = items.length - toInsert.length;
       toast({
         title: "Comandă generată și salvată",
-        description: `${toInsert.length} produse înregistrate pentru ${supplierName}${
+        description: `${toInsert.length} produse înregistrate la ${orders.map((o) => o.supplier_name).join(", ")}${
           skipped > 0 ? ` (${skipped} fără corespondent în nomenclator, doar în Excel)` : ""
         }`,
       });
@@ -165,17 +198,17 @@ const CreateSupplierOrderDialog: React.FC<Props> = ({ open, onOpenChange, invent
             Comandă către furnizor
           </DialogTitle>
           <DialogDescription>
-            Alege furnizorul, data de livrare dorită și ajustează cantitățile înainte de a genera comanda.
+            Fiecare produs are furnizorul de la ultima comandă; îl poți schimba pe fiecare linie sau pentru toate deodată. Primești câte o foaie Excel pe furnizor.
           </DialogDescription>
         </DialogHeader>
 
         <div className="flex-1 overflow-y-auto p-6 space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
-              <Label>Furnizor</Label>
-              <Select value={supplierId} onValueChange={setSupplierId}>
+              <Label>Furnizor pentru toate produsele</Label>
+              <Select value={supplierId} onValueChange={applyAll}>
                 <SelectTrigger>
-                  <SelectValue placeholder="Alege un furnizor..." />
+                  <SelectValue placeholder="Opțional — pune același furnizor peste tot" />
                 </SelectTrigger>
                 <SelectContent className="max-h-[300px] overflow-y-auto">
                   {suppliers.map((s) => (
@@ -232,6 +265,23 @@ const CreateSupplierOrderDialog: React.FC<Props> = ({ open, onOpenChange, invent
                       {l.name && !l.productId && (
                         <span className="text-[10px] text-muted-foreground">produs nou — apare doar în Excel</span>
                       )}
+                      <select className="mt-1 h-8 w-full rounded-md border bg-background px-2 text-xs" value={lineSupplier(l.key)}
+                        onChange={(e) => setSupplierOf((p) => ({ ...p, [l.key]: e.target.value }))} aria-label={`Furnizor ${l.name}`}>
+                        <option value="">Alege furnizorul…</option>
+                        {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                      </select>
+                      {priceList && l.name.trim() && (() => {
+                        const h = supplierHint(priceList, invoices, l.name, nameOf(lineSupplier(l.key)), format(deliveryDate, "yyyy-MM-dd"));
+                        const e = (n: number) => `€${n.toLocaleString("ro-RO", { minimumFractionDigits: 2, maximumFractionDigits: 3 })}`;
+                        const cheapId = h.cheapest && suppliers.find((s) => s.name.toUpperCase().includes(h.cheapest!.supplier.toUpperCase()))?.id;
+                        return <div className="mt-1 text-[11px] font-normal text-muted-foreground flex flex-wrap gap-x-3 gap-y-0.5">
+                          <span>Ultima factură: {h.lastPrice != null ? <b className="text-foreground">{e(h.lastPrice)}/{l.unit || "kg"}</b> : "—"}{h.lastDay ? ` (${h.lastDay.slice(8, 10)}.${h.lastDay.slice(5, 7)})` : ""}</span>
+                          <span>Listă: {h.listPrice != null ? <b className="text-foreground">{e(h.listPrice)}</b> : "fără preț în listă"}{h.listExpired ? " (listă expirată, ultima valabilă)" : ""}</span>
+                          {h.isCheapest === true && <span className="text-emerald-500">cel mai ieftin din listă</span>}
+                          {h.cheapest && h.isCheapest !== true && <span className="text-amber-500">Mai ieftin: {h.cheapest.supplier} {e(h.cheapest.price)}
+                            {cheapId && cheapId !== lineSupplier(l.key) && <button type="button" className="ml-1 underline" onClick={() => setSupplierOf((p) => ({ ...p, [l.key]: cheapId }))}>alege</button>}</span>}
+                        </div>;
+                      })()}
                     </TableCell>
                     <TableCell>{l.unit}</TableCell>
                     <TableCell className="text-right">
@@ -300,7 +350,7 @@ const CreateSupplierOrderDialog: React.FC<Props> = ({ open, onOpenChange, invent
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Anulează
           </Button>
-          <Button onClick={handleGenerate} disabled={!supplierId || saving}>
+          <Button onClick={handleGenerate} disabled={missingSupplier || saving}>
             <FileSpreadsheet className="h-4 w-4 mr-2" />
             Generează comanda
           </Button>
