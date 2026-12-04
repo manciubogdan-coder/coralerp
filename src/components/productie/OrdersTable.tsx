@@ -72,7 +72,7 @@ const OrdersTable: React.FC<OrdersTableProps> = ({ orders, onOrderSelect, totalI
 
   return (
     <Card className="border-coral-200 shadow-lg">
-      <CardHeader className="bg-gradient-to-r from-coral-primary to-bio-primary text-white">
+      <CardHeader className="bg-coral-50 text-coral-primary">
         <CardTitle className="flex items-center gap-2">
           <Factory className="h-5 w-5" />
           Lista Comenzilor ({totalItems})

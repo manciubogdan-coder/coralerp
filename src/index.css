@@ -45,6 +45,27 @@
     /* Mobile menu colors */
     --mobile-menu-bg: 0 0% 100%; /* White background */
     --mobile-menu-text: 222.2 84% 4.9%; /* Black text */
+
+    /* Paleta Producție (coral / bio) — valori light, identice cu vechile hex */
+    --coral-50: 0 100% 97%;
+    --coral-100: 0 100% 94%;
+    --coral-200: 0 100% 88%;
+    --coral-300: 0 100% 81%;
+    --coral-400: 0 100% 74%;
+    --coral-500: 0 100% 68%;
+    --coral-primary: 0 100% 68%;
+    --coral-600: 0 71% 56%;
+    --coral-700: 0 58% 46%;
+
+    --bio-50: 127 43% 95%;
+    --bio-100: 128 40% 89%;
+    --bio-200: 131 40% 78%;
+    --bio-300: 127 40% 67%;
+    --bio-400: 126 40% 59%;
+    --bio-500: 125 34% 52%;
+    --bio-primary: 125 34% 52%;
+    --bio-600: 126 34% 44%;
+    --bio-700: 126 35% 35%;
   }
 
   .dark {
@@ -78,6 +99,27 @@
     --border: 240 3.7% 15.9%;
     --input: 240 3.7% 15.9%;
     --ring: 0 71% 67%;
+
+    /* Paleta Producție pe fond închis: aceleași nuanțe, mai calme și mai puțin saturate */
+    --coral-50: 0 26% 12%;
+    --coral-100: 0 24% 16%;
+    --coral-200: 0 20% 24%;
+    --coral-300: 0 26% 34%;
+    --coral-400: 0 40% 48%;
+    --coral-500: 0 55% 60%;
+    --coral-primary: 0 60% 63%;
+    --coral-600: 0 55% 48%;
+    --coral-700: 0 45% 38%;
+
+    --bio-50: 140 22% 11%;
+    --bio-100: 140 20% 15%;
+    --bio-200: 140 18% 22%;
+    --bio-300: 140 22% 32%;
+    --bio-400: 140 28% 42%;
+    --bio-500: 145 32% 50%;
+    --bio-primary: 145 35% 55%;
+    --bio-600: 145 32% 42%;
+    --bio-700: 145 30% 34%;
   }
 
   /* ============================================================
@@ -633,6 +675,8 @@ html[data-style="modern"] .rounded-xl.border.bg-card {
     --border: 200 16% 21%;
     --input: 200 16% 27%;
     --secondary: 152 45% 42%;
+    --destructive: 0 75% 62%;
+    --destructive-foreground: 0 85.7% 97.3%;
   }
 }
 html[data-style="modern"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
@@ -695,6 +739,40 @@ html[data-style="modern"] [class*="text-blue-7"], html[data-style="modern"] [cla
 html[data-style="modern"] [class*="text-green-7"], html[data-style="modern"] [class*="text-green-8"], html[data-style="modern"] [class*="text-green-9"], html[data-style="modern"] [class*="text-emerald-7"], html[data-style="modern"] [class*="text-emerald-8"] { color: hsl(152 60% 66%); }
 html[data-style="modern"] [class*="text-red-7"], html[data-style="modern"] [class*="text-red-8"], html[data-style="modern"] [class*="text-red-9"] { color: hsl(0 85% 74%); }
 html[data-style="modern"] [class*="text-amber-7"], html[data-style="modern"] [class*="text-amber-8"], html[data-style="modern"] [class*="text-amber-9"], html[data-style="modern"] [class*="text-yellow-8"], html[data-style="modern"] [class*="text-orange-7"], html[data-style="modern"] [class*="text-orange-8"] { color: hsl(38 92% 68%); }
+
+/* ── Modern theme: restul claselor hard-code din modulul Producție ── */
+html[data-style="modern"] .text-gray-400, html[data-style="modern"] .text-gray-300,
+html[data-style="modern"] .text-slate-400, html[data-style="modern"] .text-zinc-400,
+html[data-style="modern"] .text-zinc-500 { color: hsl(200 12% 62%); }
+html[data-style="modern"] .text-zinc-950, html[data-style="modern"] .text-zinc-900,
+html[data-style="modern"] .text-neutral-900 { color: hsl(var(--foreground)); }
+html[data-style="modern"] .text-green-600, html[data-style="modern"] .text-emerald-600,
+html[data-style="modern"] .text-lime-600 { color: hsl(152 55% 60%); }
+html[data-style="modern"] .text-blue-600, html[data-style="modern"] .text-sky-600,
+html[data-style="modern"] .text-indigo-600 { color: hsl(210 85% 72%); }
+html[data-style="modern"] .text-red-600, html[data-style="modern"] .text-rose-600 { color: hsl(0 80% 72%); }
+html[data-style="modern"] .text-amber-600, html[data-style="modern"] .text-orange-600,
+html[data-style="modern"] .text-yellow-600 { color: hsl(38 90% 66%); }
+html[data-style="modern"] .bg-green-100, html[data-style="modern"] .bg-emerald-100 { background-color: hsl(152 56% 50% / .2); }
+html[data-style="modern"] .bg-blue-200 { background-color: hsl(212 60% 55% / .26); }
+html[data-style="modern"] .bg-red-200 { background-color: hsl(0 75% 60% / .26); }
+html[data-style="modern"] .bg-amber-200, html[data-style="modern"] .bg-yellow-200,
+html[data-style="modern"] .bg-orange-200 { background-color: hsl(38 90% 58% / .26); }
+html[data-style="modern"] .border-green-200, html[data-style="modern"] .border-green-300,
+html[data-style="modern"] .border-emerald-200, html[data-style="modern"] .border-emerald-300 { border-color: hsl(152 40% 32%); }
+html[data-style="modern"] .border-blue-200, html[data-style="modern"] .border-blue-300 { border-color: hsl(212 45% 34%); }
+html[data-style="modern"] .border-red-200, html[data-style="modern"] .border-red-300,
+html[data-style="modern"] .border-rose-200 { border-color: hsl(0 45% 34%); }
+html[data-style="modern"] .border-amber-200, html[data-style="modern"] .border-amber-300,
+html[data-style="modern"] .border-yellow-200, html[data-style="modern"] .border-orange-200 { border-color: hsl(38 55% 34%); }
+html[data-style="modern"] .ring-green-300 { --tw-ring-color: hsl(152 40% 32%); }
+/* variante cu transparență (bg-green-50/40) — prin [class*=] ca să prindă și suffixul */
+html[data-style="modern"] [class*="bg-green-50/"], html[data-style="modern"] [class*="bg-emerald-50/"] { background-color: hsl(152 56% 50% / .12); }
+html[data-style="modern"] [class*="bg-coral-50/"], html[data-style="modern"] [class*="bg-bio-50/"] { background-color: hsl(var(--muted)); }
+/* butoanele coral: umplutură mai adâncă, ca textul alb să se citească */
+html[data-style="modern"] button.bg-coral-primary { background-color: hsl(var(--coral-600)); }
+html[data-style="modern"] button.bg-coral-primary:hover { background-color: hsl(var(--coral-700)); }
+html[data-style="modern"] a.bg-coral-primary { background-color: hsl(var(--coral-600)); }
 
 /* ── Modern theme: scrollbars ── */
 html[data-style="modern"] [role="tablist"] { overflow-y: hidden; scrollbar-width: none; box-sizing: border-box; }

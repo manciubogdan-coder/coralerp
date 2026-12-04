@@ -100,7 +100,7 @@ const TrasabilitateCard: React.FC<Props> = ({ comandaId, sesiuneId }) => {
 
   return (
     <Card className="border-coral-200 shadow-lg">
-      <CardHeader className="bg-gradient-to-r from-coral-primary to-bio-primary text-white">
+      <CardHeader className="bg-coral-50 text-coral-primary">
         <CardTitle className="flex items-center gap-2 text-base">
           <QrCode className="h-5 w-5" />
           Trasabilitate (opțional)

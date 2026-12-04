@@ -780,7 +780,7 @@ const OperatorInterface: React.FC<OperatorInterfaceProps> = ({
         {/* Card cu progresul complet al comenzii */}
         {currentOrder && (
           <Card className="border-coral-200 shadow-lg">
-            <CardHeader className="bg-gradient-to-r from-coral-primary to-bio-primary text-white">
+            <CardHeader className="bg-coral-50 text-coral-primary">
               <CardTitle className="text-xl">{t("orderProgress")}</CardTitle>
             </CardHeader>
             <CardContent className="p-6">
@@ -986,8 +986,8 @@ const OperatorInterface: React.FC<OperatorInterfaceProps> = ({
         )}
 
         {activeSession ? (
-          <Card className="border-2 border-green-500 shadow-lg ring-2 ring-green-300">
-            <CardHeader className="bg-gradient-to-r from-green-600 to-green-500 text-white">
+          <Card className="border-2 border-bio-300 shadow-lg">
+            <CardHeader className="bg-bio-50 text-bio-primary">
               <CardTitle className="flex items-center gap-2">
                 <Play className="h-5 w-5" />
                 🟢 {t("activeSession")}
@@ -1079,7 +1079,7 @@ const OperatorInterface: React.FC<OperatorInterfaceProps> = ({
           </Card>
         ) : (
           <Card className="border-coral-200 shadow-lg">
-            <CardHeader className="bg-gradient-to-r from-coral-primary to-bio-primary text-white">
+            <CardHeader className="bg-coral-50 text-coral-primary">
               <CardTitle className="flex items-center gap-2">
                 <Users className="h-5 w-5" />
                 {t("startNewSession")}
@@ -1291,10 +1291,10 @@ const OperatorInterface: React.FC<OperatorInterfaceProps> = ({
   return (
     <div className="space-y-8" key={`lines-${refreshKey}-${forceRefreshKey}`}>
       <div className="text-center">
-        <h2 className="text-3xl font-bold bg-gradient-to-r from-coral-primary to-bio-primary bg-clip-text text-zinc-950">
+        <h2 className="text-2xl md:text-3xl font-bold text-foreground">
           {t("operatorInterface")}
         </h2>
-        <p className="text-coral-primary mt-2">{t("selectLine")}</p>
+        <p className="text-muted-foreground mt-2">{t("selectLine")}</p>
       </div>
 
       {dayGuard}
@@ -1411,22 +1411,22 @@ const OperatorInterface: React.FC<OperatorInterfaceProps> = ({
             <Card
               key={line.id}
               className={`border-coral-200 shadow-lg hover:shadow-xl transition-all duration-300 cursor-pointer ${
-                activeSession ? 'border-coral-400 bg-gradient-to-br from-coral-50 to-bio-50' : 'hover:border-coral-300'
+                activeSession ? 'border-coral-400 bg-coral-50' : 'hover:border-coral-300'
               }`}
               onClick={() => handleLineSelect(line.id)}
             >
               <CardHeader className={`pb-3 ${
-                activeSession ? 'bg-gradient-to-r from-coral-primary to-bio-primary text-white' : 'bg-gradient-to-r from-gray-50 to-coral-50 text-coral-primary'
+                activeSession ? 'bg-coral-100 text-coral-primary' : 'bg-muted text-foreground'
               }`}>
                 <CardTitle className="text-lg flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <Factory className="h-5 w-5 bg-transparent" />
-                    <span className="font-semibold text-zinc-950">
+                    <Factory className="h-5 w-5" />
+                    <span className="font-semibold">
                       {line.nume || t("lineNoName")}
                     </span>
                   </div>
                   {activeSession && (
-                    <div className="flex items-center text-coral-100">
+                    <div className="flex items-center text-coral-primary">
                       <Timer className="h-4 w-4 mr-1 animate-pulse" />
                       {t("active")}
                     </div>
@@ -1439,7 +1439,7 @@ const OperatorInterface: React.FC<OperatorInterfaceProps> = ({
                   <div className="grid grid-cols-2 gap-4 text-sm">
                     <div>
                       <span className="text-gray-600">{t("status")}:</span>
-                      <p className={`font-medium ${activeSession ? 'text-coral-600' : 'text-green-600'}`}>
+                      <p className={`font-medium ${activeSession ? 'text-coral-primary' : 'text-bio-primary'}`}>
                         {activeSession ? t("inProduction") : t("available")}
                       </p>
                     </div>
