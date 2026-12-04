@@ -51,7 +51,7 @@ export function suggestedLabour(name: string, components: SheetComponent[]) {
   if (/flow\s*-?\s*pack/.test(n) || /flow\s*-?\s*pack/.test(pack)) return "Flowpack";
   if (/giostra/.test(n) || /giostra/.test(pack)) return "Giostra";
   if (components.filter((c) => c.kind === "mp" && c.qty > 0).length > 1) return "Multihead — Mixte SPĂLATE";
-  if (/baby|rucola|spanac/.test(n)) return "Multihead — Monoprodus";
+  if (/baby|rucola|spanac|valerian/.test(n)) return "Multihead — Monoprodus";
   return null;
 }
 
