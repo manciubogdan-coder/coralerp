@@ -707,7 +707,8 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
       .map((r) => ({ r, q: suggestionFor(r, c) || 0 }))
       .filter(({ q }) => q > 0)
       .map(({ r, q }) => ({ key: r.key, productId: r.productId, name: r.name, unit: r.unit, qty: q }));
-    if (!lines.length) { toast({ title: 'Nimic de comandat', description: group ? `Nu există cantități sugerate la ${group} pentru această perioadă.` : 'Nu există cantități sugerate pentru această zi.' }); return; }
+    // Fără sugestii se deschide totuși comanda goală: utilizatorul poate comanda manual (ex. promoție știută doar de el).
+    if (!lines.length) toast({ title: 'Fără cantități sugerate', description: 'Poți adăuga manual produsele și cantitățile dorite.' });
     // Materii prime: marfa pentru producția de mâine vine cu camionul de dinainte (Ma–Sâ; sâmbăta acoperă și luni–marți).
     const need = format(addDays(c.last, 1), 'yyyy-MM-dd');
     setDayOrderDate(!weekly && inventoryType === 'materii-prime' ? new Date(`${arrivalFor(need, arrivalDay)}T12:00:00`) : addDays(c.last, 1));
