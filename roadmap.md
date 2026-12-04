@@ -144,4 +144,4 @@
 
 - [x] Achiziții projection: the „Comandă” button in a range header orders only that range's products (MP, ambalaje, etichete).
 - [x] Calculator: distribution per cursă as in Curse_distributie_Senior aaaaa(1).xlsx (own lei/palet, no default pairs, Ruta column in table and Excel). Not checked on a signed-in account.
-- [ ] Producție: accentul roșu înlocuit cu oțel calm în tema modernă (carduri, etichete, butoane, --primary), roșul rămâne doar pentru alerte reale; sesiunea deschisă se marchează verde. Tema clasică rămâne roșie.
+- [x] Producție: accentul roșu înlocuit cu oțel calm în tema modernă (carduri, etichete, butoane, --primary), roșul rămâne doar pentru alerte reale; sesiunea deschisă se marchează verde. Tema clasică rămâne roșie. 145 teste producție trecute, build OK, fixture desktop/mobil măsoară contrast 8,81/5,71/6,14 și confirmă zero nuanțe roșii pe carduri; contul operațional real nu este disponibil pentru verificarea pe ecranele autentificate.
