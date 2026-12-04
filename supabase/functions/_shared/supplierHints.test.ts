@@ -17,7 +17,13 @@ describe('supplierHint', () => {
   it('marks the chosen supplier as cheapest when its list price is the lowest', () => {
     expect(supplierHint(list, [], 'Rucola', 'Magnani', '2026-12-05').isCheapest).toBe(true);
   });
-  it('ignores lists not valid on the delivery day', () => {
-    expect(supplierHint(list, [], 'Rucola', 'Magnani', '2027-01-05').cheapest).toBeNull();
+  it('uses the latest expired list, marked as expired, when none is valid on the delivery day', () => {
+    const h = supplierHint(list, [], 'Rucola', 'Magnani', '2027-01-05');
+    expect(h.listExpired).toBe(true); expect(h.listPrice).toBe(1.6);
+  });
+  it('matches app names to list/invoice names with VRAC', () => {
+    const l2: any = { ...list, periods: [{ ...list.periods[1], items: [{ product: 'SALVIE VRAC', category: '', price: 5 }] }] };
+    const h = supplierHint(l2, [line('2026-11-20', 'MAGNANI SRL', 4.8)].map((x: any) => ({ ...x, art: 'SALVIE VRAC' })), 'Salvie', 'Magnani', '2026-11-25');
+    expect(h.listPrice).toBe(5); expect(h.lastPrice).toBe(4.8);
   });
 });

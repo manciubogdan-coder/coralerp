@@ -139,7 +139,7 @@ const TruckOrderDialog: React.FC<{
                     const cheapId = h.cheapest && suppliers.find((s) => s.name.toUpperCase().includes(h.cheapest!.supplier.toUpperCase()))?.id;
                     return <div className="basis-full text-[11px] text-muted-foreground flex flex-wrap gap-x-3 gap-y-0.5 pl-0.5">
                       <span>Ultima factură: {h.lastPrice != null ? <b className="text-foreground">{e(h.lastPrice)}/{l.unit || 'kg'}</b> : '—'}{h.lastDay ? ` (${h.lastDay.slice(8, 10)}.${h.lastDay.slice(5, 7)})` : ''}</span>
-                      <span>Listă: {h.listPrice != null ? <b className="text-foreground">{e(h.listPrice)}</b> : 'fără preț în listă'}</span>
+                      <span>Listă: {h.listPrice != null ? <b className="text-foreground">{e(h.listPrice)}</b> : 'fără preț în listă'}{h.listExpired ? ' (listă expirată, ultima valabilă)' : ''}</span>
                       {h.isCheapest === true && <span className="text-emerald-500">cel mai ieftin din listă</span>}
                       {h.cheapest && h.isCheapest !== true && <span className="text-amber-500">Mai ieftin: {h.cheapest.supplier} {e(h.cheapest.price)}
                         {cheapId && cheapId !== supplierOf[l.key] && <button type="button" className="ml-1 underline" onClick={() => setSupplierOf((p) => ({ ...p, [l.key]: cheapId }))}>alege</button>}</span>}
