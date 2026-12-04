@@ -631,7 +631,7 @@
     font-family: 'Space Grotesk', 'Segoe UI', system-ui, sans-serif;
     background:
       radial-gradient(90% 50% at 8% -10%, hsl(183 74% 62% / .07), transparent 60%),
-      radial-gradient(80% 45% at 96% 0%, hsl(8 88% 70% / .05), transparent 60%),
+      radial-gradient(80% 45% at 96% 0%, hsl(196 60% 60% / .05), transparent 60%),
       hsl(var(--background));
     background-attachment: fixed;
   }
@@ -677,6 +677,23 @@ html[data-style="modern"] .rounded-xl.border.bg-card {
     --secondary: 152 45% 42%;
     --destructive: 0 75% 62%;
     --destructive-foreground: 0 85.7% 97.3%;
+
+    /* Accentul aplicației pe fond închis: oțel calm, nu roșu.
+       Roșul rămâne doar pentru --destructive (alerte reale). */
+    --primary: 196 45% 58%;
+    --primary-foreground: 200 40% 6%;
+    --ring: 196 45% 58%;
+
+    /* Paleta Producție pe fond închis: aceleași clase, nuanțe de oțel */
+    --coral-50: 200 18% 11%;
+    --coral-100: 200 16% 15%;
+    --coral-200: 200 14% 21%;
+    --coral-300: 200 16% 30%;
+    --coral-400: 200 22% 42%;
+    --coral-500: 196 34% 56%;
+    --coral-primary: 196 48% 68%;
+    --coral-600: 200 38% 36%;
+    --coral-700: 200 38% 28%;
   }
 }
 html[data-style="modern"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),

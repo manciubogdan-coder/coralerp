@@ -1411,12 +1411,12 @@ const OperatorInterface: React.FC<OperatorInterfaceProps> = ({
             <Card
               key={line.id}
               className={`border-coral-200 shadow-lg hover:shadow-xl transition-all duration-300 cursor-pointer ${
-                activeSession ? 'border-coral-400 bg-coral-50' : 'hover:border-coral-300'
+                activeSession ? 'border-bio-300 bg-bio-50' : 'hover:border-coral-300'
               }`}
               onClick={() => handleLineSelect(line.id)}
             >
               <CardHeader className={`pb-3 ${
-                activeSession ? 'bg-coral-100 text-coral-primary' : 'bg-muted text-foreground'
+                activeSession ? 'bg-bio-100 text-bio-primary' : 'bg-muted text-foreground'
               }`}>
                 <CardTitle className="text-lg flex items-center justify-between">
                   <div className="flex items-center gap-2">
@@ -1426,7 +1426,7 @@ const OperatorInterface: React.FC<OperatorInterfaceProps> = ({
                     </span>
                   </div>
                   {activeSession && (
-                    <div className="flex items-center text-coral-primary">
+                    <div className="flex items-center text-bio-primary">
                       <Timer className="h-4 w-4 mr-1 animate-pulse" />
                       {t("active")}
                     </div>
@@ -1439,7 +1439,7 @@ const OperatorInterface: React.FC<OperatorInterfaceProps> = ({
                   <div className="grid grid-cols-2 gap-4 text-sm">
                     <div>
                       <span className="text-gray-600">{t("status")}:</span>
-                      <p className={`font-medium ${activeSession ? 'text-coral-primary' : 'text-bio-primary'}`}>
+                      <p className={`font-medium ${activeSession ? 'text-bio-primary' : 'text-muted-foreground'}`}>
                         {activeSession ? t("inProduction") : t("available")}
                       </p>
                     </div>
