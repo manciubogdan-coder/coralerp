@@ -62,6 +62,8 @@ async function fetchAvizeSince(sinceDate) {
       hp.Partener_Denumire          AS nume_magazin,
       h.Descriere                   AS observatie
     FROM [dbo].[C_H_Note_Contabile] h
+    -- Avizele (AEC) și bonurile de producție (BIP) poartă și ele seria CC; doar tipul CC e comandă.
+    INNER JOIN [dbo].[C_Tipuri_Document] t ON t.Tip_Document_ID = h.Tip_Document_ID AND t.Cod = 'CC'
     INNER JOIN [dbo].[C_H_Note_Contabile_Parteneri] hp ON hp.H_Id = h.H_Id
     WHERE h.[Anulat] = 0
       AND h.[Serie_Document_Primar] = 'CC'

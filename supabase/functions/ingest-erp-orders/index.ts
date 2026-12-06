@@ -12,6 +12,7 @@ import { applyInheritance, loadInheritanceCatalog, readAll } from '../_shared/pr
 import { packagingStoreKey, packagingUnits } from '../_shared/packagingRules.ts';
 import { plannedQuantity } from '../_shared/erpQuantity.ts';
 import { cancellationPatch, isErpCancellationApplied } from './cancellation.ts';
+import { canonicalOrders, customerOrderLinesSql } from './customerOrders.ts';
 import { findCarton, expandCarton, type MixedCarton } from '../_shared/mixedCartons.ts';
 import { cartonNameUnit } from './cartonUnit.ts';
 import { findAbsorbPairs, applyAbsorb } from './absorb.ts';
@@ -149,6 +150,43 @@ Deno.serve(async (req) => {
   const supabase = createClient(LEGACY_URL, LEGACY_ANON);
   const cloud = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '');
   const catalog = await loadInheritanceCatalog(supabase, cloud);
+
+  // Senior dispatch notes/production receipts reuse the order's CC number with Acceptat 0;
+  // read the real customer-order lines live so those copies never zero the orders.
+  const orderNotes: any[] = [];
+  if (payload.avize.length) {
+    let liveRows: any[] | null = null;
+    const sql = customerOrderLinesSql(payload.avize as any);
+    if (sql) {
+      try {
+        const rpc = async (fn: string, args: Record<string, unknown>) => {
+          const { data, error } = await cloud.rpc(fn, args);
+          if (error) throw new Error(error.message);
+          return data;
+        };
+        const rows: any[] = [];
+        for (let off = 0; ; off += 500) {
+          const id = await rpc('erp_live_enqueue', { p_kind: 'sql', p_payload: { sql: `${sql} ORDER BY h.H_Id, l.D_ID OFFSET ${off} ROWS FETCH NEXT 500 ROWS ONLY` } });
+          let page: any[] | null = null;
+          for (const until = Date.now() + 25000; Date.now() < until;) {
+            await new Promise((r) => setTimeout(r, 500));
+            const st = await rpc('erp_live_get', { p_id: id });
+            if (st?.status === 'done') { page = Array.isArray(st.result) ? st.result : []; break; }
+            if (st?.status === 'error') throw new Error(st.error || 'Senior read failed');
+          }
+          if (!page) throw new Error('Senior live read timed out');
+          rows.push(...page);
+          if (page.length < 500) break;
+        }
+        liveRows = rows;
+      } catch (e: any) {
+        orderNotes.push({ comenzi_cc: `Citirea live a comenzilor CC a eșuat (${e.message}); copiile aceleiași comenzi au fost unite.` });
+      }
+    }
+    const canonical = canonicalOrders(payload.avize as any, liveRows);
+    if (canonical.dropped.length) orderNotes.push({ comenzi_cc_ignorate: canonical.dropped.slice(0, 50) });
+    payload.avize = canonical.docs as any;
+  }
   // Citiri Cloud reîncercate de 3 ori: o eroare de rețea trecătoare nu mai oprește tot importul.
   const retried = async (read: () => PromiseLike<{ data: any; error: any }>) => {
     let last: { data: any; error: any } = { data: null, error: null };
@@ -234,7 +272,7 @@ Deno.serve(async (req) => {
   const autoMappedProduse: string[] = [];
   const autoCreatedMagazine: string[] = [];
   const autoMappedMagazine: string[] = [];
-  const errors: any[] = [];
+  const errors: any[] = [...orderNotes];
 
   // Data de producție = azi (Europe/Bucharest)
   const todayBucharest = new Date(
