@@ -19,6 +19,9 @@ import { DateRange } from "react-day-picker";
 import { DatePickerWithRange } from "@/components/ui/date-range-picker";
 import { useOrderCuts, useSetOrderCut } from "@/hooks/productie/useOrderCuts";
 import { Scissors } from "lucide-react";
+import { supabaseCloud } from "@/integrations/supabase/cloudClient";
+import { consumptionQuantities } from "@/lib/productie/consumptionQuantities";
+import { fromZonedTime } from "date-fns-tz";
 import ProductionUsageBreakdown from '@/components/production/ProductionUsageBreakdown';
 
 interface OrderDetail {
@@ -102,81 +105,61 @@ const ConsumptionAnalytics = () => {
   const startDate = dateRange?.from ? toLocalISODate(dateRange.from) : toLocalISODate(new Date());
   const endDate = dateRange?.to ? toLocalISODate(dateRange.to) : toLocalISODate(new Date());
 
-  // Calculăm boundaries cu offset explicit Europe/Bucharest pentru a interoga corect timestamptz
-  const tzOffset = (() => {
-    const offMin = -new Date().getTimezoneOffset();
-    const sign = offMin >= 0 ? '+' : '-';
-    const abs = Math.abs(offMin);
-    return `${sign}${String(Math.floor(abs / 60)).padStart(2, '0')}:${String(abs % 60).padStart(2, '0')}`;
-  })();
-  const startTs = `${startDate}T00:00:00${tzOffset}`;
-  const endTs = `${endDate}T23:59:59${tzOffset}`;
+  const startTs = fromZonedTime(`${startDate}T00:00:00`, 'Europe/Bucharest').toISOString();
+  const endTs = fromZonedTime(`${endDate}T23:59:59.999`, 'Europe/Bucharest').toISOString();
 
   // Query pentru consumurile și necesarul
-  const { data: consumptionData, isLoading } = useQuery({
+  const { data: consumptionData, isLoading, isError } = useQuery({
     enabled: !!cuts,
-    queryKey: ['consumption-analytics', startDate, endDate, selectedIngredient, cutsKey],
+    queryKey: ['consumption-analytics', 'advance-aware-v2', startDate, endDate, selectedIngredient, cutsKey],
+    refetchInterval: () => document.visibilityState === 'visible' ? 60_000 : false,
     queryFn: async () => {
       console.log('🔍 === ÎNCEPE ANALIZA CONSUMURILOR ===');
       console.log('📅 Perioada:', startDate, 'to', endDate, 'ingredient:', selectedIngredient);
       
-      // PASUL 1: Obținem toate comenzile din perioada selectată
-      const { data: comenzi, error: comenziError } = await supabase
-        .from('productie_comenzi')
-        .select(`
-          id,
-          cantitate,
-          status,
-          created_at,
-          cantitate_din_restock,
-          magazin,
-          data_productie,
-          productie_produse!inner(
-            id,
-            nume,
-            productie_retete(
-              id,
-              productie_retete_ingrediente(
-                cantitate_necesara,
-                unitate_masura,
-                productie_ingrediente(nume, unitate_masura)
-              )
-            )
-          )
-        `)
-        .or(`and(data_productie.gte.${startDate},data_productie.lte.${endDate}),and(data_productie.is.null,created_at.gte.${startTs},created_at.lte.${endTs})`)
-        .order('created_at', { ascending: false });
-
-      if (comenziError) {
-        console.error('❌ Error fetching orders:', comenziError);
-        throw comenziError;
-      }
-
-      console.log('📊 Comenzi găsite în perioada:', comenzi?.length);
-      console.log('📋 ID-urile comenzilor:', comenzi?.map(c => c.id));
-
-      // PASUL 2: Obținem ingredientele custom pentru comenzile găsite
-      let customIngredients = [];
-      if (comenzi && comenzi.length > 0) {
-        const comenziIds = comenzi.map(c => c.id);
-        console.log('🔍 Căutăm ingrediente custom pentru comenzile:', comenziIds);
-        
-        const { data: customIngredientsData, error: customError } = await supabase
-          .from('productie_comenzi_ingrediente')
-          .select(`
-            *,
-            productie_ingrediente(nume, unitate_masura)
-          `)
-          .in('comanda_id', comenziIds);
-
-        if (customError) {
-          console.error('❌ Eroare la încărcarea ingredientelor custom:', customError);
-        } else {
-          customIngredients = customIngredientsData || [];
-          console.log('🎯 Ingrediente custom găsite:', customIngredients.length);
-          console.log('🔧 DETALII COMPLETE ingrediente custom:', customIngredients);
+      const fetchAll = async (query) => {
+        const all = [];
+        for (let offset = 0; ; offset += 1000) {
+          const { data, error } = await query().range(offset, offset + 999);
+          if (error) throw error;
+          all.push(...(data || []));
+          if (!data || data.length < 1000) return all;
         }
-      }
+      };
+      const comenzi = await fetchAll(() => supabase
+        .from('productie_comenzi')
+        .select(`id, produs_id, tip_comanda, cantitate, status, created_at,
+          cantitate_din_restock, magazin, data_productie,
+          productie_produse!inner(id, nume, productie_retete(id,
+            productie_retete_ingrediente(cantitate_necesara, unitate_masura,
+              productie_ingrediente(nume, unitate_masura))))`)
+        .or(`and(data_productie.gte.${startDate},data_productie.lte.${endDate}),and(data_productie.is.null,created_at.gte.${startTs},created_at.lte.${endTs})`)
+        .order('id'));
+      const fetchRelated = async (table, select, configure = query => query) => {
+        const rows = [];
+        for (let offset = 0; offset < comenzi.length; offset += 50) {
+          const ids = comenzi.slice(offset, offset + 50).map(order => order.id);
+          rows.push(...await fetchAll(() => configure(supabase.from(table)
+            .select(select).in('comanda_id', ids).order('id'))));
+        }
+        return rows;
+      };
+      // Read failures keep the last successful report, never an uncompensated fallback.
+      const [customIngredients, sessions, groupRows, auditRows] = await Promise.all([
+        fetchRelated('productie_comenzi_ingrediente', '*, productie_ingrediente(nume, unitate_masura)'),
+        fetchRelated('productie_sesiuni_lucru', 'id, comanda_id, cantitate_produsa',
+          query => query.in('status', ['finalizata', 'partial'])),
+        fetchAll(() => supabaseCloud.from('productie_grupare_ambalare')
+          .select('produs_id, grup_nume').order('produs_id')),
+        fetchAll(() => supabaseCloud.from('productie_comenzi_audit')
+          .select('id, comanda_ids').eq('source', 'productie-avans-auto').order('id')),
+      ]);
+      const produced = new Map();
+      for (const session of sessions) produced.set(session.comanda_id,
+        (produced.get(session.comanda_id) || 0) + Number(session.cantitate_produsa || 0));
+      const quantities = consumptionQuantities(comenzi, produced,
+        new Map(groupRows.map(row => [row.produs_id, row.grup_nume])),
+        new Set(auditRows.flatMap(row => row.comanda_ids || []).map(String)), cuts);
 
       // Procesăm datele pentru a calcula consumurile în kg
       const consumptionMap = new Map<string, ConsumptionData>();
@@ -217,47 +200,12 @@ const ConsumptionAnalytics = () => {
       // PASUL 3: Procesăm fiecare comandă
       comenzi?.forEach(comanda => {
         const produs = comanda.productie_produse;
-        const cantitateComanda = comanda.cantitate;
-        const cantitatedinRestock = comanda.cantitate_din_restock || 0;
+        const quantity = quantities.get(comanda.id);
+        if (!quantity || quantity.total <= 0) return;
         const statusComanda = comanda.status;
-        const esteComandeAvans = comanda.magazin === 'PRODUCTIE_AVANS';
-        
-        console.log(`\n🏭 === PROCESEZ COMANDA ${comanda.id} ===`);
-        console.log(`📦 Produs: ${produs.nume}`);
-        console.log(`🔢 Cantitate comandă: ${cantitateComanda}`);
-        console.log(`📋 Status: ${statusComanda}`);
-        console.log(`🔄 Cantitate din restock: ${cantitatedinRestock}`);
-        console.log(`🎯 Este comandă de avans: ${esteComandeAvans}`);
-        
-        // VERIFICARE CRITICĂ: Pentru comenzile finalizate din restocări, nu calculăm consumul
-        if (statusComanda === 'completed' && !esteComandeAvans && cantitatedinRestock >= cantitateComanda) {
-          console.log(`⚠️ SKIP CONSUM - Comandă finalizată complet din restocări pentru ${comanda.id}`);
-          console.log(`ℹ️ Cantitate comandă: ${cantitateComanda}, din restock: ${cantitatedinRestock}`);
-          return; // SKIP această comandă pentru calculul consumului
-        }
-        
-        // Pentru comenzile parțial din restock, calculăm doar pentru partea produsă efectiv
-        let cantitateEfectivProdusa = cantitateComanda;
-        if (!esteComandeAvans && cantitatedinRestock > 0) {
-          cantitateEfectivProdusa = cantitateComanda - cantitatedinRestock;
-          console.log(`📊 Comandă parțial din restock - calculez consum doar pentru: ${cantitateEfectivProdusa} bucăți`);
-          
-          if (cantitateEfectivProdusa <= 0) {
-            console.log(`⚠️ SKIP CONSUM - Nu există cantitate efectiv produsă pentru ${comanda.id}`);
-            return; // SKIP dacă nu există cantitate efectiv produsă
-          }
-        }
-        
-        // TĂIERE MANUALĂ: scădem cantitatea tăiată de utilizator
-        const cantitateTaiata = Number(cuts?.get(comanda.id)?.cantitate_taiata) || 0;
-        const cantitateInitiala = cantitateEfectivProdusa;
-        if (cantitateTaiata > 0) {
-          cantitateEfectivProdusa = Math.max(0, cantitateEfectivProdusa - cantitateTaiata);
-          if (cantitateEfectivProdusa <= 0) {
-            console.log(`✂️ SKIP CONSUM - comandă tăiată integral: ${comanda.id}`);
-            return;
-          }
-        }
+        const cantitateEfectivProdusa = quantity.total;
+        const cantitateInitiala = quantity.original;
+        const cantitateTaiata = quantity.cut;
 
         // Verificăm dacă există ingrediente custom pentru această comandă
         const customIngredientsForThisOrder = customIngredientsMap.get(comanda.id) || [];
@@ -307,7 +255,8 @@ const ConsumptionAnalytics = () => {
               });
             }
             
-            const existing = consumptionMap.get(key)!;
+            const existing = consumptionMap.get(key);
+            if (!existing) return;
             existing.cantitate_totala += cantitateKg;
             existing.detalii.push({
               comanda_id: comanda.id,
@@ -322,16 +271,11 @@ const ConsumptionAnalytics = () => {
               sursa: 'custom'
             });
             
-            if (statusComanda === 'completed') {
-              existing.cantitate_consumata += cantitateKg;
-              existing.comenzi_finalizate += 1;
-              console.log(`  ✅ ADĂUGAT LA CONSUMAT: ${cantitateKg.toFixed(3)} kg`);
-            } else {
-              existing.cantitate_necesara_pending += cantitateKg;
-              existing.comenzi_pending += 1;
-              console.log(`  ⏳ ADĂUGAT LA PENDING: ${cantitateKg.toFixed(3)} kg`);
-            }
-            
+            existing.cantitate_consumata += convertToKg(ingredientCustom.cantitate_necesara * quantity.consumed, ingredientCustom.unitate_masura);
+            existing.cantitate_necesara_pending += convertToKg(ingredientCustom.cantitate_necesara * quantity.pending, ingredientCustom.unitate_masura);
+            if (quantity.consumed > 0) existing.comenzi_finalizate += 1;
+            if (quantity.pending > 0) existing.comenzi_pending += 1;
+
             // Adăugăm produsul în lista dacă nu există deja
             if (!existing.produse_list.includes(produs.nume)) {
               existing.produse_list += `, ${produs.nume}`;
@@ -375,7 +319,8 @@ const ConsumptionAnalytics = () => {
               });
             }
             
-            const existing = consumptionMap.get(key)!;
+            const existing = consumptionMap.get(key);
+            if (!existing) return;
             existing.cantitate_totala += cantitateKg;
             existing.detalii.push({
               comanda_id: comanda.id,
@@ -390,14 +335,11 @@ const ConsumptionAnalytics = () => {
               sursa: 'reteta'
             });
             
-            if (statusComanda === 'completed') {
-              existing.cantitate_consumata += cantitateKg;
-              existing.comenzi_finalizate += 1;
-            } else {
-              existing.cantitate_necesara_pending += cantitateKg;
-              existing.comenzi_pending += 1;
-            }
-            
+            existing.cantitate_consumata += convertToKg(ingredientReteta.cantitate_necesara * quantity.consumed, ingredientReteta.unitate_masura);
+            existing.cantitate_necesara_pending += convertToKg(ingredientReteta.cantitate_necesara * quantity.pending, ingredientReteta.unitate_masura);
+            if (quantity.consumed > 0) existing.comenzi_finalizate += 1;
+            if (quantity.pending > 0) existing.comenzi_pending += 1;
+
             if (!existing.produse_list.includes(produs.nume)) {
               existing.produse_list += `, ${produs.nume}`;
             }
@@ -720,9 +662,15 @@ const ConsumptionAnalytics = () => {
           </CardTitle>
         </CardHeader>
         <CardContent>
+          {isError && (
+            <p role="alert" className="text-destructive mb-4">
+              Nu s-au putut actualiza toate datele necesare compensării avansului.
+              {consumptionData ? ' Sunt afișate ultimele rezultate încărcate.' : ' Reîncercați încărcarea paginii.'}
+            </p>
+          )}
           {isLoading ? (
             <div className="text-center py-4">Se încarcă datele...</div>
-          ) : !consumptionData || consumptionData.length === 0 ? (
+          ) : isError && !consumptionData ? null : !consumptionData || consumptionData.length === 0 ? (
             <div className="text-center py-8">
               <Package className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
               <p className="text-muted-foreground">
