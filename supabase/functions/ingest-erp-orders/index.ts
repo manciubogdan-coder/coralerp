@@ -615,7 +615,20 @@ Deno.serve(async (req) => {
             if (delta > 0) {
               // Suplimentare: reafișăm delta pe linie
               patch.cantitate = cantitate;
-              if (status === "completed") patch.status = "assigned";
+              if (status === "completed") {
+                // Redeschidem doar dacă ce s-a produs + restoc nu acoperă noul plan
+                // (ex. comandă readusă din 0 după ce fusese deja produsă integral).
+                let facut = Number(ex.cantitate_din_restock) || 0;
+                try {
+                  const { data: ses } = await supabase
+                    .from("productie_sesiuni_lucru")
+                    .select("cantitate_produsa")
+                    .eq("comanda_id", ex.id)
+                    .in("status", ["finalizata", "partial"]);
+                  for (const s of (ses || []) as any[]) facut += Number(s.cantitate_produsa || 0);
+                } catch (_) { facut = 0; }
+                if (facut < cantitate - 0.0001) patch.status = "assigned";
+              }
             } else if (delta < 0) {
               // Redusă în ERP: actualizăm DOAR cantitatea planificată.
               // cantitate_realizata (sesiuni_lucru) NU se atinge.
