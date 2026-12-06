@@ -606,7 +606,8 @@ export const useOrders = (day?: string) => {
         }),
         fetchSessions(),
         queryClient.fetchQuery({ queryKey: DIRECT_PICKING_KEY, staleTime: 60_000, queryFn: loadDirectPickingIds })
-          .catch(() => new Set<string>()),
+          // A passing error keeps the last known list instead of an empty one, so orders do not flip.
+          .catch(() => queryClient.getQueryData<Set<string>>(DIRECT_PICKING_KEY) ?? new Set<string>()),
         readHorecaGroupsOrDefault(),
       ]);
 
