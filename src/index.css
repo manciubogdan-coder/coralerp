@@ -430,6 +430,23 @@
 }
 .dark .command-home { --deck-bg: 200 28% 5%; --deck-surface: 200 18% 9%; }
 
+/* Light mode (classic theme): the deck keeps its layout, the palette turns light. */
+html:not(.dark) .command-home {
+  --deck-bg: 200 28% 97%;
+  --deck-bg-deep: 200 22% 93%;
+  --deck-surface: 0 0% 100%;
+  --deck-surface-hi: 200 33% 99%;
+  --deck-hover: 200 22% 91%;
+  --deck-ink: 200 26% 13%;
+  --deck-muted: 200 11% 41%;
+  --deck-line: 200 16% 82%;
+  --deck-cyan: 187 68% 33%;
+  --deck-coral: 8 72% 47%;
+  --deck-mint: 152 46% 30%;
+  --deck-amber: 33 82% 38%;
+  --deck-shadow: 0 22px 54px -30px hsl(200 30% 28% / .38);
+}
+
 /* atmosphere */
 .command-atmosphere { position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
 .command-grid {
