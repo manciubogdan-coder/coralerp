@@ -747,6 +747,7 @@ export const useOrders = (day?: string) => {
               .from('productie_comenzi_audit')
               .select('comanda_ids')
               .eq('source', 'productie-avans-auto')
+              .order('id')
               .range(audFrom, audFrom + 999);
             (aud || []).forEach((r: any) => (r.comanda_ids || []).forEach((id: any) => autoAvansIds.add(String(id))));
             if (!aud || aud.length < 1000) break;

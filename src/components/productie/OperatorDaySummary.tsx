@@ -29,12 +29,21 @@ export const useIngredientCounts = () =>
     queryKey: ["produs-ingredient-counts"],
     staleTime: 10 * 60_000,
     queryFn: async (): Promise<IngCountMap> => {
-      const { data, error } = await supabase
-        .from("productie_retete_ingrediente")
-        .select("productie_retete!inner(produs_id)");
-      if (error) throw error;
+      // Paginat și ordonat: fără asta se citeau doar primele 1000 de rânduri, în altă ordine
+      // la fiecare citire, iar categoriile (mono/mixte) săreau între reîmprospătări.
+      const data: any[] = [];
+      for (let from = 0; ; from += 1000) {
+        const { data: page, error } = await supabase
+          .from("productie_retete_ingrediente")
+          .select("id, productie_retete!inner(produs_id)")
+          .order("id")
+          .range(from, from + 999);
+        if (error) throw error;
+        data.push(...(page || []));
+        if (!page || page.length < 1000) break;
+      }
       const map: IngCountMap = {};
-      for (const r of (data as any) || []) {
+      for (const r of data) {
         const pid = (r as any)?.productie_retete?.produs_id;
         if (pid) map[pid] = (map[pid] || 0) + 1;
       }
