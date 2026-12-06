@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { arrivalDayForOrders, arrivalFor, composeWeek } from '@/lib/achizitii/truckBuilder';
+import { arrivalDayForOrders, arrivalFor, composeWeek, truckLines, truckProposalEdits } from '@/lib/achizitii/truckBuilder';
 import type { RadarRow } from '@/lib/achizitii/truckRadar';
 
 const today = '2026-12-03';
@@ -27,5 +27,17 @@ describe('exceptional truck arrivals', () => {
   });
   it('allows choosing Monday before a supplier order has been created', () => {
     expect(composeWeek([row({})], today, { extraArrivals: ['2026-12-07'] }).some((d) => d.day === '2026-12-07')).toBe(true);
+  });
+
+  it('initializes a chosen Monday with the Tuesday goods moved off Sunday', () => {
+    const rucola: RadarRow = { ...row({}), transferAvg: [0, 2200, 0, 0, 0, 0, 0] };
+    const sundayBefore = composeWeek([rucola], today).find((d) => d.day === '2026-12-06')!;
+    expect(truckLines(sundayBefore.items).find((l) => l.key === 'rucola')?.toOrder).toBe(2200);
+
+    const monday = composeWeek([rucola], today, { extraArrivals: ['2026-12-07'] }).find((d) => d.day === '2026-12-07')!;
+    expect(truckProposalEdits(monday.items)).toEqual([
+      { id: 'rucola-0', name: 'Rucola', kg: 2200, due: '2026-12-08' },
+    ]);
+    expect(truckProposalEdits(monday.items).reduce((sum, line) => sum + line.kg, 0)).toBe(2200);
   });
 });

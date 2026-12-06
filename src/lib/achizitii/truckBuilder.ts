@@ -264,6 +264,13 @@ export interface TruckLine {
   /** Production days the goods are for, and trucks they were moved from. */
   dues: string[]; from: string[];
 }
+/** Initial manual-edit lines: keep every proposed quantity, but never duplicate goods already ordered. */
+export function truckProposalEdits(items: TruckItem[]) {
+  return truckLines(items.filter((i) => !i.ordered)).map((l, i) => ({
+    id: `${l.key}-${i}`, name: l.name, kg: Math.round(l.toOrder), due: l.dues[0],
+  }));
+}
+
 /** One line per product of a truck (what the panel, the Excel export and the supplier order show). */
 export function truckLines(items: TruckItem[]): TruckLine[] {
   const m = new Map<string, TruckLine>();

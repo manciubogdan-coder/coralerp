@@ -8,7 +8,7 @@ import { format } from 'date-fns';
 import { ro } from 'date-fns/locale';
 import { Truck, Leaf, Package, ArrowRightLeft, Pencil, Download, ShoppingCart, Plus, Trash2, RotateCcw, Check } from 'lucide-react';
 import {
-  arrivalFor, arrivalDayForOrders, composeWeek, isArrivalDay, isSturdy, orderDeadline, summarizeTruck, truckLines, TINY, TRUCK_MAX, TRUCK_MIN,
+  arrivalFor, arrivalDayForOrders, composeWeek, isArrivalDay, isSturdy, orderDeadline, summarizeTruck, truckLines, truckProposalEdits, TINY, TRUCK_MAX, TRUCK_MIN,
   type TruckDay, type TruckItem, type TruckMove,
 } from '@/lib/achizitii/truckBuilder';
 import { addDays, isoWeekday } from '@/lib/achizitii/truckRadar';
@@ -23,6 +23,10 @@ const kg = (n: number, unit = 'kg') => `${Math.round(n).toLocaleString('ro-RO')}
 const wd = (d: string) => WD[isoWeekday(d) - 1];
 const dLabel = (d: string) => `${wd(d)} ${d.slice(8, 10)}.${d.slice(5, 7)}`;
 const norm = (s: string) => s.trim().toLowerCase();
+const planHorizon = (today: string, arrivals: string[]) => {
+  const last = arrivals.reduce((a, b) => a > b ? a : b, addDays(today, 13));
+  return Math.min(90, Math.max(14, Math.round((Date.parse(last) - Date.parse(today)) / 86400000) + 1));
+};
 
 /** Production days a truck arriving on `d` brings goods for (e.g. Sunday → Lu, Ma). */
 const covers = (d: string, arrivalDay: (day: string) => boolean) => Array.from({ length: 7 }, (_, i) => addDays(d, i + 1)).filter((p) => arrivalFor(p, arrivalDay) === d).map(wd).join(', ');
@@ -89,11 +93,9 @@ const TruckComposer: React.FC<{ rows: any[]; today: string; onOrdered?: () => vo
 
   const extraArrivals = useMemo(() => Object.keys(edits).filter((d) => d >= today), [edits, today]);
   const arrivalDay = useMemo(() => arrivalDayForOrders(rows, isArrivalDay, extraArrivals), [rows, extraArrivals]);
-  const week = useMemo(() => {
-    const last = extraArrivals.reduce((a, b) => a > b ? a : b, addDays(today, 13));
-    const horizon = Math.min(90, Math.max(14, Math.round((Date.parse(last) - Date.parse(today)) / 86400000) + 1));
-    return composeWeek(rows, today, { refused, extraArrivals, horizon });
-  }, [rows, today, refused, extraArrivals]);
+  const week = useMemo(() => composeWeek(rows, today, {
+    refused, extraArrivals, horizon: planHorizon(today, extraArrivals),
+  }), [rows, today, refused, extraArrivals]);
   const kgRows = useMemo(() => rows.filter((r) => r.productId && ((r.unit || 'kg').toLowerCase() === 'kg' || palletQuantityFor(r.name, r.unit))), [rows]);
   const rowByName = useMemo(() => new Map(kgRows.map((r) => [norm(r.name), r])), [kgRows]);
   const rowByKey = useMemo(() => new Map(kgRows.map((r) => [r.key, r])), [kgRows]);
@@ -129,8 +131,7 @@ const TruckComposer: React.FC<{ rows: any[]; today: string; onOrdered?: () => vo
   const setLines = (d: string, f: (l: EditLine[]) => EditLine[]) => setEdits((e) => ({ ...e, [d]: f(e[d] || []) }));
   const startEdit = (v: View) => {
     if (!edits[v.day]) {
-      const lines = truckLines(v.items.filter((i) => !i.ordered)).map((l, i) => ({ id: `${l.key}-${i}`, name: l.name, kg: Math.round(l.toOrder), due: l.dues[0] }));
-      setEdits((e) => ({ ...e, [v.day]: lines }));
+      setEdits((e) => ({ ...e, [v.day]: truckProposalEdits(v.items) }));
     }
     setEditing(true);
   };
@@ -156,7 +157,12 @@ const TruckComposer: React.FC<{ rows: any[]; today: string; onOrdered?: () => vo
                 onSelect={(d) => {
                   if (!d) return;
                   const selectedDay = format(d, 'yyyy-MM-dd');
-                  setEdits((e) => ({ ...e, [selectedDay]: e[selectedDay] || [] }));
+                  const arrivals = extraArrivals.includes(selectedDay) ? extraArrivals : [...extraArrivals, selectedDay];
+                  const proposedDay = composeWeek(rows, today, {
+                    refused, extraArrivals: arrivals, horizon: planHorizon(today, arrivals),
+                  }).find((truck) => truck.day === selectedDay);
+                  const proposedLines = truckProposalEdits(proposedDay?.items || []);
+                  setEdits((e) => ({ ...e, [selectedDay]: e[selectedDay] || proposedLines }));
                   setDay(selectedDay); setEditing(true); setCalendarOpen(false);
                 }} initialFocus className="pointer-events-auto" />
             </PopoverContent>
