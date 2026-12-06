@@ -445,7 +445,16 @@ html:not(.dark) .command-home {
   --deck-mint: 152 46% 30%;
   --deck-amber: 33 82% 38%;
   --deck-shadow: 0 22px 54px -30px hsl(200 30% 28% / .38);
+  background:
+    radial-gradient(110% 70% at 10% -12%, hsl(var(--deck-cyan) / .17), transparent 62%),
+    radial-gradient(100% 65% at 95% 4%, hsl(var(--deck-coral) / .13), transparent 60%),
+    linear-gradient(180deg, hsl(var(--deck-bg)) 0%, hsl(var(--deck-bg-deep)) 100%);
 }
+html:not(.dark) .command-home .command-launch { background: hsl(var(--deck-cyan)); color: hsl(0 0% 100%); border-color: hsl(var(--deck-cyan)); }
+html:not(.dark) .command-home .command-launch:hover { background: hsl(var(--deck-cyan) / .86); }
+html:not(.dark) .command-group-heading { border-top-color: hsl(var(--deck-tone)); }
+html:not(.dark) .command-group::before { background: radial-gradient(78% 100% at 18% 0, hsl(var(--deck-tone) / .17), transparent 72%); }
+html:not(.dark) .command-hero-halo { background: radial-gradient(circle, hsl(var(--deck-cyan) / .13), transparent 66%); }
 
 /* atmosphere */
 .command-atmosphere { position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
