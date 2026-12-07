@@ -16,6 +16,7 @@ import { ro } from "date-fns/locale";
 import { cn } from "@/lib/utils";
 import { exportToExcel } from "@/lib/excelExport";
 import ImportedOrders from "./ImportedOrders";
+import { orderWithMinimum } from "@/lib/forecastGroups";
 
 interface OrderManagementProps {
   inventoryType: "materii-prime" | "ambalaje" | "etichete";
@@ -33,6 +34,7 @@ interface OrderItem {
   days_remaining: number;
   lead_time_days: number;
   suggested_quantity: number;
+  suggested_4_weeks: number;
   order_id: string | null;
   order_status: "pending" | "ordered" | "delivered" | "cancelled" | null;
   order_quantity: number | null;
@@ -54,6 +56,7 @@ interface EditableOrderItem {
   unit: string;
   quantity: number;
   suggested_quantity: number;
+  suggested_4_weeks?: number;
 }
 
 interface AllProduct {
@@ -296,10 +299,13 @@ const OrderManagement: React.FC<OrderManagementProps> = ({ inventoryType }) => {
         const supplierName = supplierId ? supplierMap.get(supplierId) || null : null;
 
         const existingOrder = ordersMap.get(product.id) as any;
-        const suggestedQty = Math.max(
-          Math.max(0, settings.lead_time_days * avgDaily - currentStock),
-          settings.min_order_quantity
-        );
+        const leadTimeNeed = settings.lead_time_days * avgDaily - currentStock;
+        const suggestedQty = inventoryType === "materii-prime"
+          ? Math.max(Math.max(0, leadTimeNeed), settings.min_order_quantity)
+          : orderWithMinimum(leadTimeNeed, settings.min_order_quantity);
+        const suggested4Weeks = inventoryType === "materii-prime"
+          ? 0
+          : orderWithMinimum(28 * avgDaily - currentStock, settings.min_order_quantity);
 
         let daysWithOrder: number | null = null;
         if (existingOrder && existingOrder.expected_delivery_date) {
@@ -323,6 +329,7 @@ const OrderManagement: React.FC<OrderManagementProps> = ({ inventoryType }) => {
           days_remaining: daysRemaining,
           lead_time_days: settings.lead_time_days,
           suggested_quantity: suggestedQty,
+          suggested_4_weeks: suggested4Weeks,
           order_id: existingOrder?.id || null,
           order_status: existingOrder?.status || null,
           order_quantity: existingOrder?.quantity_ordered || null,
@@ -386,7 +393,8 @@ const OrderManagement: React.FC<OrderManagementProps> = ({ inventoryType }) => {
       product_code: p.product_code,
       unit: p.unit,
       quantity: Math.round(p.suggested_quantity),
-      suggested_quantity: p.suggested_quantity
+      suggested_quantity: p.suggested_quantity,
+      suggested_4_weeks: p.suggested_4_weeks
     }));
     setEditableItems(editItems);
     setOrderNotes("");
@@ -481,7 +489,8 @@ const OrderManagement: React.FC<OrderManagementProps> = ({ inventoryType }) => {
       "Produs": item.product_name,
       "Cantitate": item.quantity,
       "UM": item.unit,
-      "Cantitate Sugerată": item.suggested_quantity
+      "Cantitate Sugerată": item.suggested_quantity,
+      ...(inventoryType !== "materii-prime" ? { "Cantitate Sugerată 4 săpt.": item.suggested_4_weeks || 0 } : {})
     }));
 
     const supplierName = selectedSupplier?.supplier_name || "Furnizor";
@@ -715,6 +724,7 @@ const OrderManagement: React.FC<OrderManagementProps> = ({ inventoryType }) => {
                       ? item.order_quantity.toLocaleString("ro-RO", { maximumFractionDigits: 0 })
                       : item.suggested_quantity.toLocaleString("ro-RO", { maximumFractionDigits: 0 })
                     } {item.unit}
+                    {inventoryType !== "materii-prime" && !item.order_id && <span className="block text-[10px] font-normal text-muted-foreground">4 săpt.: {item.suggested_4_weeks.toLocaleString("ro-RO", { maximumFractionDigits: 0 })} {item.unit}</span>}
                   </TableCell>
                   <TableCell className="text-center">
                     {item.expected_delivery_date 
@@ -900,6 +910,9 @@ const OrderManagement: React.FC<OrderManagementProps> = ({ inventoryType }) => {
                             ? item.suggested_quantity.toLocaleString("ro-RO", { maximumFractionDigits: 0 })
                             : "-"
                           }
+                          {inventoryType !== "materii-prime" && (item.suggested_4_weeks || 0) > 0 && <Button type="button" variant="link" size="sm" className="h-auto p-0 block ml-auto text-[10px]" onClick={() => handleQuantityChange(item.product_id, Math.round(item.suggested_4_weeks || 0))} title="Înlocuiește cantitatea din comandă cu sugestia pe 4 săptămâni">
+                            4 săpt.: {(item.suggested_4_weeks || 0).toLocaleString("ro-RO", { maximumFractionDigits: 0 })} · folosește
+                          </Button>}
                         </TableCell>
                         <TableCell className="text-right">
                           <div className="flex items-center justify-end gap-2">

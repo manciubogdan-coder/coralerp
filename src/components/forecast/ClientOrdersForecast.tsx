@@ -15,7 +15,7 @@ import CreateSupplierOrderDialog, { OrderLineInput } from "./CreateSupplierOrder
 import { supplierDeliverySchedules } from "@/lib/supplierDeliveries";
 import { agedLeafLots, leafStockKey, type AgedLeafLot } from "@/lib/leafStockAge";
 import LeafStockWarning from "@/components/inventory/LeafStockWarning";
-import { forecastGroupOf, FORECAST_GROUP_ORDER, orderByDay, sequentialOrderPlan, suggestedOrderFor } from "@/lib/forecastGroups";
+import { forecastGroupOf, FORECAST_GROUP_ORDER, orderByDay, orderWithMinimum, sequentialOrderPlan, suggestedOrderFor } from "@/lib/forecastGroups";
 
 import { aggregateSnapshots, businessDay, dayBounds, effectiveOrderQuantities, explainStockGap, stockGapIssues, type StockGapIssue, historicalCommitments, isConsumptionDestination, materialQuantity, netPendingDeliveries, readPages, reconcileProjection, sevenDayBuffer, transferStockQuantity, weekdayAverages } from '@/lib/forecastReconciliation';
 import { PACK_TYPES, packGroupOf, palletsFor, summarizePallets } from '@/lib/forecastGroups';
@@ -76,7 +76,9 @@ interface Row {
   coverDays: number | null;
   coverDate: Date | null;
   leadTime: number;
+  minOrder: number;
   suggestedQty: number;
+  suggested4WeekQty: number;
   coverAfterOrder: number | null;
   coverDateAfterOrder: Date | null;
 }
@@ -471,11 +473,14 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
       const orderedByProduct = supplierDeliverySchedules(pendingOrders, todayStr);
       const commitments = historicalCommitments(pendingOrders);
 
-      // 5c. Termen de livrare per produs
-      const { data: settingsRows } = await supabase.from(tables.settings).select("product_id, lead_time_days");
+      // 5c. Termen de livrare și comandă minimă per produs
+      const { data: settingsRows } = await supabase.from(tables.settings).select("product_id, lead_time_days, min_order_quantity");
       const leadByProduct = new Map<string, number>();
+      const minimumByProduct = new Map<string, number>();
       (settingsRows || []).forEach((s2: any) => {
-        if (s2.product_id) leadByProduct.set(s2.product_id, Number(s2.lead_time_days) || 7);
+        if (!s2.product_id) return;
+        leadByProduct.set(s2.product_id, Number(s2.lead_time_days) || 7);
+        minimumByProduct.set(s2.product_id, Math.max(Number(s2.min_order_quantity) || 0, 0));
       });
 
       const totalDays = counts.reduce((a, b) => a + b, 0) || 1;
@@ -500,8 +505,14 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
         const avgDaily = brut / totalDays;
         const coverDays = avgDaily > 0 ? stock / avgDaily : null;
         const leadTime = p ? leadByProduct.get(p.id) ?? 7 : 7;
+        const minOrder = weekly && p ? minimumByProduct.get(p.id) ?? 0 : 0;
         const orderedQty = ord?.qty || 0;
-        const suggestedQty = Math.max(avgDaily * leadTime - stock - orderedQty, 0);
+        const suggestedQty = weekly
+          ? orderWithMinimum(avgDaily * leadTime - stock - orderedQty, minOrder)
+          : Math.max(avgDaily * leadTime - stock - orderedQty, 0);
+        const suggested4WeekQty = weekly
+          ? orderWithMinimum(avgDaily * 28 - stock - orderedQty, minOrder)
+          : 0;
         const totalAfterOrder = stock + orderedQty + suggestedQty;
         const coverAfterOrder = avgDaily > 0 ? totalAfterOrder / avgDaily : null;
         const name = p?.name || v.name;
@@ -541,7 +552,9 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
           coverDays,
           coverDate: coverDays !== null ? addDays(new Date(), Math.floor(coverDays)) : null,
           leadTime,
+          minOrder,
           suggestedQty,
+          suggested4WeekQty,
           coverAfterOrder,
           coverDateAfterOrder: coverAfterOrder !== null ? addDays(new Date(), Math.floor(coverAfterOrder)) : null,
         };
@@ -588,6 +601,7 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [orderOpen, setOrderOpen] = useState(false);
+  const [orderHorizon, setOrderHorizon] = useState<'lead' | 'fourWeek'>('lead');
 
   const filtered = useMemo(() => {
     if (!searchTerm) return rows;
@@ -657,10 +671,35 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
     filtered.forEach((r) => {
       const pr = projection.get(r.key);
       const closings = projCols.map((c) => pr?.[c.idx[c.idx.length - 1]]?.closing ?? null);
-      m.set(r.key, sequentialOrderPlan(closings, projCols.map((c) => targetFor(r, c).target)));
+      m.set(r.key, sequentialOrderPlan(
+        closings,
+        projCols.map((c) => targetFor(r, c).target),
+        projCols.map(() => r.minOrder),
+      ));
     });
     return m;
   }, [weekly, filtered, projection, projCols, targetFor]);
+
+  // Varianta alternativă, doar pentru ambalaje/etichete: acoperă consumul următoarelor 28 de zile.
+  // Se calculează separat ca utilizatorul să poată alege fără ca varianta de 4 săptămâni să umfle planul obișnuit.
+  const fourWeekTargetFor = useCallback((r: Row, c: { last: Date }) =>
+    Array.from({ length: 28 }, (_, k) => dayDemand(r, format(addDays(c.last, k + 1), 'yyyy-MM-dd')))
+      .reduce((a, b) => a + b, 0) + (r.buffer || 0) * 28,
+  [dayDemand]);
+  const fourWeekPlan = useMemo(() => {
+    const m = new Map<string, (number | null)[]>();
+    if (!weekly) return m;
+    filtered.forEach((r) => {
+      const pr = projection.get(r.key);
+      const closings = projCols.map((c) => pr?.[c.idx[c.idx.length - 1]]?.closing ?? null);
+      m.set(r.key, sequentialOrderPlan(
+        closings,
+        projCols.map((c) => fourWeekTargetFor(r, c)),
+        projCols.map(() => r.minOrder),
+      ));
+    });
+    return m;
+  }, [weekly, filtered, projection, projCols, fourWeekTargetFor]);
 
   const [gapKey, setGapKey] = useState<string | null>(null);
   const gapFor = useCallback((row: any) => {
@@ -693,8 +732,8 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
   }, [weekly, filtered, projDays, todayKey]);
   const planStep = useCallback((r: Row, c: { last: Date }) => dailyPlans.get(r.key)?.get(format(addDays(c.last, 1), 'yyyy-MM-dd')), [dailyPlans]);
   // Comanda sugerată a unei coloane (aceeași formulă ca în celulă), refolosită la total și la comanda pe zi.
-  const suggestionFor = useCallback((r: Row, c: { key: string; last: Date; idx: number[] }) => {
-    if (weekly) return weeklyPlan.get(r.key)?.[projCols.findIndex((x) => x.key === c.key)] ?? null;
+  const suggestionFor = useCallback((r: Row, c: { key: string; last: Date; idx: number[] }, horizon: 'lead' | 'fourWeek' = 'lead') => {
+    if (weekly) return (horizon === 'fourWeek' ? fourWeekPlan : weeklyPlan).get(r.key)?.[projCols.findIndex((x) => x.key === c.key)] ?? null;
     const st = planStep(r, c);
     if (st) return st.qty;
     const pr = projection.get(r.key);
@@ -704,7 +743,7 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
       ? Array.from({ length: 7 }, (_, k) => dayDemand(r, format(addDays(c.last, k + 1), 'yyyy-MM-dd'))).reduce((a, b) => a + b, 0)
       : dayDemand(r, format(addDays(c.last, 1), 'yyyy-MM-dd'));
     return suggestedOrderFor(closing, [0, nextConsumption], 0, (r.buffer || 0) * (weekly ? 7 : 1));
-  }, [projection, weekly, dayDemand, weeklyPlan, projCols, planStep]);
+  }, [projection, weekly, dayDemand, weeklyPlan, fourWeekPlan, projCols, planStep]);
 
   const activeWeekIndex = weekly && view === 'proiectie' && suggestedWeekKey
     ? projCols.findIndex((c) => c.key === suggestedWeekKey)
@@ -724,9 +763,9 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
   const [dayOrderLines, setDayOrderLines] = useState<OrderLineInput[] | null>(null);
   const [dayOrderDate, setDayOrderDate] = useState<Date | undefined>(undefined);
   // Butonul „Comandă” din antetul unei game ia doar produsele acelei game (ex. doar foliile).
-  const openDayOrder = (c: { key: string; first: Date; last: Date; idx: number[] }, items: Row[] = filtered, group?: string) => {
+  const openDayOrder = (c: { key: string; first: Date; last: Date; idx: number[] }, items: Row[] = filtered, group?: string, horizon: 'lead' | 'fourWeek' = 'lead') => {
     const lines = items
-      .map((r) => ({ r, q: suggestionFor(r, c) || 0 }))
+      .map((r) => ({ r, q: suggestionFor(r, c, horizon) || 0 }))
       .filter(({ q }) => q > 0)
       .map(({ r, q }) => ({ key: r.key, productId: r.productId, name: r.name, unit: r.unit, qty: q }));
     // Fără sugestii se deschide totuși comanda goală: utilizatorul poate comanda manual (ex. promoție știută doar de el).
@@ -783,9 +822,9 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
           productId: r.productId,
           name: r.name,
           unit: r.unit,
-          qty: r.suggestedQty,
+          qty: weekly && orderHorizon === 'fourWeek' ? r.suggested4WeekQty : r.suggestedQty,
         })),
-    [filtered, selected]
+    [filtered, selected, weekly, orderHorizon]
   );
 
   const exportExcel = () => {
@@ -806,7 +845,11 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
           line[`${date} - Consum`] = c.idx.reduce((x, j) => x + (values?.[j]?.consumption || 0), 0);
           line[`${date} - Stoc final`] = closing ?? 'Necunoscut';
           line[`${date} - Comandă sugerată`] = closing == null && !planStep(r, c) ? 'Necunoscut' : (suggestionFor(r, c) ?? 'Necunoscut');
-          if (weekly) line[`${date} - Comandă până la`] = format(new Date(`${orderByDay(format(addDays(c.last, 1), 'yyyy-MM-dd'), r.leadTime)}T12:00:00`), 'dd.MM.yyyy');
+          if (weekly) {
+            line[`${date} - Comandă sugerată 4 săpt.`] = closing == null ? 'Necunoscut' : (suggestionFor(r, c, 'fourWeek') ?? 'Necunoscut');
+            line[`${date} - Comandă minimă`] = r.minOrder;
+            line[`${date} - Comandă până la`] = format(new Date(`${orderByDay(format(addDays(c.last, 1), 'yyyy-MM-dd'), r.leadTime)}T12:00:00`), 'dd.MM.yyyy');
+          }
         });
         return line;
       });
@@ -826,7 +869,9 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
         "Stoc curent": Math.round(r.stock * 100) / 100,
         Comandat: Math.round(r.ordered * 100) / 100,
         "Termen livrare": r.leadTime,
+        ...(weekly ? { "Comandă minimă": r.minOrder } : {}),
         "Cant. recomandată": Math.round(r.suggestedQty * 100) / 100,
+        ...(weekly ? { "Cant. recomandată 4 săpt.": Math.round(r.suggested4WeekQty * 100) / 100 } : {}),
         "Zile acoperire": r.coverDays === null ? "-" : Math.round(r.coverDays * 10) / 10,
         "Ajunge până la": r.coverDate ? format(r.coverDate, "yyyy-MM-dd") : "-",
         "Zile după comandă": r.coverAfterOrder === null ? "-" : Math.round(r.coverAfterOrder * 10) / 10,
@@ -947,10 +992,14 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
           <FileDown className="h-4 w-4 mr-2" />
           Export Excel
         </Button>
-        <Button onClick={() => setOrderOpen(true)}>
+        <Button onClick={() => { setOrderHorizon('lead'); setOrderOpen(true); }}>
           <Truck className="h-4 w-4 mr-2" />
           Creare comandă furnizor{selected.size > 0 ? ` (${selected.size})` : ""}
         </Button>
+        {weekly && <Button variant="outline" onClick={() => { setOrderHorizon('fourWeek'); setOrderOpen(true); }} title="Folosește pentru produsele selectate cantitățile recomandate pe 4 săptămâni">
+          <Truck className="h-4 w-4 mr-2" />
+          Comandă 4 săpt.{selected.size > 0 ? ` (${selected.size})` : ""}
+        </Button>}
 
         <div className="flex gap-1">
           <Button size="sm" variant={view === "weekday" ? "default" : "outline"} onClick={() => setView("weekday")}>
@@ -1130,9 +1179,12 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
                           {weekly
                             ? `Săpt. ${format(c.first, "d MMM", { locale: ro })} – ${format(c.last, "d MMM", { locale: ro })}`
                             : `${WEEKDAYS[isoDay(c.first)].slice(0, 3).toLowerCase()} ${format(c.first, "d MMM", { locale: ro })}`}
-                          <Button variant="ghost" size="sm" className="h-6 ml-1 px-1.5 text-[10px] text-primary" title={`Creează comanda furnizor doar pentru ${g.group}, din cantitățile sugerate (livrare ${format(addDays(c.last, 1), 'dd.MM')})`} onClick={() => openDayOrder(c, g.items, g.group)}>
+                          <Button variant="ghost" size="sm" className="h-6 ml-1 px-1.5 text-[10px] text-primary" title={`Creează comanda furnizor doar pentru ${g.group}, din cantitățile sugerate obișnuite (livrare ${format(addDays(c.last, 1), 'dd.MM')})`} onClick={() => openDayOrder(c, g.items, g.group)}>
                             <Truck className="h-3.5 w-3.5 mr-0.5" />Comandă
                           </Button>
+                          {weekly && <Button variant="ghost" size="sm" className="h-6 ml-1 px-1.5 text-[10px] text-primary" title={`Creează comanda pentru ${g.group} din necesarul pe 4 săptămâni, cu comanda minimă aplicată`} onClick={() => openDayOrder(c, g.items, g.group, 'fourWeek')}>
+                            <Truck className="h-3.5 w-3.5 mr-0.5" />Comandă 4 săpt.
+                          </Button>}
                           {weekly && (
                             <Button
                               variant={suggestedWeekKey === c.key ? 'secondary' : 'ghost'}
@@ -1212,9 +1264,13 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
                               : dayDemand(r, format(addDays(d, 1), 'yyyy-MM-dd'));
                             const step = weekly ? undefined : planStep(r, c);
                             const suggestion = step ? step.qty : v?.closing == null ? null : suggestionFor(r, c);
+                            const fourWeekSuggestion = weekly && v?.closing != null ? suggestionFor(r, c, 'fourWeek') : null;
                             const plan = weekly ? weeklyPlan.get(r.key) || [] : [];
+                            const fourPlan = weekly ? fourWeekPlan.get(r.key) || [] : [];
                             const colIndex = projCols.indexOf(c);
                             const earlier = plan.slice(0, colIndex).reduce<number>((a, q) => a + (q || 0), 0);
+                            const earlierFour = fourPlan.slice(0, colIndex).reduce<number>((a, q) => a + (q || 0), 0);
+                            const fourWeekConsumption = weekly ? fourWeekTargetFor(r, c) - (r.buffer || 0) * 28 : 0;
                             const deliveryDay = format(addDays(c.last, 1), 'yyyy-MM-dd');
                             const orderBy = weekly ? orderByDay(deliveryDay, r.leadTime) : null;
                             const late = !!orderBy && orderBy < todayKey;
@@ -1251,6 +1307,8 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
                                       <Button variant="link" size="sm" className="h-auto p-0 text-xs tabular-nums flex-col items-end" aria-label={`Comandă sugerată ${r.name} ${format(d, 'dd.MM')}`}>
                                         <span>{fmt(suggestion)}</span>
                                         {step && suggestion > 0 && <span className="text-[10px] font-normal text-muted-foreground">{inventoryType === 'materii-prime' ? `camion ${format(new Date(`${arrivalFor(step.day, arrivalDay)}T12:00:00`), 'dd.MM')}` : `sosire ${format(new Date(`${step.day}T12:00:00`), 'dd.MM')}`}</span>}
+                                        {weekly && fourWeekSuggestion != null && <span className="text-[10px] font-semibold text-foreground">4 săpt.: {fmt(fourWeekSuggestion)}</span>}
+                                        {weekly && r.minOrder > 0 && <span className="text-[10px] font-normal text-muted-foreground">minim: {fmt(r.minOrder)} {r.unit}</span>}
                                         {orderBy && suggestion > 0 && <span className={cn("text-[10px] font-normal", late ? "text-destructive" : "text-muted-foreground")}>{late ? 'termen depășit' : `până la ${format(new Date(`${orderBy}T12:00:00`), 'dd.MM')}`}</span>}
                                         {(() => { const pal = palletsFor(r.name, suggestion, r.unit); return pal ? <span className="text-[10px] text-muted-foreground font-normal">{pal.toFixed(1)} pal</span> : null; })()}
                                       </Button>
@@ -1275,6 +1333,15 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
                                       {weekly && earlier > 0 && <div className="flex justify-between gap-3"><span>Acoperit de comenzile sugerate în săptămânile anterioare</span><span className="tabular-nums whitespace-nowrap">−{fmt(earlier)} {r.unit}</span></div>}
                                       <div className="flex justify-between border-t pt-1 font-semibold"><span>Total sugerat</span><span className="tabular-nums">{fmt(suggestion)} {r.unit}</span></div>
                                       </>}
+                                      {weekly && <div className="rounded-md border bg-muted/30 p-2 space-y-1">
+                                        <div className="font-semibold">Alternativă: acoperire pentru 4 săptămâni</div>
+                                        <div className="flex justify-between gap-3"><span>Consum următoarele 28 zile</span><span className="tabular-nums whitespace-nowrap">+{fmt(fourWeekConsumption)} {r.unit}</span></div>
+                                        <div className="flex justify-between gap-3"><span>Tampon pentru 28 zile</span><span className="tabular-nums whitespace-nowrap">+{fmt((r.buffer || 0) * 28)} {r.unit}</span></div>
+                                        {earlierFour > 0 && <div className="flex justify-between gap-3"><span>Acoperit de sugestiile anterioare pe 4 săpt.</span><span className="tabular-nums whitespace-nowrap">−{fmt(earlierFour)} {r.unit}</span></div>}
+                                        <div className="flex justify-between gap-3 border-t pt-1 font-semibold"><span>Sugerat pentru 4 săpt.</span><span className="tabular-nums">{fmt(fourWeekSuggestion)} {r.unit}</span></div>
+                                        <div className="text-muted-foreground">Folosește butonul „Comandă 4 săpt.” din antetul săptămânii pentru această variantă.</div>
+                                      </div>}
+                                      {weekly && <div className="text-muted-foreground">Comandă minimă din Setări Produse: <b className="text-foreground">{fmt(r.minOrder)} {r.unit}</b>. La ambele variante, dacă necesarul e pozitiv și sub minim, sugestia crește la minim; la necesar zero rămâne zero.</div>}
                                       {orderBy && <div className={cn("border-t pt-1", late && "text-destructive font-medium")}>
                                         Livrare {format(new Date(`${deliveryDay}T12:00:00`), 'dd.MM.yyyy')} · termen livrare {r.leadTime} zile → comandă până la <b>{format(new Date(`${orderBy}T12:00:00`), 'dd.MM.yyyy')}</b>
                                         {late && <> · termen depășit, dacă comanzi azi ajunge cel mai devreme pe {format(addDays(new Date(`${todayKey}T12:00:00`), r.leadTime), 'dd.MM.yyyy')}</>}
@@ -1347,7 +1414,9 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
                 <th className={cn(stickyHead, "text-right")}>Stoc curent</th>
                 <th className={cn(stickyHead, "text-right whitespace-nowrap")}>Comandat</th>
                 <th className={cn(stickyHead, "text-right whitespace-nowrap")}>Termen livrare</th>
+                {weekly && <th className={cn(stickyHead, "text-right whitespace-nowrap")}>Comandă minimă</th>}
                 <th className={cn(stickyHead, "text-right whitespace-nowrap")}>Cant. recomandată</th>
+                {weekly && <th className={cn(stickyHead, "text-right whitespace-nowrap")}>Recomandată 4 săpt.</th>}
                 <th className={cn(stickyHead, "text-right whitespace-nowrap")}>Zile acoperire</th>
                 <th className={cn(stickyHead, "text-right whitespace-nowrap")}>Ajunge până la</th>
                 <th className={cn(stickyHead, "text-right whitespace-nowrap")}>Zile după comandă</th>
@@ -1390,7 +1459,7 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
                       {g.group} ({g.items.length})
                     </td>
                     <td
-                      colSpan={view === "weekday" ? 18 : 12}
+                      colSpan={(view === "weekday" ? 18 : 12) + (weekly ? 2 : 0)}
                       className="p-2"
                     />
 
@@ -1446,9 +1515,13 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
                         )}
                       </td>
                       <td className="p-2 text-right whitespace-nowrap text-muted-foreground">{r.leadTime} zile</td>
+                      {weekly && <td className="p-2 text-right whitespace-nowrap text-muted-foreground">{r.minOrder.toLocaleString("ro-RO", { maximumFractionDigits: 2 })}</td>}
                       <td className="p-2 text-right font-semibold">
                         {r.suggestedQty > 0 ? r.suggestedQty.toLocaleString("ro-RO", { maximumFractionDigits: 2 }) : "—"}
                       </td>
+                      {weekly && <td className="p-2 text-right font-semibold text-primary">
+                        {r.suggested4WeekQty > 0 ? r.suggested4WeekQty.toLocaleString("ro-RO", { maximumFractionDigits: 2 }) : "—"}
+                      </td>}
                       <td
                         className={cn(
                           "p-2 text-right font-semibold",

@@ -33,11 +33,16 @@ export const suggestedOrderFor = (finalStock: number, consum: number[], i: numbe
  * fiecare perioadă comandă doar ce lipsește după comenzile sugerate în perioadele anterioare,
  * ca totalul să fie necesarul real, nu deficitul numărat de mai multe ori.
  */
-export const sequentialOrderPlan = (closings: (number | null)[], targets: number[]): (number | null)[] => {
+export const orderWithMinimum = (needed: number, minimum = 0): number => {
+  const need = Math.max(Number(needed) || 0, 0);
+  return need > 0 ? Math.max(need, Math.max(Number(minimum) || 0, 0)) : 0;
+};
+
+export const sequentialOrderPlan = (closings: (number | null)[], targets: number[], minimumOrders: number[] = []): (number | null)[] => {
   let placed = 0;
   return closings.map((closing, k) => {
     if (closing == null) return null;
-    const q = Math.max((targets[k] || 0) - (closing + placed), 0);
+    const q = orderWithMinimum((targets[k] || 0) - (closing + placed), minimumOrders[k]);
     placed += q;
     return q;
   });

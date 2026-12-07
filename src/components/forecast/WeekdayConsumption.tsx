@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils";
 import * as XLSX from "xlsx";
 import CreateSupplierOrderDialog, { OrderLineInput } from "./CreateSupplierOrderDialog";
 import { supplierDeliverySchedules } from "@/lib/supplierDeliveries";
+import { orderWithMinimum } from "@/lib/forecastGroups";
 
 interface Props {
   inventoryType: "materii-prime" | "ambalaje" | "etichete";
@@ -38,7 +39,9 @@ interface Row {
   coverDays: number | null;
   coverDate: Date | null;
   leadTime: number;
+  minOrder: number;
   suggestedQty: number;
+  suggested4WeekQty: number;
   ordered: number;
   orderedPerDate: Record<string, number>;
   coverAfterOrder: number | null;
@@ -204,10 +207,13 @@ const WeekdayConsumption: React.FC<Props> = ({ inventoryType, searchTerm = "" })
           : inventoryType === "etichete"
           ? "etichete_product_order_settings"
           : "product_order_settings";
-      const { data: settingsRows } = await supabase.from(settingsTable).select("product_id, lead_time_days");
+      const { data: settingsRows } = await supabase.from(settingsTable).select("product_id, lead_time_days, min_order_quantity");
       const leadByProduct = new Map<string, number>();
+      const minimumByProduct = new Map<string, number>();
       (settingsRows || []).forEach((s2: any) => {
-        if (s2.product_id) leadByProduct.set(s2.product_id, Number(s2.lead_time_days) || 7);
+        if (!s2.product_id) return;
+        leadByProduct.set(s2.product_id, Number(s2.lead_time_days) || 7);
+        minimumByProduct.set(s2.product_id, Math.max(Number(s2.min_order_quantity) || 0, 0));
       });
 
       const ordersTable =
@@ -239,7 +245,12 @@ const WeekdayConsumption: React.FC<Props> = ({ inventoryType, searchTerm = "" })
           const leadTime = leadByProduct.get(p.id) ?? 7;
           const ord = orderedByProduct.get(p.id);
           const orderedQty = ord?.qty || 0;
-          const suggestedQty = Math.max(avgDaily * leadTime - stock - orderedQty, 0);
+          const weekly = inventoryType !== "materii-prime";
+          const minOrder = weekly ? minimumByProduct.get(p.id) ?? 0 : 0;
+          const suggestedQty = weekly
+            ? orderWithMinimum(avgDaily * leadTime - stock - orderedQty, minOrder)
+            : Math.max(avgDaily * leadTime - stock - orderedQty, 0);
+          const suggested4WeekQty = weekly ? orderWithMinimum(avgDaily * 28 - stock - orderedQty, minOrder) : 0;
           const totalAfterOrder = stock + orderedQty + suggestedQty;
           const coverAfterOrder = avgDaily > 0 ? totalAfterOrder / avgDaily : null;
           return {
@@ -255,7 +266,9 @@ const WeekdayConsumption: React.FC<Props> = ({ inventoryType, searchTerm = "" })
             coverDays,
             coverDate: coverDays !== null ? addDays(new Date(), Math.floor(coverDays)) : null,
             leadTime,
+            minOrder,
             suggestedQty,
+            suggested4WeekQty,
             ordered: ord?.qty || 0,
             orderedPerDate: ord?.perDate || {},
             coverAfterOrder,
@@ -282,6 +295,7 @@ const WeekdayConsumption: React.FC<Props> = ({ inventoryType, searchTerm = "" })
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [orderOpen, setOrderOpen] = useState(false);
+  const [orderHorizon, setOrderHorizon] = useState<'lead' | 'fourWeek'>('lead');
 
   const filtered = useMemo(() => {
     if (!searchTerm) return rows;
@@ -302,9 +316,9 @@ const WeekdayConsumption: React.FC<Props> = ({ inventoryType, searchTerm = "" })
           code: r.product_code,
           unit: r.unit,
           // sugestie: necesar până la următoarea livrare (termen livrare produs) minus stoc
-          qty: r.suggestedQty,
+          qty: inventoryType !== "materii-prime" && orderHorizon === 'fourWeek' ? r.suggested4WeekQty : r.suggestedQty,
         })),
-    [filtered, selected]
+    [filtered, selected, inventoryType, orderHorizon]
   );
 
 
@@ -318,7 +332,9 @@ const WeekdayConsumption: React.FC<Props> = ({ inventoryType, searchTerm = "" })
         "Stoc curent": Math.round(r.stock * 100) / 100,
         Comandat: Math.round(r.ordered * 100) / 100,
         "Termen livrare": r.leadTime,
+        ...(inventoryType !== "materii-prime" ? { "Comandă minimă": r.minOrder } : {}),
         "Cant. recomandată": Math.round(r.suggestedQty * 100) / 100,
+        ...(inventoryType !== "materii-prime" ? { "Cant. recomandată 4 săpt.": Math.round(r.suggested4WeekQty * 100) / 100 } : {}),
         "Zile acoperire": r.coverDays === null ? "-" : Math.round(r.coverDays * 10) / 10,
         "Ajunge până la": r.coverDate ? format(r.coverDate, "yyyy-MM-dd") : "-",
         "Zile după comandă": r.coverAfterOrder === null ? "-" : Math.round(r.coverAfterOrder * 10) / 10,
@@ -375,10 +391,13 @@ const WeekdayConsumption: React.FC<Props> = ({ inventoryType, searchTerm = "" })
           <FileDown className="h-4 w-4 mr-2" />
           Export Excel
         </Button>
-        <Button onClick={() => setOrderOpen(true)} disabled={selected.size === 0}>
+        <Button onClick={() => { setOrderHorizon('lead'); setOrderOpen(true); }} disabled={selected.size === 0}>
           <Truck className="h-4 w-4 mr-2" />
           Comandă furnizor ({selected.size})
         </Button>
+        {inventoryType !== "materii-prime" && <Button variant="outline" onClick={() => { setOrderHorizon('fourWeek'); setOrderOpen(true); }} disabled={selected.size === 0}>
+          <Truck className="h-4 w-4 mr-2" />Comandă 4 săpt. ({selected.size})
+        </Button>}
 
       </div>
 
@@ -410,7 +429,9 @@ const WeekdayConsumption: React.FC<Props> = ({ inventoryType, searchTerm = "" })
                 <TableHead className="text-right">Stoc curent</TableHead>
                 <TableHead className="text-right whitespace-nowrap">Comandat</TableHead>
                 <TableHead className="text-right whitespace-nowrap">Termen livrare</TableHead>
+                {inventoryType !== "materii-prime" && <TableHead className="text-right whitespace-nowrap">Comandă minimă</TableHead>}
                 <TableHead className="text-right whitespace-nowrap">Cant. recomandată</TableHead>
+                {inventoryType !== "materii-prime" && <TableHead className="text-right whitespace-nowrap">Recomandată 4 săpt.</TableHead>}
                 <TableHead className="text-right whitespace-nowrap">Zile acoperire</TableHead>
                 <TableHead className="text-right whitespace-nowrap">Ajunge până la</TableHead>
                 <TableHead className="text-right whitespace-nowrap">Zile după comandă</TableHead>
@@ -465,9 +486,13 @@ const WeekdayConsumption: React.FC<Props> = ({ inventoryType, searchTerm = "" })
                     )}
                   </TableCell>
                   <TableCell className="text-right whitespace-nowrap text-muted-foreground">{r.leadTime} zile</TableCell>
+                  {inventoryType !== "materii-prime" && <TableCell className="text-right whitespace-nowrap text-muted-foreground">{r.minOrder.toLocaleString("ro-RO", { maximumFractionDigits: 2 })}</TableCell>}
                   <TableCell className="text-right font-semibold">
                     {r.suggestedQty > 0 ? r.suggestedQty.toLocaleString("ro-RO", { maximumFractionDigits: 2 }) : "—"}
                   </TableCell>
+                  {inventoryType !== "materii-prime" && <TableCell className="text-right font-semibold text-primary">
+                    {r.suggested4WeekQty > 0 ? r.suggested4WeekQty.toLocaleString("ro-RO", { maximumFractionDigits: 2 }) : "—"}
+                  </TableCell>}
                   <TableCell
 
                     className={cn(

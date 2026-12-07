@@ -7,6 +7,7 @@ import { Loader2, Calendar } from "lucide-react";
 import { format, addDays, startOfWeek, endOfWeek, isWithinInterval, startOfDay, endOfDay } from "date-fns";
 import { formatInTimeZone } from "date-fns-tz";
 import { ro } from "date-fns/locale";
+import { orderWithMinimum } from "@/lib/forecastGroups";
 
 interface FutureOrdersProps {
   inventoryType: "materii-prime" | "ambalaje" | "etichete";
@@ -218,8 +219,10 @@ const FutureOrders: React.FC<FutureOrdersProps> = ({ inventoryType, searchTerm =
           const neededForLeadTime = settings.lead_time_days * avgDaily - currentStock;
           const suggestedQty = Math.max(Math.max(0, neededForLeadTime), settings.min_order_quantity);
           
-          // Suggested quantity for 7 days of stock
-          const suggested7Days = Math.max(0, 7 * avgDaily);
+          // Materii prime păstrează varianta de 7 zile; ambalajele/etichetele afișează necesarul net pe 4 săptămâni.
+          const suggested7Days = inventoryType === "materii-prime"
+            ? Math.max(0, 7 * avgDaily)
+            : orderWithMinimum(28 * avgDaily - currentStock, settings.min_order_quantity);
 
           // Check if order date is past due (before today)
           const isPastDue = orderByDate < today;
@@ -311,7 +314,7 @@ const FutureOrders: React.FC<FutureOrdersProps> = ({ inventoryType, searchTerm =
                   <TableHead className="text-right">Dată Epuizare</TableHead>
                   <TableHead className="text-right">Lead Time</TableHead>
                   <TableHead className="text-right">Cant. Sugerată (Lead Time)</TableHead>
-                  <TableHead className="text-right">Cant. Sugerată (7 zile)</TableHead>
+                  <TableHead className="text-right">{inventoryType === "materii-prime" ? "Cant. Sugerată (7 zile)" : "Cant. Sugerată (4 săpt.)"}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -367,7 +370,7 @@ const FutureOrders: React.FC<FutureOrdersProps> = ({ inventoryType, searchTerm =
                   <TableHead className="text-right">Dată Epuizare</TableHead>
                   <TableHead className="text-right">Lead Time</TableHead>
                   <TableHead className="text-right">Cant. Sugerată (Lead Time)</TableHead>
-                  <TableHead className="text-right">Cant. Sugerată (7 zile)</TableHead>
+                  <TableHead className="text-right">{inventoryType === "materii-prime" ? "Cant. Sugerată (7 zile)" : "Cant. Sugerată (4 săpt.)"}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -422,7 +425,7 @@ const FutureOrders: React.FC<FutureOrdersProps> = ({ inventoryType, searchTerm =
                   <TableHead className="text-right">Dată Epuizare</TableHead>
                   <TableHead className="text-right">Lead Time</TableHead>
                   <TableHead className="text-right">Cant. Sugerată (Lead Time)</TableHead>
-                  <TableHead className="text-right">Cant. Sugerată (7 zile)</TableHead>
+                  <TableHead className="text-right">{inventoryType === "materii-prime" ? "Cant. Sugerată (7 zile)" : "Cant. Sugerată (4 săpt.)"}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>

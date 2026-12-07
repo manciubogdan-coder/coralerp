@@ -72,6 +72,24 @@ describe("packaging weekly order plan", () => {
     expect(orderByDay("2026-11-23", 14)).toBe("2026-11-09");
     expect(orderByDay("2026-12-01", 7)).toBe("2026-11-24");
   });
+
+  it("raises a positive need to the product minimum but keeps a larger need unchanged", async () => {
+    const { orderWithMinimum } = await import("../src/lib/forecastGroups");
+    expect(orderWithMinimum(120, 1000)).toBe(1000);
+    expect(orderWithMinimum(1400, 1000)).toBe(1400);
+  });
+
+  it("does not create an order from the minimum alone when there is no need", async () => {
+    const { orderWithMinimum } = await import("../src/lib/forecastGroups");
+    expect(orderWithMinimum(0, 1000)).toBe(0);
+    expect(orderWithMinimum(-25, 1000)).toBe(0);
+  });
+
+  it("subtracts minimum-rounded earlier orders from the following weeks", async () => {
+    const { sequentialOrderPlan } = await import("../src/lib/forecastGroups");
+    expect(sequentialOrderPlan([-20, -220, -320], [100, 100, 100], [1000, 1000, 1000]))
+      .toEqual([1000, 0, 0]);
+  });
 });
 
 import { palletKgFor as kgPal } from "../src/lib/forecastGroups";

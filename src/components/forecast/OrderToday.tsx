@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Loader2, AlertTriangle, ShoppingCart } from "lucide-react";
 import { format, addDays, startOfDay, endOfDay } from "date-fns";
 import { formatInTimeZone } from "date-fns-tz";
+import { orderWithMinimum } from "@/lib/forecastGroups";
 
 interface OrderTodayProps {
   inventoryType: "materii-prime" | "ambalaje" | "etichete";
@@ -215,8 +216,10 @@ const OrderToday: React.FC<OrderTodayProps> = ({ inventoryType, searchTerm = "" 
           const neededForLeadTime = leadTime * avgDaily - currentStock;
           const suggestedQty = Math.max(Math.max(0, neededForLeadTime), settings.min_order_quantity);
           
-          // Suggested quantity for 7 days of stock
-          const suggested7Days = Math.max(0, 7 * avgDaily);
+          // Materii prime păstrează varianta de 7 zile; ambalajele/etichetele afișează necesarul net pe 4 săptămâni.
+          const suggested7Days = inventoryType === "materii-prime"
+            ? Math.max(0, 7 * avgDaily)
+            : orderWithMinimum(28 * avgDaily - currentStock, settings.min_order_quantity);
 
           let urgency: "critical" | "high" | "medium" | "low" = "low";
           if (daysUntilStockout <= 1) urgency = "critical";
@@ -320,7 +323,7 @@ const OrderToday: React.FC<OrderTodayProps> = ({ inventoryType, searchTerm = "" 
               <TableHead className="text-right">Zile Rămase</TableHead>
               <TableHead className="text-right">Lead Time (zile)</TableHead>
               <TableHead className="text-right">Cant. Sugerată (Lead Time)</TableHead>
-              <TableHead className="text-right">Cant. Sugerată (7 zile)</TableHead>
+              <TableHead className="text-right">{inventoryType === "materii-prime" ? "Cant. Sugerată (7 zile)" : "Cant. Sugerată (4 săpt.)"}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
