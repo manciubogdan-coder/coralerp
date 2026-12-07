@@ -5,9 +5,9 @@ import { PURCHASE_ORDER_COMPANY } from '../purchaseOrderIdentity';
 import type { ManifestCountry } from './truckOrigins';
 const ink=rgb(.075,.145,.125), green=rgb(.075,.29,.22), pale=rgb(.935,.965,.94), muted=rgb(.36,.43,.39);
 const COPY = {
- ro:{title:'MANIFEST DE ÎNCĂRCARE',arrival:'Sosire',supplier:'Furnizor',product:'Marfă / cod',qty:'Cantitate',pallets:'Paleți',total:'TOTAL PALEȚI',subtotal:'Subtotal furnizor',unknown:'articole fără normă de palet',proposal:'propus',ordered:'comandat'},
- it:{title:'DISTINTA DI CARICO',arrival:'Arrivo',supplier:'Fornitore',product:'Merce / codice',qty:'Quantità',pallets:'Pallet',total:'TOTALE PALLET',subtotal:'Subtotale fornitore',unknown:'articoli senza coefficiente pallet',proposal:'proposto',ordered:'ordinato'},
- en:{title:'LOADING MANIFEST',arrival:'Arrival',supplier:'Supplier',product:'Goods / code',qty:'Quantity',pallets:'Pallets',total:'TOTAL PALLETS',subtotal:'Supplier subtotal',unknown:'items without pallet coefficient',proposal:'proposed',ordered:'ordered'},
+ ro:{title:'MANIFEST DE ÎNCĂRCARE',arrival:'Sosire la sediul Coral Biogreens (descărcare)',supplier:'Furnizor',product:'Marfă / cod',qty:'Cantitate',pallets:'Paleți',total:'TOTAL PALEȚI',subtotal:'Subtotal furnizor',unknown:'articole fără normă de palet',proposal:'propus',ordered:'comandat'},
+ it:{title:'DISTINTA DI CARICO',arrival:'Arrivo presso la sede Coral Biogreens (scarico)',supplier:'Fornitore',product:'Merce / codice',qty:'Quantità',pallets:'Pallet',total:'TOTALE PALLET',subtotal:'Subtotale fornitore',unknown:'articoli senza coefficiente pallet',proposal:'proposto',ordered:'ordinato'},
+ en:{title:'LOADING MANIFEST',arrival:'Arrival at Coral Biogreens premises (unloading)',supplier:'Supplier',product:'Goods / code',qty:'Quantity',pallets:'Pallets',total:'TOTAL PALLETS',subtotal:'Supplier subtotal',unknown:'items without pallet coefficient',proposal:'proposed',ordered:'ordered'},
 };
 const num=(n:number)=>n.toLocaleString('ro-RO',{maximumFractionDigits:2});
 export async function buildTruckManifestPdf(groups: ManifestCountry[], day:string, language:PdfLanguage, assets:PurchaseOrderPdfAssets) {
