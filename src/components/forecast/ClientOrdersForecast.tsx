@@ -27,6 +27,7 @@ import { loadProductionUsage } from '@/lib/productionUsage';
 import type { ProductionUsage } from '@/lib/forecastReconciliation';
 import ProductionUsageBreakdown from '@/components/production/ProductionUsageBreakdown';
 import { projectionDemand } from '../../../supabase/functions/_shared/forecastProjectionRules';
+import { rowsWithSuggestedOrder } from '@/lib/achizitii/weeklySuggestions';
 
 interface Props {
   inventoryType: "materii-prime" | "ambalaje" | "etichete";
@@ -130,6 +131,7 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
   const [projTo, setProjTo] = useState<Date>(startOfDay(addDays(new Date(), weekly ? 27 : 6)));
   // Grupe minimizate în tabel
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [suggestedWeekKey, setSuggestedWeekKey] = useState<string | null>(null);
   const [consumptionSelection, setConsumptionSelection] = useState<{ key: string; day: string; index: number; week?: { day: string; index: number }[] } | null>(null);
   const [refRange, setRefRange] = useState<{ from: Date; to: Date }>({ from: subDays(new Date(), 7), to: subDays(new Date(), 1) });
 
@@ -557,6 +559,7 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
   };
 
   useEffect(() => { onRows?.(rows); }, [rows, onRows]);
+  useEffect(() => { setSuggestedWeekKey(null); }, [inventoryType]);
 
   useEffect(() => {
     fetchData();
@@ -591,14 +594,6 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
     const s = searchTerm.toLowerCase();
     return rows.filter((r) => r.name.toLowerCase().includes(s) || (r.code || "").toLowerCase().includes(s));
   }, [rows, searchTerm]);
-
-  const grouped = useMemo(() => {
-    const order = inventoryType === "materii-prime" ? GROUP_ORDER
-      : [...PACK_TYPES.map(([g]) => g), ...[...new Set(filtered.map((r) => r.group))].filter((g) => !PACK_TYPES.some(([t]) => t === g)).sort()];
-    return order.map((g) => ({ group: g, items: filtered.filter((r) => r.group === g) })).filter(
-      (g) => g.items.length > 0
-    );
-  }, [filtered, inventoryType]);
 
   // ==== Proiecție viitoare: descărcarea stocului zi de zi ====
   const projDays = useMemo(() => {
@@ -710,6 +705,22 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
       : dayDemand(r, format(addDays(c.last, 1), 'yyyy-MM-dd'));
     return suggestedOrderFor(closing, [0, nextConsumption], 0, (r.buffer || 0) * (weekly ? 7 : 1));
   }, [projection, weekly, dayDemand, weeklyPlan, projCols, planStep]);
+
+  const activeWeekIndex = weekly && view === 'proiectie' && suggestedWeekKey
+    ? projCols.findIndex((c) => c.key === suggestedWeekKey)
+    : -1;
+  const activeWeek = activeWeekIndex >= 0 ? projCols[activeWeekIndex] : undefined;
+  const displayRows = useMemo(() => activeWeek
+    ? rowsWithSuggestedOrder(filtered, weeklyPlan, activeWeekIndex)
+    : filtered, [activeWeek, activeWeekIndex, filtered, weeklyPlan]);
+  const grouped = useMemo(() => {
+    const order = inventoryType === "materii-prime" ? GROUP_ORDER
+      : [...PACK_TYPES.map(([g]) => g), ...[...new Set(displayRows.map((r) => r.group))].filter((g) => !PACK_TYPES.some(([t]) => t === g)).sort()];
+    return order.map((g) => ({ group: g, items: displayRows.filter((r) => r.group === g) })).filter(
+      (g) => g.items.length > 0
+    );
+  }, [displayRows, inventoryType]);
+
   const [dayOrderLines, setDayOrderLines] = useState<OrderLineInput[] | null>(null);
   const [dayOrderDate, setDayOrderDate] = useState<Date | undefined>(undefined);
   // Butonul „Comandă” din antetul unei game ia doar produsele acelei game (ex. doar foliile).
@@ -779,7 +790,7 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
 
   const exportExcel = () => {
     if (view === "proiectie") {
-      const data = filtered.map((r) => {
+      const data = displayRows.map((r) => {
         const line: Record<string, string | number> = { Material: r.name, ...(r.code ? { Cod: r.code } : {}), "U.M.": r.unit };
         const values = projection.get(r.key);
         projCols.forEach((c) => {
@@ -1020,6 +1031,15 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
         </div>
       )}
 
+      {activeWeek && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-xs">
+          <span>
+            Vezi doar produsele cu comandă sugerată în săptămâna <strong>{format(activeWeek.first, 'dd.MM')} – {format(activeWeek.last, 'dd.MM.yyyy')}</strong>: {displayRows.length} produse.
+          </span>
+          <Button size="sm" variant="outline" onClick={() => setSuggestedWeekKey(null)}>Arată toate produsele</Button>
+        </div>
+      )}
+
       <p className="text-xs text-muted-foreground">
         {mode === "live"
           ? `Live: necesar din comenzile de client deja existente, de azi înainte (${ordersCount} comenzi) × rețete active + pierdere tehnologică (%PT).`
@@ -1048,8 +1068,10 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
         <div className="flex items-center justify-center p-8">
           <Loader2 className="h-8 w-8 animate-spin text-primary" />
         </div>
-      ) : filtered.length === 0 ? (
-        <div className="text-center py-8 text-muted-foreground">Nu există comenzi de client în perioada selectată.</div>
+      ) : displayRows.length === 0 ? (
+        <div className="text-center py-8 text-muted-foreground">
+          {activeWeek ? 'Niciun produs nu are comandă sugerată în săptămâna selectată.' : 'Nu există comenzi de client în perioada selectată.'}
+        </div>
       ) : view === "proiectie" ? (
         <div className="space-y-4">
           <StockGapDialog open={!!gapRow} onOpenChange={(v) => !v && setGapKey(null)} name={gapRow?.name || ''}
@@ -1111,6 +1133,18 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
                           <Button variant="ghost" size="sm" className="h-6 ml-1 px-1.5 text-[10px] text-primary" title={`Creează comanda furnizor doar pentru ${g.group}, din cantitățile sugerate (livrare ${format(addDays(c.last, 1), 'dd.MM')})`} onClick={() => openDayOrder(c, g.items, g.group)}>
                             <Truck className="h-3.5 w-3.5 mr-0.5" />Comandă
                           </Button>
+                          {weekly && (
+                            <Button
+                              variant={suggestedWeekKey === c.key ? 'secondary' : 'ghost'}
+                              size="sm"
+                              className="h-6 ml-1 px-1.5 text-[10px]"
+                              aria-pressed={suggestedWeekKey === c.key}
+                              title={suggestedWeekKey === c.key ? 'Arată din nou toate produsele' : 'Ascunde produsele fără comandă sugerată în această săptămână'}
+                              onClick={() => setSuggestedWeekKey((current) => current === c.key ? null : c.key)}
+                            >
+                              {suggestedWeekKey === c.key ? 'Toate produsele' : 'Doar sugerate'} ({filtered.filter((r) => (weeklyPlan.get(r.key)?.[projCols.indexOf(c)] ?? 0) > 0).length})
+                            </Button>
+                          )}
                         </th>
                       ))}
                     </tr>
@@ -1269,7 +1303,7 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
               <tbody>
                 {(() => {
                   const totals = projCols.map((c) => {
-                    const rowsQ = filtered.map((r) => ({ name: r.name, unit: r.unit, qty: suggestionFor(r, c) || 0 }));
+                    const rowsQ = displayRows.map((r) => ({ name: r.name, unit: r.unit, qty: suggestionFor(r, c) || 0 }));
                     const other = rowsQ.filter((x) => x.qty > 0 && x.unit?.toLowerCase() !== 'kg').length;
                     const kgAll = rowsQ.filter((x) => x.unit?.toLowerCase() === 'kg').reduce((a, x) => a + x.qty, 0);
                     return { c, kgAll, other, pal: summarizePallets(rowsQ) };
