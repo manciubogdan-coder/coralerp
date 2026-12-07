@@ -1,4 +1,5 @@
 import { corsHeaders as baseCors } from "npm:@supabase/supabase-js@2/cors";
+import { cleanTransportOrigin } from "../_shared/truckOriginRules.ts";
 import { returnsReport } from "./returnsReport.ts";
 import { qualityVision } from "./qualityVision.ts";
 import { requireQualityReader } from "../_shared/qualityVisionAccess.ts";
@@ -693,6 +694,24 @@ Deno.serve(async (req) => {
         if (req.method !== 'POST') return json({ error: 'Metodă invalidă.' }, 405);
         try { return json(await saveOfficeConfig(c, await req.json(), auth.user.email ?? userId)); }
         catch (e) { return json({ error: (e as Error).message }, 400); }
+      }
+      case 'truck_origins': {
+        const origins = []; let offset = 0;
+        while (true) {
+          const { data, error } = await c.cloud.from('achizitii_supplier_transport_origins').select('supplier_id, country').order('supplier_id').range(offset, offset + 499);
+          if (error) throw error;
+          origins.push(...(data || [])); if (!data || data.length < 500) break; offset += 500;
+        }
+        return json({ origins });
+      }
+      case 'truck_origins_save': {
+        if (req.method !== 'POST') return json({ error: 'Metodă invalidă.' }, 405);
+        const origin = cleanTransportOrigin(await req.json());
+        const { data: supplier, error: supplierError } = await c.legacyUser.from('suppliers').select('id').eq('id', origin.supplier_id).maybeSingle();
+        if (supplierError || !supplier) return json({ error: 'Furnizorul nu este disponibil în Materii Prime.' }, 400);
+        const { error } = await c.cloud.from('achizitii_supplier_transport_origins').upsert({ ...origin, updated_by: userId, updated_at: new Date().toISOString() });
+        if (error) throw error;
+        return json(origin);
       }
       case 'supplier_prices': {
         try { return json(await supplierPriceList(c.cloud)); }

@@ -51,7 +51,9 @@ interface Row {
   ordered: number;
   orderedPerDate: Record<string, number>;
   commitments: Record<string, number>;
-  orderLines?: { id: string; day: string; supplier: string; qty: number; orderDate: string | null; status: string }[];
+  defaultSupplierId?: string | null;
+  defaultSupplierName?: string | null;
+  orderLines?: { supplierId?: string | null; id: string; day: string; supplier: string; qty: number; orderDate: string | null; status: string }[];
   snapshots: Record<string, number>;
   received: Record<string, number>;
   returned: Record<string, number>;
@@ -461,13 +463,13 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
         .select("id, product_id, supplier_id, quantity_ordered, expected_delivery_date, order_date, status")
         .order("id"));
       const supTable = inventoryType === "ambalaje" ? "ambalaje_suppliers" : inventoryType === "etichete" ? "etichete_suppliers" : "suppliers";
-      const { data: supRows } = await supabase.from(supTable).select("id, name");
+      const supRows = await readPages(() => supabase.from(supTable).select("id, name").order("id"));
       const supName = new Map(((supRows as any[]) || []).map((x) => [x.id, x.name]));
       const orderLinesByProduct: Record<string, Row["orderLines"]> = {};
       pendingOrders.forEach((o: any) => {
         const day = o.expected_delivery_date?.slice(0, 10);
         if (!o.product_id || !day || ['cancelled', 'canceled'].includes(o.status)) return;
-        (orderLinesByProduct[o.product_id] ||= [])!.push({ id: o.id, day, supplier: supName.get(o.supplier_id) || 'Furnizor necunoscut',
+        (orderLinesByProduct[o.product_id] ||= [])!.push({ id: o.id, day, supplierId: o.supplier_id, supplier: supName.get(o.supplier_id) || 'Furnizor necunoscut',
           qty: Number(o.quantity_ordered) || 0, orderDate: o.order_date?.slice(0, 10) || null, status: o.status || '' });
       });
       const orderedByProduct = supplierDeliverySchedules(pendingOrders, todayStr);
@@ -518,6 +520,8 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
         const name = p?.name || v.name;
         const bufferDetail = sevenDayBuffer(actualByProduct[p?.id] || {}, todayStr);
         return {
+          defaultSupplierId: p?.default_supplier_id || null,
+          defaultSupplierName: supName.get(p?.default_supplier_id) || null,
           code: p?.cod_produs || p?.product_code || null,
           qualityLoss: qualityByProduct[p?.id] || {},
           commitments: commitments[p?.id] || {}, orderLines: orderLinesByProduct[p?.id] || [], snapshots: snapshotsByProduct[p?.id] || {},

@@ -120,6 +120,8 @@ export interface ComposeOptions {
   refused?: Set<string>;
   arrivalDay?: (d: string) => boolean;
   extraArrivals?: string[];
+  /** Other origins retain their dated loads without applying the Italian consolidation schedule. */
+  consolidate?: boolean;
 }
 
 export function composeWeek(rows: RadarRow[], today: string, opts: ComposeOptions = {}): TruckDay[] {
@@ -142,7 +144,7 @@ export function composeWeek(rows: RadarRow[], today: string, opts: ComposeOption
 
   rows.filter((r) => r.productId && ((r.unit || 'kg').toLowerCase() === 'kg' || palletQuantityFor(r.name, r.unit))).forEach((r) => {
     const per = palletQuantityFor(r.name, r.unit);
-    const plan = dailyOrders(r, days, today);
+    const plan = r.transportPlan ? days.map(d => r.transportPlan?.[d] || 0) : dailyOrders(r, days, today);
     days.forEach((d, i) => {
       const ord = r.orderedPerDate?.[d] || 0;
       if (!per) {
@@ -178,6 +180,7 @@ export function composeWeek(rows: RadarRow[], today: string, opts: ComposeOption
 
   const visible = loading.filter((d) => d < addDays(today, horizon));
 
+  if (opts.consolidate !== false) {
   // 1. Tiny days ride on the previous truck (perishables arrive at most one truck earlier).
   visible.forEach((d, k) => {
     const p = pal(bucket.get(d)!);
@@ -247,6 +250,7 @@ export function composeWeek(rows: RadarRow[], today: string, opts: ComposeOption
     }
   });
 
+  }
   return visible.map((day) => {
     const items = bucket.get(day)!.sort((a, b) => b.kg / b.per - a.kg / a.per);
     return {

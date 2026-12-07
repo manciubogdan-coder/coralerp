@@ -351,6 +351,13 @@
       "when": 1796324332901,
       "tag": "0049_quality_photo_analysis_cache",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1796639390384,
+      "tag": "0050_purchasing_supplier_transport_origins",
+      "breakpoints": true
     }
   ]
 }

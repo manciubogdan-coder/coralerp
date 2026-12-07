@@ -23,6 +23,9 @@ import { exportPurchaseOrder } from "@/lib/purchaseOrderExport";
 import SupplierSelectDialog from "./SupplierSelectDialog";
 import { deliverFile } from "@/lib/fileDownload";
 import type { PdfLanguage, PreparedPurchaseOrderDownload } from "@/lib/purchaseOrderPdf";
+import TruckManifestDialog from "./TruckManifestDialog";
+import TruckOriginSettings from "./TruckOriginSettings";
+import { readPages } from "@/lib/forecastReconciliation";
 import PdfLanguageMenu, { PDF_LANGUAGE_LABELS } from "./PdfLanguageMenu";
 
 interface OrderHistoryProps {
@@ -53,6 +56,7 @@ interface SupplierOrderGroup {
 }
 
 const OrderHistory: React.FC<OrderHistoryProps> = ({ inventoryType }) => {
+  const [manifestOpen, setManifestOpen] = useState(false);
   const [orders, setOrders] = useState<HistoryOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
@@ -172,32 +176,18 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ inventoryType }) => {
       const tables = getTableNames();
 
       // Fetch orders
-      const { data: ordersData, error: ordersError } = await supabase
-        .from(tables.orders)
-        .select("*")
+      const ordersData = await readPages(() => supabase.from(tables.orders).select("*")
         .gte("expected_delivery_date", format(deliveryDay, "yyyy-MM-dd"))
         .lte("expected_delivery_date", format(deliveryDay, "yyyy-MM-dd") + "T23:59:59")
-        .order("order_date", { ascending: false });
-
-      if (ordersError) throw ordersError;
-
-      // Fetch products
-      const productIds = [...new Set((ordersData || []).map(o => o.product_id))];
-      const { data: productsData } = await supabase
-        .from(tables.products)
-        .select("id, name, cod_produs, default_unit")
-        .in("id", productIds.length > 0 ? productIds : ["no-id"]);
-
-      const productMap = new Map((productsData || []).map((p: any) => [p.id, p]));
-
-      // Fetch all suppliers for filter
-      const { data: suppliersData } = await supabase
-        .from(tables.suppliers)
-        .select("id, name")
-        .order("name");
-
-      setSuppliers((suppliersData || []) as Array<{ id: string; name: string }>);
-      const supplierMap = new Map((suppliersData || []).map((s: any) => [s.id, s.name]));
+        .order("id"));
+      const productIds = [...new Set(ordersData.map(o => o.product_id))];
+      const productsData: any[] = [];
+      for (let i = 0; i < productIds.length; i += 50) productsData.push(...await readPages(() => supabase.from(tables.products)
+        .select("id, name, cod_produs, default_unit").in("id", productIds.slice(i,i+50)).order("id")));
+      const productMap = new Map(productsData.map(p => [p.id,p]));
+      const suppliersData = await readPages(() => supabase.from(tables.suppliers).select("id, name").order("id"));
+      setSuppliers(suppliersData as Array<{id:string;name:string}>);
+      const supplierMap = new Map(suppliersData.map((s:any) => [s.id,s.name]));
 
       const historyOrders: HistoryOrder[] = (ordersData || []).map((order: any) => {
         const product = productMap.get(order.product_id) as any;
@@ -217,7 +207,7 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ inventoryType }) => {
         };
       });
 
-      setOrders(historyOrders);
+      setOrders(historyOrders.sort((a,b) => b.order_date.getTime() - a.order_date.getTime()));
     } catch (error) {
       console.error("Error fetching order history:", error);
       toast({ title: "Eroare la încărcarea istoricului", variant: "destructive" });
@@ -758,6 +748,12 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ inventoryType }) => {
           })
         )}
       </div>
+
+      {inventoryType === "materii-prime" && <>
+        <div className="flex flex-wrap justify-end gap-2 border-t pt-4"><TruckOriginSettings/><Button onClick={() => setManifestOpen(true)}><Truck className="h-4 w-4 mr-2"/>Vezi camion</Button></div>
+        <TruckManifestDialog open={manifestOpen} onOpenChange={setManifestOpen} day={format(deliveryDay,"yyyy-MM-dd")}
+          lines={orders.filter(o => o.status !== "cancelled").map(o => ({supplierId:o.supplier_id,supplier:o.supplier_name || "Fără furnizor",name:o.product_name,code:o.product_code,unit:o.unit,qty:o.quantity_ordered}))}/>
+      </>}
 
       <Dialog open={!!editing} onOpenChange={(o) => !o && setEditing(null)}>
         <DialogContent className="max-w-md">

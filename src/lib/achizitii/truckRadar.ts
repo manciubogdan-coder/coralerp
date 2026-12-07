@@ -12,6 +12,8 @@ export interface RadarRow {
   snapshots: Record<string, number>; received: Record<string, number>; returned: Record<string, number>;
   outbound: Record<string, number>; commitments: Record<string, number>; orderedPerDate: Record<string, number>;
   transferAvg: number[]; actualConsumption: Record<string, number>; buffer?: number;
+  /** Precomputed demand for transport-only country partitions; never reproject split stock. */
+  transportPlan?: Record<string, number>;
   /** Product lead time in days (forecast product settings). */
   leadTime?: number;
   /** Product range from the forecast (Salate, Aromate, Folii, ...). */

@@ -92,6 +92,28 @@ export type Database = {
         }
         Relationships: []
       }
+      achizitii_supplier_transport_origins: {
+        Row: {
+          country: string
+          supplier_id: string
+          updated_at: string
+          updated_by: string
+        }
+        ComputedFields: never
+        Insert: {
+          country: string
+          supplier_id: string
+          updated_at?: string
+          updated_by: string
+        }
+        Update: {
+          country?: string
+          supplier_id?: string
+          updated_at?: string
+          updated_by?: string
+        }
+        Relationships: []
+      }
       ambalaje_tuburi_miscari: {
         Row: {
           created_at: string
