@@ -12,7 +12,7 @@ import { Calendar } from "@/components/ui/calendar";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
-import { Loader2, Search, CalendarIcon, FileSpreadsheet, Package, Truck, Check, X, ChevronDown, ChevronRight, Trash2, Pencil } from "lucide-react";
+import { Loader2, Search, CalendarIcon, Download, FileSpreadsheet, FileText, Package, Truck, Check, X, ChevronDown, ChevronRight, Trash2, Pencil } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { format, startOfMonth, endOfMonth, subMonths } from "date-fns";
@@ -21,6 +21,8 @@ import { cn } from "@/lib/utils";
 import { exportToExcel } from "@/lib/excelExport";
 import { exportPurchaseOrder } from "@/lib/purchaseOrderExport";
 import SupplierSelectDialog from "./SupplierSelectDialog";
+import { deliverFile } from "@/lib/fileDownload";
+import type { PreparedPurchaseOrderDownload } from "@/lib/purchaseOrderPdf";
 
 interface OrderHistoryProps {
   inventoryType: "materii-prime" | "ambalaje" | "etichete";
@@ -60,6 +62,9 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ inventoryType }) => {
   const [suppliers, setSuppliers] = useState<Array<{ id: string; name: string }>>([]);
   const [supplierDialogOpen, setSupplierDialogOpen] = useState(false);
   const [pendingExportGroup, setPendingExportGroup] = useState<SupplierOrderGroup | null>(null);
+  const [pendingOutput, setPendingOutput] = useState<"excel" | "pdf">("excel");
+  const [preparingPdf, setPreparingPdf] = useState<string | null>(null);
+  const [preparedPdf, setPreparedPdf] = useState<PreparedPurchaseOrderDownload | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [editing, setEditing] = useState<HistoryOrder | null>(null);
   const [editForm, setEditForm] = useState({ supplier_id: "", quantity: "", delivery: "", status: "ordered", notes: "" });
@@ -278,25 +283,25 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ inventoryType }) => {
     });
   };
 
-  const handleExportSupplier = (group: SupplierOrderGroup) => {
-    // If no supplier, open dialog to select one
+  const handleExportSupplier = (group: SupplierOrderGroup, output: "excel" | "pdf") => {
     if (!group.supplier_id) {
       setPendingExportGroup(group);
+      setPendingOutput(output);
       setSupplierDialogOpen(true);
       return;
     }
 
-    executeExport(group.supplier_name, group.orders);
+    void executeExport(group.supplier_name, group.orders, output);
   };
 
   const handleSupplierSelected = (supplierId: string, supplierName: string) => {
     if (pendingExportGroup) {
-      executeExport(supplierName, pendingExportGroup.orders);
+      void executeExport(supplierName, pendingExportGroup.orders, pendingOutput);
       setPendingExportGroup(null);
     }
   };
 
-  const executeExport = (supplierName: string, ordersList: HistoryOrder[]) => {
+  const executeExport = async (supplierName: string, ordersList: HistoryOrder[], output: "excel" | "pdf") => {
     const items = ordersList.map(order => ({
       product_code: order.product_code,
       product_name: order.product_name,
@@ -304,14 +309,24 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ inventoryType }) => {
       unit: order.unit,
       expected_delivery_date: order.expected_delivery_date
     }));
+    const order = { supplier_name: supplierName, items, order_date: new Date() };
 
-    const orderNumber = exportPurchaseOrder({
-      supplier_name: supplierName,
-      items,
-      order_date: new Date()
-    }, inventoryType);
+    if (output === "excel") {
+      const orderNumber = exportPurchaseOrder(order, inventoryType);
+      toast({ title: `Comandă ${orderNumber} exportată pentru ${supplierName}` });
+      return;
+    }
 
-    toast({ title: `Comandă ${orderNumber} exportată pentru ${supplierName}` });
+    setPreparingPdf(supplierName);
+    try {
+      const { preparePurchaseOrdersPdf } = await import("@/lib/purchaseOrderPdf");
+      setPreparedPdf(await preparePurchaseOrdersPdf([order]));
+    } catch (error) {
+      console.error("PDF export failed:", error);
+      toast({ title: "PDF-ul nu a putut fi generat", variant: "destructive" });
+    } finally {
+      setPreparingPdf(null);
+    }
   };
 
   const deleteIds = async (ids: string[]) => {
@@ -603,14 +618,23 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ inventoryType }) => {
                           </div>
                         </div>
                       </div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center justify-end gap-2">
                         <Button
                           size="sm"
                           variant="outline"
-                          onClick={(e) => { e.stopPropagation(); handleExportSupplier(group); }}
+                          onClick={(e) => { e.stopPropagation(); handleExportSupplier(group, "excel"); }}
                         >
                           <FileSpreadsheet className="h-4 w-4 mr-1" />
-                          Export Comandă
+                          Excel
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={preparingPdf === group.supplier_name}
+                          onClick={(e) => { e.stopPropagation(); handleExportSupplier(group, "pdf"); }}
+                        >
+                          {preparingPdf === group.supplier_name ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <FileText className="h-4 w-4 mr-1" />}
+                          PDF
                         </Button>
                         <AlertDialog>
                           <AlertDialogTrigger asChild>
@@ -781,6 +805,24 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ inventoryType }) => {
             <Button variant="outline" onClick={() => setEditing(null)}>Anulează</Button>
             <Button onClick={saveEdit} disabled={savingEdit}>
               {savingEdit && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}Salvează
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!preparedPdf} onOpenChange={(open) => !open && setPreparedPdf(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2"><FileText className="h-5 w-5 text-primary" /> PDF pregătit</DialogTitle>
+          </DialogHeader>
+          <div className="rounded-lg border bg-muted/30 p-4">
+            <p className="text-sm font-medium">Documentul a fost creat din comanda deja salvată.</p>
+            <p className="mt-1 break-all text-xs text-muted-foreground">{preparedPdf?.filename}</p>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPreparedPdf(null)}>Închide</Button>
+            <Button onClick={() => preparedPdf && void deliverFile(preparedPdf.blob, preparedPdf.filename)}>
+              <Download className="h-4 w-4 mr-2" /> Descarcă PDF
             </Button>
           </DialogFooter>
         </DialogContent>
