@@ -55,6 +55,31 @@ interface SupplierOrderGroup {
   total_quantity: number;
 }
 
+/** A clickable summary card: pressing it filters the list below to that category and opens the details. */
+const StatCard: React.FC<{
+  value: number;
+  label: string;
+  hint: string;
+  className: string;
+  active?: boolean;
+  onClick: () => void;
+}> = ({ value, label, hint, className, active, onClick }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    aria-pressed={active ?? false}
+    className={cn(
+      "rounded-lg border p-3 text-center transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+      className,
+      active && "ring-2 ring-ring",
+    )}
+  >
+    <div className="text-xl font-bold tabular-nums">{value}</div>
+    <div className="text-xs">{label}</div>
+    <div className="mt-0.5 text-[10px] opacity-70">{hint}</div>
+  </button>
+);
+
 const OrderHistory: React.FC<OrderHistoryProps> = ({ inventoryType }) => {
   const [manifestOpen, setManifestOpen] = useState(false);
   const [orders, setOrders] = useState<HistoryOrder[]>([]);
@@ -262,6 +287,22 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ inventoryType }) => {
 
     return Array.from(groups.values()).sort((a, b) => a.supplier_name.localeCompare(b.supplier_name));
   }, [filteredOrders]);
+
+  // Every supplier that has at least one order on the selected delivery day, so a card can open them all at once.
+  const allGroupKeys = useMemo(() => {
+    const keys = new Set<string>();
+    orders.forEach((o) => keys.add(o.supplier_id || "no-supplier"));
+    return [...keys];
+  }, [orders]);
+
+  /** Pressing a summary card filters the list to that category and opens every supplier's details. */
+  const showDetails = (status: string) => {
+    setStatusFilter(status);
+    setExpandedSuppliers(new Set(allGroupKeys));
+  };
+
+  const toggleAllDetails = () =>
+    setExpandedSuppliers((prev) => (prev.size >= allGroupKeys.length ? new Set() : new Set(allGroupKeys)));
 
   const toggleSupplier = (supplierId: string) => {
     setExpandedSuppliers(prev => {
@@ -497,32 +538,55 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ inventoryType }) => {
         </Button>
       </div>
 
-      {/* Stats */}
+      {/* Stats — each card filters the list below and opens the details of those orders */}
       <div className="grid grid-cols-2 md:grid-cols-6 gap-3">
-        <div className="bg-muted/50 border rounded-lg p-3 text-center">
-          <div className="text-xl font-bold">{stats.suppliers}</div>
-          <div className="text-xs text-muted-foreground">Furnizori</div>
-        </div>
-        <div className="bg-muted/50 border rounded-lg p-3 text-center">
-          <div className="text-xl font-bold">{stats.total}</div>
-          <div className="text-xs text-muted-foreground">Total comenzi</div>
-        </div>
-        <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-3 text-center">
-          <div className="text-xl font-bold text-yellow-700">{stats.pending}</div>
-          <div className="text-xs text-yellow-700">În așteptare</div>
-        </div>
-        <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 text-center">
-          <div className="text-xl font-bold text-blue-700">{stats.ordered}</div>
-          <div className="text-xs text-blue-700">Comandate</div>
-        </div>
-        <div className="bg-green-50 border border-green-200 rounded-lg p-3 text-center">
-          <div className="text-xl font-bold text-green-700">{stats.delivered}</div>
-          <div className="text-xs text-green-700">Livrate</div>
-        </div>
-        <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-3 text-center">
-          <div className="text-xl font-bold text-destructive">{stats.cancelled}</div>
-          <div className="text-xs text-destructive">Anulate</div>
-        </div>
+        <StatCard
+          value={stats.suppliers}
+          label="Furnizori"
+          hint="deschide / închide detaliile"
+          className="bg-muted/50 border"
+          onClick={toggleAllDetails}
+        />
+        <StatCard
+          value={stats.total}
+          label="Total comenzi"
+          hint="arată toate"
+          className="bg-muted/50 border"
+          active={statusFilter === "all"}
+          onClick={() => showDetails("all")}
+        />
+        <StatCard
+          value={stats.pending}
+          label="În așteptare"
+          hint={statusFilter === "pending" ? "arată toate" : "arată doar acestea"}
+          className="bg-yellow-50 border-yellow-200 text-yellow-700"
+          active={statusFilter === "pending"}
+          onClick={() => showDetails(statusFilter === "pending" ? "all" : "pending")}
+        />
+        <StatCard
+          value={stats.ordered}
+          label="Comandate"
+          hint={statusFilter === "ordered" ? "arată toate" : "arată doar acestea"}
+          className="bg-blue-50 border-blue-200 text-blue-700"
+          active={statusFilter === "ordered"}
+          onClick={() => showDetails(statusFilter === "ordered" ? "all" : "ordered")}
+        />
+        <StatCard
+          value={stats.delivered}
+          label="Livrate"
+          hint={statusFilter === "delivered" ? "arată toate" : "arată doar acestea"}
+          className="bg-green-50 border-green-200 text-green-700"
+          active={statusFilter === "delivered"}
+          onClick={() => showDetails(statusFilter === "delivered" ? "all" : "delivered")}
+        />
+        <StatCard
+          value={stats.cancelled}
+          label="Anulate"
+          hint={statusFilter === "cancelled" ? "arată toate" : "arată doar acestea"}
+          className="bg-destructive/10 border-destructive/20 text-destructive"
+          active={statusFilter === "cancelled"}
+          onClick={() => showDetails(statusFilter === "cancelled" ? "all" : "cancelled")}
+        />
       </div>
 
       {/* Bulk actions */}
