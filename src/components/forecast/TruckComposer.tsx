@@ -201,7 +201,6 @@ const TruckComposer: React.FC<{ rows: any[]; today: string; onOrdered?: () => vo
         <p className="text-xs text-muted-foreground">{country === 'Italia' ? `Italia · sosire marți–duminică · ${TRUCK_MIN}–${TRUCK_MAX} paleți/camion` : `${country} · transport separat · livrările își păstrează ziua`} · excepțiile păstrează data livrării</p>
       </CardHeader>
       <CardContent className="space-y-3">
-        {countryPlans.size > 1 && <Table><TableHeader><TableRow><TableHead>Sosire</TableHead>{[...countryPlans.keys()].map(c=><TableHead key={c} className="text-right whitespace-nowrap">{c} · paleți</TableHead>)}</TableRow></TableHeader><TableBody>{summaryDays.map(d=><TableRow key={d}><TableCell className="whitespace-nowrap">{dLabel(d)}</TableCell>{[...countryPlans].map(([c,ds])=>{const v=ds.find(v=>v.day===d);return <TableCell key={c} className="text-right"><Button variant="ghost" size="sm" className="tabular-nums" onClick={()=>{setCountry(c);setDay(d);setEditing(false);}}>{p1(v?.pallets||0)}</Button></TableCell>;})}</TableRow>)}<TableRow className="font-semibold"><TableCell>Total</TableCell>{[...countryPlans].map(([c,ds])=><TableCell key={c} className="text-right">{p1(ds.reduce((sum,d)=>sum+d.pallets,0))}</TableCell>)}</TableRow></TableBody></Table>}
 
         {weeks.map((w, wi) => {
           const live = w.filter((d) => d.status !== 'merged');
