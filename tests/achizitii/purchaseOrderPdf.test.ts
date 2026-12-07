@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { PDFDocument } from "pdf-lib";
-import { buildPurchaseOrderPdf, purchaseOrderFilePart } from "@/lib/purchaseOrderPdf";
+import { buildPurchaseOrderPdf, PURCHASE_ORDER_PDF_COPY, purchaseOrderFilePart, type PdfLanguage } from "@/lib/purchaseOrderPdf";
 import { generatePurchaseOrderNumber, PURCHASE_ORDER_COMPANY } from "@/lib/purchaseOrderIdentity";
 
 const assets = {
@@ -35,6 +35,19 @@ describe("Supplier order PDF", () => {
     expect(pdf.getTitle()).toContain("Alphacom Italia");
     expect(pdf.getTitle()).toContain("CMD-20261207-123");
     expect(pdf.getAuthor()).toBe("SC Coral Biogreens SRL");
+  });
+
+  it("translates the full supplier document into Italian and English on demand", async () => {
+    expect(PURCHASE_ORDER_PDF_COPY.it.columns).toEqual(["N.", "Codice prodotto", "Descrizione prodotto", "Quantità", "U.M.", "Pallet", "Data consegna"]);
+    expect(PURCHASE_ORDER_PDF_COPY.en.columns).toEqual(["No.", "Product code", "Product name", "Quantity", "Unit", "Pallets", "Delivery date"]);
+    expect(PURCHASE_ORDER_PDF_COPY.it.terms).toBe("Attenzione: consegnare alla data indicata.");
+    expect(PURCHASE_ORDER_PDF_COPY.en.terms).toBe("Attention: deliver on the specified date.");
+
+    for (const [language, title] of [["it", "ORDINE DI ACQUISTO"], ["en", "PURCHASE ORDER"]] as [PdfLanguage, string][]) {
+      const result = await buildPurchaseOrderPdf(order, assets, `CMD-20261207-${language === "it" ? "125" : "126"}`, language);
+      const pdf = await PDFDocument.load(result.bytes);
+      expect(pdf.getTitle()).toContain(title);
+    }
   });
 
   it("paginates long orders instead of clipping articles", async () => {

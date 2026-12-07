@@ -6,7 +6,7 @@ import { Calendar } from '@/components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { format } from 'date-fns';
 import { ro } from 'date-fns/locale';
-import { Truck, Leaf, Package, ArrowRightLeft, Pencil, Download, FileText, ShoppingCart, Plus, Trash2, RotateCcw, Check } from 'lucide-react';
+import { Truck, Leaf, Package, ArrowRightLeft, Pencil, Download, ShoppingCart, Plus, Trash2, RotateCcw, Check } from 'lucide-react';
 import {
   arrivalFor, arrivalDayForOrders, composeWeek, isArrivalDay, isSturdy, orderDeadline, summarizeTruck, truckLines, truckProposalEdits, TINY, TRUCK_MAX, TRUCK_MIN,
   type TruckDay, type TruckItem, type TruckMove,
@@ -15,6 +15,8 @@ import { addDays, isoWeekday } from '@/lib/achizitii/truckRadar';
 import { palletQuantityFor } from '@/lib/forecastGroups';
 import { exportTrucks, type TruckSheet } from '@/lib/achizitii/truckExport';
 import TruckOrderDialog, { type TruckOrderLine } from './TruckOrderDialog';
+import PdfLanguageMenu from './PdfLanguageMenu';
+import type { PdfLanguage } from '@/lib/purchaseOrderPdf';
 import { cn } from '@/lib/utils';
 
 const WD = ['Lu', 'Ma', 'Mi', 'Jo', 'Vi', 'Sâ', 'Du'];
@@ -87,7 +89,7 @@ const TruckComposer: React.FC<{ rows: any[]; today: string; onOrdered?: () => vo
   const [edits, setEdits] = useState<Record<string, EditLine[]>>(() => loadEdits(today));
   const [editing, setEditing] = useState(false);
   const [ordering, setOrdering] = useState(false);
-  const [orderIntent, setOrderIntent] = useState<"order" | "pdf">("order");
+  const [pdfLanguageIntent, setPdfLanguageIntent] = useState<PdfLanguage | null>(null);
   const [day, setDay] = useState<string | null>(null);
   const [calendarOpen, setCalendarOpen] = useState(false);
   useEffect(() => { try { localStorage.setItem(STORE, JSON.stringify(edits)); } catch { /* storage full or blocked */ } }, [edits]);
@@ -209,8 +211,8 @@ const TruckComposer: React.FC<{ rows: any[]; today: string; onOrdered?: () => vo
               <div className="ml-auto flex flex-wrap gap-2">
                 {!editing && <Button size="sm" variant="outline" onClick={() => startEdit(sel)}><Pencil className="h-4 w-4 mr-1" /> Modifică</Button>}
                 <Button size="sm" variant="outline" onClick={() => exportTrucks([sheetOf(sel)], `Camion_${sel.day.replace(/-/g, '')}.xlsx`)}><Download className="h-4 w-4 mr-1" /> Export Excel</Button>
-                <Button size="sm" variant="outline" disabled={orderLines(sel).length === 0} onClick={() => { setOrderIntent('pdf'); setOrdering(true); }}><FileText className="h-4 w-4 mr-1" /> Export PDF</Button>
-                <Button size="sm" onClick={() => { setOrderIntent('order'); setOrdering(true); }} disabled={orderLines(sel).length === 0}><ShoppingCart className="h-4 w-4 mr-1" /> Generează comanda</Button>
+                <PdfLanguageMenu size="sm" label="Export PDF" disabled={orderLines(sel).length === 0} onSelect={(language) => { setPdfLanguageIntent(language); setOrdering(true); }} />
+                <Button size="sm" onClick={() => { setPdfLanguageIntent(null); setOrdering(true); }} disabled={orderLines(sel).length === 0}><ShoppingCart className="h-4 w-4 mr-1" /> Generează comanda</Button>
               </div>
             </div>
 
@@ -279,7 +281,7 @@ const TruckComposer: React.FC<{ rows: any[]; today: string; onOrdered?: () => vo
               </div>)}
             {sel.noNorm.length > 0 && <p className="text-xs text-muted-foreground">Fără normă de palet (nu intră în paleți): {sel.noNorm.join(', ')}</p>}
             <TruckOrderDialog open={ordering} onOpenChange={setOrdering} day={sel.day} dayLabel={dLabel(sel.day)} lines={ordering ? orderLines(sel) : []}
-              autoPreparePdf={orderIntent === 'pdf'} onCreated={() => { resetEdit(sel.day); onOrdered?.(); }} />
+              autoPreparePdf={pdfLanguageIntent} onCreated={() => { resetEdit(sel.day); onOrdered?.(); }} />
           </div>)}
       </CardContent>
     </Card>

@@ -11,7 +11,8 @@ import { argusFetch } from '@/lib/argusApi';
 import { supplierHint } from '@/lib/achizitii/supplierHints';
 import type { InvoiceLine, PriceList } from '@/lib/achizitii/supplierPriceAudit';
 import { deliverFile } from '@/lib/fileDownload';
-import type { PreparedPurchaseOrderDownload } from '@/lib/purchaseOrderPdf';
+import type { PdfLanguage, PreparedPurchaseOrderDownload } from '@/lib/purchaseOrderPdf';
+import PdfLanguageMenu, { PDF_LANGUAGE_LABELS } from './PdfLanguageMenu';
 
 export interface TruckOrderLine { key: string; productId: string; name: string; kg: number; unit?: string }
 
@@ -21,8 +22,8 @@ const chunks = <T,>(a: T[], n: number) => Array.from({ length: Math.ceil(a.lengt
 /** Supplier orders for one truck: exporting a document and launching the order are separate actions. */
 const TruckOrderDialog: React.FC<{
   open: boolean; onOpenChange: (v: boolean) => void; day: string; dayLabel: string; lines: TruckOrderLine[]; onCreated: () => void;
-  autoPreparePdf?: boolean;
-}> = ({ open, onOpenChange, day, dayLabel, lines, onCreated, autoPreparePdf = false }) => {
+  autoPreparePdf?: PdfLanguage | null;
+}> = ({ open, onOpenChange, day, dayLabel, lines, onCreated, autoPreparePdf = null }) => {
   const [suppliers, setSuppliers] = useState<{ id: string; name: string }[]>([]);
   const [supplierOf, setSupplierOf] = useState<Record<string, string>>({});
   const [qty, setQty] = useState<Record<string, string>>({});
@@ -87,7 +88,7 @@ const TruckOrderDialog: React.FC<{
   const missing = lines.some((l) => (Number(qty[l.key]) || 0) > 0 && !supplierOf[l.key]);
   const total = groups.reduce((s, [, g]) => s + g.pallets, 0);
 
-  const generate = async (action: 'order' | 'excel' | 'pdf') => {
+  const generate = async (action: 'order' | 'excel' | 'pdf', pdfLanguage: PdfLanguage = 'ro') => {
     const active = lines.filter((l) => (Number(qty[l.key]) || 0) > 0);
     if (!active.length) { toast({ title: 'Nu există cantități de comandat', variant: 'destructive' }); return; }
     if (missing) { toast({ title: 'Alege furnizorul la fiecare produs', variant: 'destructive' }); return; }
@@ -102,7 +103,7 @@ const TruckOrderDialog: React.FC<{
     try {
       if (action === 'pdf') {
         const { preparePurchaseOrdersPdf } = await import('@/lib/purchaseOrderPdf');
-        setPreparedPdf(await preparePurchaseOrdersPdf(orders));
+        setPreparedPdf(await preparePurchaseOrdersPdf(orders, pdfLanguage));
         toast({ title: 'PDF pregătit', description: 'Apasă «Descarcă PDF». Comanda nu a fost lansată.' });
         return;
       }
@@ -131,7 +132,7 @@ const TruckOrderDialog: React.FC<{
   useEffect(() => {
     if (!open || !autoPreparePdf || loading || saving || preparedPdf || autoPdfStarted || missing) return;
     setAutoPdfStarted(true);
-    void generate('pdf');
+    void generate('pdf', autoPreparePdf);
     // The explicit Export PDF click is the single trigger; changes afterwards use the PDF button.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, autoPreparePdf, loading, saving, preparedPdf, autoPdfStarted, missing]);
@@ -155,6 +156,7 @@ const TruckOrderDialog: React.FC<{
                     : 'Descarcă PDF-ul și trimite-l direct furnizorului.'} Comanda nu a fost lansată.
                 </p>
               </div>
+              <div className="text-xs font-medium text-muted-foreground">Limbă: {PDF_LANGUAGE_LABELS[preparedPdf.language]}</div>
               <div className="text-xs font-medium text-muted-foreground break-all">{preparedPdf.orderNumbers.join(' · ')}</div>
             </div>
           ) : (
@@ -216,9 +218,7 @@ const TruckOrderDialog: React.FC<{
               <Button variant="outline" onClick={() => generate('excel')} disabled={saving || loading || missing}>
                 <FileSpreadsheet className="h-4 w-4 mr-2" /> Excel
               </Button>
-              <Button variant="outline" onClick={() => generate('pdf')} disabled={saving || loading || missing}>
-                <FileText className="h-4 w-4 mr-2" /> PDF
-              </Button>
+              <PdfLanguageMenu disabled={saving || loading || missing} busy={saving} onSelect={(language) => generate('pdf', language)} />
               <Button onClick={() => generate('order')} disabled={saving || loading || missing}>
                 <ShoppingCart className="h-4 w-4 mr-2" /> {saving ? 'Se lucrează…' : 'Lansează comanda'}
               </Button>

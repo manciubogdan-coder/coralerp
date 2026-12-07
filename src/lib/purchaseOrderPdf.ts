@@ -26,6 +26,37 @@ const COLORS = {
   white: rgb(1, 1, 1),
 };
 
+export type PdfLanguage = "ro" | "it" | "en";
+
+export const PURCHASE_ORDER_PDF_COPY = {
+  ro: {
+    title: "COMANDĂ DE ACHIZIȚIE", series: "Seria", number: "Număr", orderDate: "DATA COMENZII",
+    supplier: "FURNIZOR", delivery: "LIVRARE DORITĂ", continuation: "continuare",
+    columns: ["Nr.", "Cod produs", "Denumire produs", "Cantitate", "U.M.", "Paleți", "Data livrării"],
+    summary: ["ARTICOLE COMANDATE", "CANTITATE TOTALĂ", "TOTAL PALETIZARE"],
+    pallets: "paleți", wholePallets: "paleți întregi de încărcat", page: "Pagina", of: "din",
+    terms: "Atenție: a se livra la data specificată.",
+  },
+  it: {
+    title: "ORDINE DI ACQUISTO", series: "Serie", number: "Numero", orderDate: "DATA ORDINE",
+    supplier: "FORNITORE", delivery: "CONSEGNA RICHIESTA", continuation: "continuazione",
+    columns: ["N.", "Codice prodotto", "Descrizione prodotto", "Quantità", "U.M.", "Pallet", "Data consegna"],
+    summary: ["ARTICOLI ORDINATI", "QUANTITÀ TOTALE", "TOTALE PALLET"],
+    pallets: "pallet", wholePallets: "pallet interi da caricare", page: "Pagina", of: "di",
+    terms: "Attenzione: consegnare alla data indicata.",
+  },
+  en: {
+    title: "PURCHASE ORDER", series: "Series", number: "Number", orderDate: "ORDER DATE",
+    supplier: "SUPPLIER", delivery: "REQUESTED DELIVERY", continuation: "continued",
+    columns: ["No.", "Product code", "Product name", "Quantity", "Unit", "Pallets", "Delivery date"],
+    summary: ["ORDERED ITEMS", "TOTAL QUANTITY", "TOTAL PALLETS"],
+    pallets: "pallets", wholePallets: "whole pallets to load", page: "Page", of: "of",
+    terms: "Attention: deliver on the specified date.",
+  },
+} as const;
+
+type PdfCopy = (typeof PURCHASE_ORDER_PDF_COPY)[PdfLanguage];
+
 export interface PurchaseOrderPdfAssets {
   regularFont: ArrayBuffer | Uint8Array;
   boldFont: ArrayBuffer | Uint8Array;
@@ -36,6 +67,7 @@ export interface PreparedPurchaseOrderDownload {
   blob: Blob;
   filename: string;
   orderNumbers: string[];
+  language: PdfLanguage;
 }
 
 interface Fonts {
@@ -83,11 +115,10 @@ function drawRight(page: PDFPage, text: string, right: number, y: number, font: 
   page.drawText(text, { x: right - font.widthOfTextAtSize(text, size), y, font, size, color });
 }
 
-function drawTableHeader(page: PDFPage, top: number, fonts: Fonts): number {
+function drawTableHeader(page: PDFPage, top: number, fonts: Fonts, copy: PdfCopy): number {
   const height = 31;
   page.drawRectangle({ x: MARGIN, y: top - height, width: CONTENT_WIDTH, height, color: COLORS.green });
-  const labels = ["Nr.", "Cod produs", "Denumire produs", "Cantitate", "U.M.", "Paleți", "Data livrării"];
-  labels.forEach((label, index) => {
+  copy.columns.forEach((label, index) => {
     const fontSize = index === 6 ? 7.6 : 8.2;
     const width = COLUMN_WIDTHS[index] - 12;
     const lines = wrapText(label, fonts.bold, fontSize, width);
@@ -109,6 +140,7 @@ function drawFirstHeader(
   earliestDelivery: Date,
   fonts: Fonts,
   logo: Awaited<ReturnType<PDFDocument["embedPng"]>>,
+  copy: PdfCopy,
 ): number {
   drawPageBase(page);
   const logoHeight = 70;
@@ -119,27 +151,27 @@ function drawFirstHeader(
   page.drawText(`CUI ${PURCHASE_ORDER_COMPANY.cui}`, { x: companyX, y: 776, font: fonts.regular, size: 9, color: COLORS.muted });
   drawLines(page, wrapText(PURCHASE_ORDER_COMPANY.address, fonts.regular, 8.5, 250), companyX, 760, fonts.regular, 8.5, COLORS.muted, 11);
 
-  page.drawText("COMANDĂ DE ACHIZIȚIE", { x: MARGIN, y: 698, font: fonts.bold, size: 22, color: COLORS.green });
+  page.drawText(copy.title, { x: MARGIN, y: 698, font: fonts.bold, size: 22, color: COLORS.green });
   const [series, number] = [orderNumber.slice(0, 3), orderNumber.slice(4)];
-  page.drawText(`Seria ${series}   ·   Număr ${number}`, { x: MARGIN, y: 677, font: fonts.regular, size: 10, color: COLORS.muted });
-  drawRight(page, "DATA COMENZII", A4[0] - MARGIN, 704, fonts.bold, 7.8, COLORS.muted);
+  page.drawText(`${copy.series} ${series}   ·   ${copy.number} ${number}`, { x: MARGIN, y: 677, font: fonts.regular, size: 10, color: COLORS.muted });
+  drawRight(page, copy.orderDate, A4[0] - MARGIN, 704, fonts.bold, 7.8, COLORS.muted);
   drawRight(page, dayText(orderDate), A4[0] - MARGIN, 686, fonts.bold, 11, COLORS.ink);
 
   page.drawRectangle({ x: MARGIN, y: 608, width: CONTENT_WIDTH, height: 54, color: COLORS.pale });
-  page.drawText("FURNIZOR", { x: MARGIN + 14, y: 642, font: fonts.bold, size: 7.5, color: COLORS.muted });
+  page.drawText(copy.supplier, { x: MARGIN + 14, y: 642, font: fonts.bold, size: 7.5, color: COLORS.muted });
   drawLines(page, wrapText(data.supplier_name, fonts.bold, 11, 295).slice(0, 2), MARGIN + 14, 625, fonts.bold, 11, COLORS.ink, 13);
   const detailsX = 390;
-  page.drawText("LIVRARE DORITĂ", { x: detailsX, y: 642, font: fonts.bold, size: 7.5, color: COLORS.muted });
+  page.drawText(copy.delivery, { x: detailsX, y: 642, font: fonts.bold, size: 7.5, color: COLORS.muted });
   page.drawText(dayText(earliestDelivery), { x: detailsX, y: 624, font: fonts.bold, size: 11, color: COLORS.green });
-  return drawTableHeader(page, 586, fonts);
+  return drawTableHeader(page, 586, fonts, copy);
 }
 
-function drawContinuationHeader(page: PDFPage, orderNumber: string, fonts: Fonts, logo: Awaited<ReturnType<PDFDocument["embedPng"]>>): number {
+function drawContinuationHeader(page: PDFPage, orderNumber: string, fonts: Fonts, logo: Awaited<ReturnType<PDFDocument["embedPng"]>>, copy: PdfCopy): number {
   drawPageBase(page);
   page.drawImage(logo, { x: MARGIN, y: 777, width: 33, height: 35 });
   page.drawText("CORAL BIOGREENS", { x: 84, y: 793, font: fonts.bold, size: 10, color: COLORS.green });
-  drawRight(page, `${orderNumber} · continuare`, A4[0] - MARGIN, 793, fonts.regular, 8.5, COLORS.muted);
-  return drawTableHeader(page, 764, fonts);
+  drawRight(page, `${orderNumber} · ${copy.continuation}`, A4[0] - MARGIN, 793, fonts.regular, 8.5, COLORS.muted);
+  return drawTableHeader(page, 764, fonts, copy);
 }
 
 function logoWidthForHeight(width: number, height: number, targetHeight: number) {
@@ -174,20 +206,20 @@ function drawItemRow(
   page.drawText(dayText(item.expected_delivery_date || earliestDelivery), { x: COLUMN_STARTS[6] + 6, y: baseline, font: fonts.regular, size: 7.8, color: COLORS.muted });
 }
 
-function drawSummary(page: PDFPage, data: PurchaseOrderData, top: number, fonts: Fonts): number {
+function drawSummary(page: PDFPage, data: PurchaseOrderData, top: number, fonts: Fonts, copy: PdfCopy): number {
   const palletTotals = summarizePallets(data.items.map((item) => ({ name: item.product_name, unit: item.unit, qty: item.quantity })));
   const quantities = [...data.items.reduce((totals, item) => totals.set(item.unit || "—", (totals.get(item.unit || "—") || 0) + item.quantity), new Map<string, number>()).entries()];
   const height = 68;
   page.drawRectangle({ x: MARGIN, y: top - height, width: CONTENT_WIDTH, height, color: COLORS.pale });
   const columns = [MARGIN + 14, MARGIN + 135, MARGIN + 355];
-  ["ARTICOLE COMANDATE", "CANTITATE TOTALĂ", "TOTAL PALETIZARE"].forEach((label, index) => {
+  copy.summary.forEach((label, index) => {
     page.drawText(label, { x: columns[index], y: top - 19, font: fonts.bold, size: 7.3, color: COLORS.muted });
   });
   page.drawText(String(data.items.length), { x: columns[0], y: top - 43, font: fonts.bold, size: 16, color: COLORS.green });
   drawLines(page, quantities.map(([unit, quantity]) => `${numberText(quantity)} ${unit}`).slice(0, 2), columns[1], top - 39, fonts.bold, 10, COLORS.ink, 13);
-  page.drawText(`${numberText(palletTotals.pallets)} paleți`, { x: columns[2], y: top - 40, font: fonts.bold, size: 11, color: COLORS.green });
-  page.drawText(`${palletTotals.wholePallets} paleți întregi de încărcat`, { x: columns[2], y: top - 54, font: fonts.regular, size: 7.8, color: COLORS.muted });
-  page.drawText(PURCHASE_ORDER_COMPANY.terms, { x: MARGIN, y: top - height - 24, font: fonts.bold, size: 9, color: COLORS.green });
+  page.drawText(`${numberText(palletTotals.pallets)} ${copy.pallets}`, { x: columns[2], y: top - 40, font: fonts.bold, size: 11, color: COLORS.green });
+  page.drawText(`${palletTotals.wholePallets} ${copy.wholePallets}`, { x: columns[2], y: top - 54, font: fonts.regular, size: 7.8, color: COLORS.muted });
+  page.drawText(copy.terms, { x: MARGIN, y: top - height - 24, font: fonts.bold, size: 9, color: COLORS.green });
   return top - height - 40;
 }
 
@@ -195,8 +227,10 @@ export async function buildPurchaseOrderPdf(
   data: PurchaseOrderData,
   assets: PurchaseOrderPdfAssets,
   orderNumber = generatePurchaseOrderNumber(),
+  language: PdfLanguage = "ro",
 ): Promise<{ bytes: Uint8Array; orderNumber: string; orderDate: Date }> {
   if (!data.items.length) throw new Error("Comanda nu conține articole.");
+  const copy = PURCHASE_ORDER_PDF_COPY[language];
   const document = await PDFDocument.create();
   document.registerFontkit(fontkit);
   const [regular, bold, logo] = await Promise.all([
@@ -211,20 +245,20 @@ export async function buildPurchaseOrderPdf(
     ? new Date(Math.min(...deliveryDates.map((date) => date.getTime())))
     : new Date(orderDate.getTime() + 7 * 86_400_000);
 
-  document.setTitle(`Comandă achiziție ${orderNumber} — ${data.supplier_name}`);
+  document.setTitle(`${copy.title} ${orderNumber} — ${data.supplier_name}`);
   document.setAuthor(PURCHASE_ORDER_COMPANY.name);
-  document.setSubject(`Comandă către ${data.supplier_name}, livrare ${dayText(earliestDelivery)}`);
+  document.setSubject(`${copy.title} — ${data.supplier_name} — ${dayText(earliestDelivery)}`);
   document.setCreator("CoralERP");
   document.setProducer("CoralERP");
   document.setCreationDate(orderDate);
 
   let page = document.addPage(A4);
-  let y = drawFirstHeader(page, data, orderNumber, orderDate, earliestDelivery, fonts, logo);
+  let y = drawFirstHeader(page, data, orderNumber, orderDate, earliestDelivery, fonts, logo, copy);
   data.items.forEach((item, index) => {
     const height = itemRowHeight(item, fonts);
     if (y - height < BOTTOM + 105) {
       page = document.addPage(A4);
-      y = drawContinuationHeader(page, orderNumber, fonts, logo);
+      y = drawContinuationHeader(page, orderNumber, fonts, logo, copy);
     }
     drawItemRow(page, item, index, y, height, earliestDelivery, fonts);
     y -= height;
@@ -237,13 +271,13 @@ export async function buildPurchaseOrderPdf(
     page.drawText("CORAL BIOGREENS", { x: 84, y: 793, font: fonts.bold, size: 10, color: COLORS.green });
     y = 748;
   }
-  drawSummary(page, data, y - 12, fonts);
+  drawSummary(page, data, y - 12, fonts, copy);
 
   const pages = document.getPages();
   pages.forEach((currentPage, index) => {
     currentPage.drawLine({ start: { x: MARGIN, y: 42 }, end: { x: A4[0] - MARGIN, y: 42 }, thickness: 0.5, color: COLORS.line });
     currentPage.drawText(`${PURCHASE_ORDER_COMPANY.name} · ${orderNumber}`, { x: MARGIN, y: 27, font: fonts.regular, size: 7.2, color: COLORS.muted });
-    drawRight(currentPage, `Pagina ${index + 1} din ${pages.length}`, A4[0] - MARGIN, 27, fonts.regular, 7.2, COLORS.muted);
+    drawRight(currentPage, `${copy.page} ${index + 1} ${copy.of} ${pages.length}`, A4[0] - MARGIN, 27, fonts.regular, 7.2, COLORS.muted);
   });
 
   return { bytes: await document.save(), orderNumber, orderDate };
@@ -266,12 +300,12 @@ export function loadPurchaseOrderPdfAssets(): Promise<PurchaseOrderPdfAssets> {
   return assetPromise;
 }
 
-export async function preparePurchaseOrdersPdf(orders: PurchaseOrderData[]): Promise<PreparedPurchaseOrderDownload> {
+export async function preparePurchaseOrdersPdf(orders: PurchaseOrderData[], language: PdfLanguage = "ro"): Promise<PreparedPurchaseOrderDownload> {
   if (!orders.length) throw new Error("Nu există comenzi de exportat.");
   const assets = await loadPurchaseOrderPdfAssets();
   const generated = [] as { bytes: Uint8Array; orderNumber: string; orderDate: Date; supplier: string }[];
   for (const order of orders) {
-    const result = await buildPurchaseOrderPdf(order, assets);
+    const result = await buildPurchaseOrderPdf(order, assets, generatePurchaseOrderNumber(), language);
     generated.push({ ...result, supplier: order.supplier_name });
   }
   const orderNumbers = generated.map((order) => order.orderNumber);
@@ -281,6 +315,7 @@ export async function preparePurchaseOrdersPdf(orders: PurchaseOrderData[]): Pro
       blob: new Blob([order.bytes.slice().buffer as ArrayBuffer], { type: "application/pdf" }),
       filename: `Comanda_${purchaseOrderFilePart(order.supplier)}_${order.orderNumber}.pdf`,
       orderNumbers,
+      language,
     };
   }
   const { default: JSZip } = await import("jszip");
@@ -291,5 +326,6 @@ export async function preparePurchaseOrdersPdf(orders: PurchaseOrderData[]): Pro
     blob,
     filename: `Comenzi_furnizori_${format(generated[0].orderDate, "yyyyMMdd")}.zip`,
     orderNumbers,
+    language,
   };
 }

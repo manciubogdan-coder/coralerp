@@ -22,7 +22,8 @@ import { exportToExcel } from "@/lib/excelExport";
 import { exportPurchaseOrder } from "@/lib/purchaseOrderExport";
 import SupplierSelectDialog from "./SupplierSelectDialog";
 import { deliverFile } from "@/lib/fileDownload";
-import type { PreparedPurchaseOrderDownload } from "@/lib/purchaseOrderPdf";
+import type { PdfLanguage, PreparedPurchaseOrderDownload } from "@/lib/purchaseOrderPdf";
+import PdfLanguageMenu, { PDF_LANGUAGE_LABELS } from "./PdfLanguageMenu";
 
 interface OrderHistoryProps {
   inventoryType: "materii-prime" | "ambalaje" | "etichete";
@@ -63,6 +64,7 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ inventoryType }) => {
   const [supplierDialogOpen, setSupplierDialogOpen] = useState(false);
   const [pendingExportGroup, setPendingExportGroup] = useState<SupplierOrderGroup | null>(null);
   const [pendingOutput, setPendingOutput] = useState<"excel" | "pdf">("excel");
+  const [pendingPdfLanguage, setPendingPdfLanguage] = useState<PdfLanguage>("ro");
   const [preparingPdf, setPreparingPdf] = useState<string | null>(null);
   const [preparedPdf, setPreparedPdf] = useState<PreparedPurchaseOrderDownload | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -283,25 +285,26 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ inventoryType }) => {
     });
   };
 
-  const handleExportSupplier = (group: SupplierOrderGroup, output: "excel" | "pdf") => {
+  const handleExportSupplier = (group: SupplierOrderGroup, output: "excel" | "pdf", pdfLanguage: PdfLanguage = "ro") => {
     if (!group.supplier_id) {
       setPendingExportGroup(group);
       setPendingOutput(output);
+      setPendingPdfLanguage(pdfLanguage);
       setSupplierDialogOpen(true);
       return;
     }
 
-    void executeExport(group.supplier_name, group.orders, output);
+    void executeExport(group.supplier_name, group.orders, output, pdfLanguage);
   };
 
   const handleSupplierSelected = (supplierId: string, supplierName: string) => {
     if (pendingExportGroup) {
-      void executeExport(supplierName, pendingExportGroup.orders, pendingOutput);
+      void executeExport(supplierName, pendingExportGroup.orders, pendingOutput, pendingPdfLanguage);
       setPendingExportGroup(null);
     }
   };
 
-  const executeExport = async (supplierName: string, ordersList: HistoryOrder[], output: "excel" | "pdf") => {
+  const executeExport = async (supplierName: string, ordersList: HistoryOrder[], output: "excel" | "pdf", pdfLanguage: PdfLanguage = "ro") => {
     const items = ordersList.map(order => ({
       product_code: order.product_code,
       product_name: order.product_name,
@@ -320,7 +323,7 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ inventoryType }) => {
     setPreparingPdf(supplierName);
     try {
       const { preparePurchaseOrdersPdf } = await import("@/lib/purchaseOrderPdf");
-      setPreparedPdf(await preparePurchaseOrdersPdf([order]));
+      setPreparedPdf(await preparePurchaseOrdersPdf([order], pdfLanguage));
     } catch (error) {
       console.error("PDF export failed:", error);
       toast({ title: "PDF-ul nu a putut fi generat", variant: "destructive" });
@@ -627,15 +630,11 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ inventoryType }) => {
                           <FileSpreadsheet className="h-4 w-4 mr-1" />
                           Excel
                         </Button>
-                        <Button
+                        <PdfLanguageMenu
                           size="sm"
-                          variant="outline"
-                          disabled={preparingPdf === group.supplier_name}
-                          onClick={(e) => { e.stopPropagation(); handleExportSupplier(group, "pdf"); }}
-                        >
-                          {preparingPdf === group.supplier_name ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <FileText className="h-4 w-4 mr-1" />}
-                          PDF
-                        </Button>
+                          busy={preparingPdf === group.supplier_name}
+                          onSelect={(language) => handleExportSupplier(group, "pdf", language)}
+                        />
                         <AlertDialog>
                           <AlertDialogTrigger asChild>
                             <Button
@@ -817,6 +816,7 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ inventoryType }) => {
           </DialogHeader>
           <div className="rounded-lg border bg-muted/30 p-4">
             <p className="text-sm font-medium">Documentul a fost creat din comanda deja salvată.</p>
+            {preparedPdf && <p className="mt-1 text-xs font-medium">Limbă: {PDF_LANGUAGE_LABELS[preparedPdf.language]}</p>}
             <p className="mt-1 break-all text-xs text-muted-foreground">{preparedPdf?.filename}</p>
           </div>
           <DialogFooter>

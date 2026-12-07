@@ -26,7 +26,8 @@ import { argusFetch } from "@/lib/argusApi";
 import { supplierHint } from "@/lib/achizitii/supplierHints";
 import type { InvoiceLine, PriceList } from "@/lib/achizitii/supplierPriceAudit";
 import { deliverFile } from "@/lib/fileDownload";
-import type { PreparedPurchaseOrderDownload } from "@/lib/purchaseOrderPdf";
+import type { PdfLanguage, PreparedPurchaseOrderDownload } from "@/lib/purchaseOrderPdf";
+import PdfLanguageMenu, { PDF_LANGUAGE_LABELS } from "./PdfLanguageMenu";
 
 export interface OrderLineInput {
   key: string;
@@ -131,7 +132,7 @@ const CreateSupplierOrderDialog: React.FC<Props> = ({ open, onOpenChange, invent
     [rows, qtys]
   );
 
-  const handleGenerate = async (action: "order" | "excel" | "pdf") => {
+  const handleGenerate = async (action: "order" | "excel" | "pdf", pdfLanguage: PdfLanguage = "ro") => {
     if (missingSupplier) { toast({ title: "Alege furnizorul la fiecare produs", variant: "destructive" }); return; }
     const items = rows
       .filter((l) => l.name.trim())
@@ -159,7 +160,7 @@ const CreateSupplierOrderDialog: React.FC<Props> = ({ open, onOpenChange, invent
     try {
       if (action === "pdf") {
         const { preparePurchaseOrdersPdf } = await import("@/lib/purchaseOrderPdf");
-        setPreparedPdf(await preparePurchaseOrdersPdf(orders));
+        setPreparedPdf(await preparePurchaseOrdersPdf(orders, pdfLanguage));
         toast({ title: "PDF pregătit", description: "Apasă «Descarcă PDF». Comanda nu a fost lansată." });
         return;
       }
@@ -230,6 +231,7 @@ const CreateSupplierOrderDialog: React.FC<Props> = ({ open, onOpenChange, invent
                     : "Descarcă PDF-ul și trimite-l direct furnizorului."} Comanda nu a fost lansată.
                 </p>
               </div>
+              <div className="text-xs font-medium text-muted-foreground">Limbă: {PDF_LANGUAGE_LABELS[preparedPdf.language]}</div>
               <div className="text-xs font-medium text-muted-foreground break-all">{preparedPdf.orderNumbers.join(" · ")}</div>
             </div>
           ) : (
@@ -395,9 +397,7 @@ const CreateSupplierOrderDialog: React.FC<Props> = ({ open, onOpenChange, invent
               <Button variant="outline" onClick={() => handleGenerate("excel")} disabled={missingSupplier || saving}>
                 <FileSpreadsheet className="h-4 w-4 mr-2" /> Excel
               </Button>
-              <Button variant="outline" onClick={() => handleGenerate("pdf")} disabled={missingSupplier || saving}>
-                <FileText className="h-4 w-4 mr-2" /> PDF
-              </Button>
+              <PdfLanguageMenu disabled={missingSupplier || saving} busy={saving} onSelect={(language) => handleGenerate("pdf", language)} />
               <Button onClick={() => handleGenerate("order")} disabled={missingSupplier || saving}>
                 <ShoppingCart className="h-4 w-4 mr-2" /> {saving ? "Se lucrează…" : "Lansează comanda"}
               </Button>
