@@ -2,7 +2,7 @@ import { PDFDocument, PDFFont, PDFPage, rgb } from "pdf-lib";
 import fontkit from "@pdf-lib/fontkit";
 import { format } from "date-fns";
 import { palletsFor, summarizePallets } from "./forecastGroups";
-import { PURCHASE_ORDER_COMPANY, generatePurchaseOrderNumber, documentDeliveryDate } from "./purchaseOrderIdentity";
+import { PURCHASE_ORDER_COMPANY, generatePurchaseOrderNumber, documentDeliveryDate, shiftsDeliveryDateForDocument } from "./purchaseOrderIdentity";
 import type { PurchaseOrderData, PurchaseOrderItem } from "./purchaseOrderIdentity";
 
 const A4: [number, number] = [595.28, 841.89];
@@ -138,6 +138,7 @@ function drawFirstHeader(
   orderNumber: string,
   orderDate: Date,
   earliestDelivery: Date,
+  shift: boolean,
   fonts: Fonts,
   logo: Awaited<ReturnType<PDFDocument["embedPng"]>>,
   copy: PdfCopy,
@@ -162,7 +163,7 @@ function drawFirstHeader(
   drawLines(page, wrapText(data.supplier_name, fonts.bold, 11, 295).slice(0, 2), MARGIN + 14, 625, fonts.bold, 11, COLORS.ink, 13);
   const detailsX = 390;
   page.drawText(copy.delivery, { x: detailsX, y: 642, font: fonts.bold, size: 7.5, color: COLORS.muted });
-  page.drawText(dayText(documentDeliveryDate(earliestDelivery)), { x: detailsX, y: 624, font: fonts.bold, size: 11, color: COLORS.green });
+  page.drawText(dayText(documentDeliveryDate(earliestDelivery, shift)), { x: detailsX, y: 624, font: fonts.bold, size: 11, color: COLORS.green });
   return drawTableHeader(page, 586, fonts, copy);
 }
 
@@ -192,6 +193,7 @@ function drawItemRow(
   height: number,
   earliestDelivery: Date,
   fonts: Fonts,
+  shift: boolean,
 ) {
   page.drawRectangle({ x: MARGIN, y: top - height, width: CONTENT_WIDTH, height, color: index % 2 ? COLORS.alternate : COLORS.white });
   page.drawLine({ start: { x: MARGIN, y: top - height }, end: { x: A4[0] - MARGIN, y: top - height }, thickness: 0.55, color: COLORS.line });
@@ -203,7 +205,7 @@ function drawItemRow(
   page.drawText(item.unit || "—", { x: COLUMN_STARTS[4] + 6, y: baseline, font: fonts.regular, size: 8.4, color: COLORS.muted });
   const pallets = palletsFor(item.product_name, item.quantity, item.unit);
   drawRight(page, pallets == null ? "—" : numberText(pallets), COLUMN_STARTS[5] + COLUMN_WIDTHS[5] - 6, baseline, fonts.regular, 8.5);
-  page.drawText(dayText(documentDeliveryDate(item.expected_delivery_date || earliestDelivery)), { x: COLUMN_STARTS[6] + 6, y: baseline, font: fonts.regular, size: 7.8, color: COLORS.muted });
+  page.drawText(dayText(documentDeliveryDate(item.expected_delivery_date || earliestDelivery, shift)), { x: COLUMN_STARTS[6] + 6, y: baseline, font: fonts.regular, size: 7.8, color: COLORS.muted });
 }
 
 function drawSummary(page: PDFPage, data: PurchaseOrderData, top: number, fonts: Fonts, copy: PdfCopy): number {
@@ -228,6 +230,7 @@ export async function buildPurchaseOrderPdf(
   assets: PurchaseOrderPdfAssets,
   orderNumber = generatePurchaseOrderNumber(),
   language: PdfLanguage = "ro",
+  shift = true,
 ): Promise<{ bytes: Uint8Array; orderNumber: string; orderDate: Date }> {
   if (!data.items.length) throw new Error("Comanda nu conține articole.");
   const copy = PURCHASE_ORDER_PDF_COPY[language];
@@ -247,20 +250,20 @@ export async function buildPurchaseOrderPdf(
 
   document.setTitle(`${copy.title} ${orderNumber} — ${data.supplier_name}`);
   document.setAuthor(PURCHASE_ORDER_COMPANY.name);
-  document.setSubject(`${copy.title} — ${data.supplier_name} — ${dayText(documentDeliveryDate(earliestDelivery))}`);
+  document.setSubject(`${copy.title} — ${data.supplier_name} — ${dayText(documentDeliveryDate(earliestDelivery, shift))}`);
   document.setCreator("CoralERP");
   document.setProducer("CoralERP");
   document.setCreationDate(orderDate);
 
   let page = document.addPage(A4);
-  let y = drawFirstHeader(page, data, orderNumber, orderDate, earliestDelivery, fonts, logo, copy);
+  let y = drawFirstHeader(page, data, orderNumber, orderDate, earliestDelivery, shift, fonts, logo, copy);
   data.items.forEach((item, index) => {
     const height = itemRowHeight(item, fonts);
     if (y - height < BOTTOM + 105) {
       page = document.addPage(A4);
       y = drawContinuationHeader(page, orderNumber, fonts, logo, copy);
     }
-    drawItemRow(page, item, index, y, height, earliestDelivery, fonts);
+    drawItemRow(page, item, index, y, height, earliestDelivery, fonts, shift);
     y -= height;
   });
 
@@ -300,12 +303,13 @@ export function loadPurchaseOrderPdfAssets(): Promise<PurchaseOrderPdfAssets> {
   return assetPromise;
 }
 
-export async function preparePurchaseOrdersPdf(orders: PurchaseOrderData[], language: PdfLanguage = "ro"): Promise<PreparedPurchaseOrderDownload> {
+export async function preparePurchaseOrdersPdf(orders: PurchaseOrderData[], language: PdfLanguage = "ro", inventoryType?: string): Promise<PreparedPurchaseOrderDownload> {
   if (!orders.length) throw new Error("Nu există comenzi de exportat.");
+  const shift = shiftsDeliveryDateForDocument(inventoryType);
   const assets = await loadPurchaseOrderPdfAssets();
   const generated = [] as { bytes: Uint8Array; orderNumber: string; orderDate: Date; supplier: string }[];
   for (const order of orders) {
-    const result = await buildPurchaseOrderPdf(order, assets, generatePurchaseOrderNumber(), language);
+    const result = await buildPurchaseOrderPdf(order, assets, generatePurchaseOrderNumber(), language, shift);
     generated.push({ ...result, supplier: order.supplier_name });
   }
   const orderNumbers = generated.map((order) => order.orderNumber);

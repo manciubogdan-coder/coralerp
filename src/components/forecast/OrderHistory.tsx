@@ -313,7 +313,7 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ inventoryType }) => {
     setPreparingPdf(supplierName);
     try {
       const { preparePurchaseOrdersPdf } = await import("@/lib/purchaseOrderPdf");
-      setPreparedPdf(await preparePurchaseOrdersPdf([order], pdfLanguage));
+      setPreparedPdf(await preparePurchaseOrdersPdf([order], pdfLanguage, inventoryType));
     } catch (error) {
       console.error("PDF export failed:", error);
       toast({ title: "PDF-ul nu a putut fi generat", variant: "destructive" });

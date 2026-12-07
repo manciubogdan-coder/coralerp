@@ -103,12 +103,12 @@ const TruckOrderDialog: React.FC<{
     try {
       if (action === 'pdf') {
         const { preparePurchaseOrdersPdf } = await import('@/lib/purchaseOrderPdf');
-        setPreparedPdf(await preparePurchaseOrdersPdf(orders, pdfLanguage));
+        setPreparedPdf(await preparePurchaseOrdersPdf(orders, pdfLanguage, 'materii-prime'));
         toast({ title: 'PDF pregătit', description: 'Apasă «Descarcă PDF». Comanda nu a fost lansată.' });
         return;
       }
       if (action === 'excel') {
-        exportPurchaseOrders(orders, `Comenzi_camion_${day.replace(/-/g, '')}.xlsx`);
+        exportPurchaseOrders(orders, `Comenzi_camion_${day.replace(/-/g, '')}.xlsx`, 'materii-prime');
         toast({ title: 'Excel exportat', description: 'Documentul a fost descărcat. Comanda nu a fost lansată.' });
         return;
       }

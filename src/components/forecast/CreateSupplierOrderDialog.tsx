@@ -160,14 +160,14 @@ const CreateSupplierOrderDialog: React.FC<Props> = ({ open, onOpenChange, invent
     try {
       if (action === "pdf") {
         const { preparePurchaseOrdersPdf } = await import("@/lib/purchaseOrderPdf");
-        setPreparedPdf(await preparePurchaseOrdersPdf(orders, pdfLanguage));
+        setPreparedPdf(await preparePurchaseOrdersPdf(orders, pdfLanguage, inventoryType));
         toast({ title: "PDF pregătit", description: "Apasă «Descarcă PDF». Comanda nu a fost lansată." });
         return;
       }
 
       if (action === "excel") {
         if (orders.length === 1) exportPurchaseOrder(orders[0], inventoryType);
-        else exportPurchaseOrders(orders, `Comenzi_furnizori_${format(deliveryDate, "yyyyMMdd")}.xlsx`);
+        else exportPurchaseOrders(orders, `Comenzi_furnizori_${format(deliveryDate, "yyyyMMdd")}.xlsx`, inventoryType);
         toast({ title: "Excel exportat", description: "Documentul a fost descărcat. Comanda nu a fost lansată." });
         return;
       }

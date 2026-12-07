@@ -19,8 +19,12 @@ export const PURCHASE_ORDER_COMPANY = {
   terms: "Atenție: a se livra la data specificată.",
 } as const;
 
-/** Supplier documents ask for the goods one day before the desired delivery date. */
-export const documentDeliveryDate = (date: Date): Date => {
+/** Only raw-material orders ask the supplier one day before the desired delivery date. */
+export const shiftsDeliveryDateForDocument = (inventoryType?: string | null): boolean =>
+  inventoryType === "materii-prime";
+
+export const documentDeliveryDate = (date: Date, shift = true): Date => {
+  if (!shift) return new Date(date.getTime());
   const shifted = new Date(date.getTime());
   shifted.setDate(shifted.getDate() - 1);
   return shifted;

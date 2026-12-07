@@ -4,7 +4,7 @@ import * as XLSX from "xlsx";
 import { PDFDocument } from "pdf-lib";
 import { buildPurchaseOrderPdf, PURCHASE_ORDER_PDF_COPY, purchaseOrderFilePart, type PdfLanguage } from "@/lib/purchaseOrderPdf";
 import { buildPurchaseOrderSheet } from "@/lib/purchaseOrderExport";
-import { generatePurchaseOrderNumber, PURCHASE_ORDER_COMPANY } from "@/lib/purchaseOrderIdentity";
+import { generatePurchaseOrderNumber, PURCHASE_ORDER_COMPANY, shiftsDeliveryDateForDocument } from "@/lib/purchaseOrderIdentity";
 
 const assets = {
   regularFont: readFileSync(new URL("../../public/fonts/CoralSans-Regular.ttf", import.meta.url)),
@@ -79,5 +79,21 @@ describe("Supplier order PDF", () => {
     const result = await buildPurchaseOrderPdf(order, assets, "CMD-20261207-127");
     const pdf = await PDFDocument.load(result.bytes);
     expect(pdf.getSubject()).toContain("09.12.2026");
+  });
+
+  it("moves the delivery date one day back only for raw materials, not for packaging or labels", async () => {
+    const headerFor = (inventoryType: string) =>
+      XLSX.utils.sheet_to_json<unknown[]>(
+        buildPurchaseOrderSheet(order, shiftsDeliveryDateForDocument(inventoryType)).ws,
+        { header: 1 },
+      );
+
+    expect(headerFor("materii-prime").find((row) => row[0] === "DATA LIVRARE DORITĂ:")?.[1]).toBe("09.12.2026");
+    expect(headerFor("ambalaje").find((row) => row[0] === "DATA LIVRARE DORITĂ:")?.[1]).toBe("10.12.2026");
+    expect(headerFor("etichete").find((row) => row[0] === "DATA LIVRARE DORITĂ:")?.[1]).toBe("10.12.2026");
+    expect(headerFor("ambalaje").find((row) => row[1] === "RUC-125")?.[6]).toBe("10.12.2026");
+
+    const packaging = await buildPurchaseOrderPdf(order, assets, "CMD-20261207-128", "ro", shiftsDeliveryDateForDocument("ambalaje"));
+    expect((await PDFDocument.load(packaging.bytes)).getSubject()).toContain("10.12.2026");
   });
 });

@@ -2,7 +2,7 @@ import * as XLSX from 'xlsx';
 import { format } from 'date-fns';
 import { ro } from 'date-fns/locale';
 import { palletsFor, summarizePallets } from './forecastGroups';
-import { PURCHASE_ORDER_COMPANY, generatePurchaseOrderNumber, documentDeliveryDate } from './purchaseOrderIdentity';
+import { PURCHASE_ORDER_COMPANY, generatePurchaseOrderNumber, documentDeliveryDate, shiftsDeliveryDateForDocument } from './purchaseOrderIdentity';
 import type { PurchaseOrderData, PurchaseOrderItem } from './purchaseOrderIdentity';
 
 export type { PurchaseOrderData, PurchaseOrderItem } from './purchaseOrderIdentity';
@@ -15,7 +15,7 @@ const palletsOfItem = (item: PurchaseOrderItem): number | null => {
 };
 
 /** One purchase order sheet (same layout for single and multi-supplier exports). */
-export const buildPurchaseOrderSheet = (data: PurchaseOrderData) => {
+export const buildPurchaseOrderSheet = (data: PurchaseOrderData, shift = true) => {
   const orderNumber = generatePurchaseOrderNumber();
   const orderDate = data.order_date || new Date();
   
@@ -56,7 +56,7 @@ export const buildPurchaseOrderSheet = (data: PurchaseOrderData) => {
   sheetData.push([]);
 
   // Data livrare dorită
-  sheetData.push(["DATA LIVRARE DORITĂ:", format(documentDeliveryDate(earliestDelivery), "dd.MM.yyyy")]);
+  sheetData.push(["DATA LIVRARE DORITĂ:", format(documentDeliveryDate(earliestDelivery, shift), "dd.MM.yyyy")]);
   sheetData.push([]);
 
   // Separator
@@ -76,7 +76,7 @@ export const buildPurchaseOrderSheet = (data: PurchaseOrderData) => {
       item.quantity,
       item.unit,
       pal === null ? "-" : pal,
-      format(documentDeliveryDate(item.expected_delivery_date || earliestDelivery), "dd.MM.yyyy")
+      format(documentDeliveryDate(item.expected_delivery_date || earliestDelivery, shift), "dd.MM.yyyy")
     ]);
   });
 
@@ -150,7 +150,7 @@ export const buildPurchaseOrderSheet = (data: PurchaseOrderData) => {
 };
 
 export const exportPurchaseOrder = (data: PurchaseOrderData, inventoryType: string) => {
-  const { ws, orderNumber, orderDate } = buildPurchaseOrderSheet(data);
+  const { ws, orderNumber, orderDate } = buildPurchaseOrderSheet(data, shiftsDeliveryDateForDocument(inventoryType));
   const wb = XLSX.utils.book_new();
   wb.Props = { Title: `Comandă Achiziție - ${data.supplier_name}`, Author: COMPANY_INFO.name, Company: COMPANY_INFO.name };
   XLSX.utils.book_append_sheet(wb, ws, "Comandă");
@@ -169,12 +169,13 @@ export const exportPurchaseOrder = (data: PurchaseOrderData, inventoryType: stri
 };
 
 /** Several supplier orders in one file, one sheet per supplier (e.g. one truck with goods from several suppliers). */
-export const exportPurchaseOrders = (orders: PurchaseOrderData[], filename: string) => {
+export const exportPurchaseOrders = (orders: PurchaseOrderData[], filename: string, inventoryType?: string) => {
+  const shift = shiftsDeliveryDateForDocument(inventoryType);
   const wb = XLSX.utils.book_new();
   wb.Props = { Title: filename, Author: COMPANY_INFO.name, Company: COMPANY_INFO.name };
   const used = new Set<string>();
   const numbers = orders.map((o) => {
-    const { ws, orderNumber } = buildPurchaseOrderSheet(o);
+    const { ws, orderNumber } = buildPurchaseOrderSheet(o, shift);
     const base = (o.supplier_name.replace(/[\\/?*[\]:]/g, " ").trim() || "Furnizor").slice(0, 28);
     let name = base; for (let i = 2; used.has(name.toLowerCase()); i++) name = `${base.slice(0, 26)} ${i}`;
     used.add(name.toLowerCase());
