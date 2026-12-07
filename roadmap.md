@@ -149,3 +149,6 @@
 
 - [x] Camioane MP: „Vezi camion” în istoric, manifest/PDF RO/IT/EN, furnizori/articole/paleți și totaluri separate pe țări; excepții furnizori partajate prin acțiuni validate Achiziții/admin, FLC implicit Israel, proiecție zilnică pe țări fără dublarea necesarului și mutarea drafturilor păstrând marfa. 36 teste trecute, desktop/mobil cu date controlate verifică PDF descărcat, salvare excepție și recitire în ambele ecrane; build OK, Argus deployed.
 - [ ] Verifică manifestul și excepțiile cu comenzile reale în contul operațional — sesiunea utilizatorului nu este disponibilă; verificările vizuale au folosit date controlate.
+
+- [x] Editare comenzi direct din Comandat în proiecție pentru MP, Ambalaje și Etichete: furnizor, cantitate, livrare, status și note, cu salvare protejată și recitire. 9 teste trecute; desktop/mobil cu date controlate verifică toate cele trei depozite și erorile care păstrează datele introduse; build OK.
+- [ ] Verifică editarea comenzilor reale în contul operațional — sesiunea nu este disponibilă; verificările au folosit date controlate.

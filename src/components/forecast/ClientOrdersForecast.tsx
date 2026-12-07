@@ -11,6 +11,8 @@ import { format, startOfDay, endOfDay, eachDayOfInterval, subDays, addDays } fro
 import { ro } from "date-fns/locale";
 import { cn } from "@/lib/utils";
 import * as XLSX from "xlsx";
+import EditPurchaseOrderDialog, { type PurchaseOrderSelection } from "./EditPurchaseOrderDialog";
+import PurchaseOrdersPopover from "./PurchaseOrdersPopover";
 import CreateSupplierOrderDialog, { OrderLineInput } from "./CreateSupplierOrderDialog";
 import { supplierDeliverySchedules } from "@/lib/supplierDeliveries";
 import { agedLeafLots, leafStockKey, type AgedLeafLot } from "@/lib/leafStockAge";
@@ -116,6 +118,7 @@ const toKg = (q: number, u?: string) => {
 };
 
 const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "", onRows }) => {
+  const [editingPurchaseOrder, setEditingPurchaseOrder] = useState<PurchaseOrderSelection | null>(null);
   const [mode, setMode] = useState<"live" | "istoric">("live");
   const [preset, setPreset] = useState<string>("7");
   const [fromDate, setFromDate] = useState<Date>(subDays(new Date(), 30));
@@ -1282,25 +1285,10 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
                             return <React.Fragment key={day}>
                               <td className={cn("p-2 text-right tabular-nums", !weekly && day === todayKey && r.agedLots?.length && "bg-destructive/10 text-destructive")} title={v?.opening == null ? 'Snapshot lipsă pentru această zi' : 'Stoc la începutul zilei'}>{fmt(v?.opening)}{day === todayKey && <LeafStockWarning name={r.name} lots={r.agedLots || []} />}</td>
                               <td className="p-2 text-right tabular-nums">{ordered > 0 ? (
-                                <Popover>
-                                  <PopoverTrigger asChild>
-                                    <Button variant="link" size="sm" className="h-auto p-0 text-xs tabular-nums" aria-label={`Comenzi ${r.name} ${format(d, 'dd.MM')}`}>{fmt(ordered)}</Button>
-                                  </PopoverTrigger>
-                                  <PopoverContent className="w-80 max-w-[calc(100vw-2rem)] max-h-[60vh] overflow-y-auto text-xs space-y-2">
-                                    <div className="font-semibold">Comandat — {r.name}</div>
-                                    {(() => {
-                                      const days = new Set(c.idx.map((j) => format(projDays[j], 'yyyy-MM-dd')));
-                                      const ls = (r.orderLines || []).filter((o) => days.has(o.day));
-                                      const bySup = new Map<string, number>(); ls.forEach((o) => bySup.set(o.supplier, (bySup.get(o.supplier) || 0) + o.qty));
-                                      return <>
-                                        {[...bySup.entries()].map(([s2, q]) => <div key={s2} className="flex justify-between gap-3 font-medium"><span>{s2}</span><span className="tabular-nums whitespace-nowrap">{fmt(q)} {r.unit}</span></div>)}
-                                        <div className="border-t pt-1 space-y-1 text-muted-foreground">
-                                          {ls.map((o) => <div key={o.id} className="flex justify-between gap-3"><span>{o.supplier} · livrare {format(new Date(`${o.day}T12:00:00`), 'dd.MM')}{o.orderDate ? ` · comandat ${format(new Date(`${o.orderDate}T12:00:00`), 'dd.MM')}` : ''}</span><span className="tabular-nums whitespace-nowrap">{fmt(o.qty)}</span></div>)}
-                                        </div>
-                                      </>;
-                                    })()}
-                                  </PopoverContent>
-                                </Popover>) : fmt(ordered)}</td>
+                                <PurchaseOrdersPopover name={r.name} unit={r.unit} quantity={ordered}
+                                  label={`Comenzi ${r.name} ${format(d, 'dd.MM')}`}
+                                  orders={(r.orderLines || []).filter(o => c.idx.some(j => format(projDays[j], 'yyyy-MM-dd') === o.day))}
+                                  onEdit={setEditingPurchaseOrder}/>) : fmt(ordered)}</td>
                               <td className={cn('p-2 text-right tabular-nums', received < ordered && day <= todayKey && 'text-destructive')}>{fmt(received)}</td>
                               <td className="p-2 text-right tabular-nums">{weekly ? <Button variant="link" size="sm" className="h-auto p-0 text-xs tabular-nums" title="Vezi cum s-a calculat consumul pe săptămână" onClick={() => setConsumptionSelection({ key: r.key, day, index: i, week: c.idx.map((j) => ({ day: format(projDays[j], 'yyyy-MM-dd'), index: j })) })}>{fmt(v?.consumption)}</Button> : <Button variant="link" size="sm" className="h-auto p-0 text-xs tabular-nums" title={day <= todayKey ? 'Vezi transferurile către producție' : 'Vezi sursele necesarului estimat'} onClick={() => setConsumptionSelection({ key: r.key, day, index: i })}>{fmt(v?.consumption)}</Button>}</td>
                               <td className={cn('p-2 text-right tabular-nums', v?.closing != null && v.closing < 0 && 'text-destructive')}>{fmt(v?.closing)}</td>
@@ -1586,6 +1574,8 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
       )}
 
       {inventoryType === 'materii-prime' && <ProductionUsageBreakdown from={format(projFrom, 'yyyy-MM-dd')} to={format(projTo, 'yyyy-MM-dd')} />}
+      <EditPurchaseOrderDialog selection={editingPurchaseOrder} inventoryType={inventoryType}
+        onClose={() => setEditingPurchaseOrder(null)} onSaved={() => { void fetchData(); }}/>
       <ConsumptionSourcesDialog selection={consumptionDetail} onClose={() => setConsumptionSelection(null)} />
       <CreateSupplierOrderDialog
         open={orderOpen}
