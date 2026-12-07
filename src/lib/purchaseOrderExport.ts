@@ -2,7 +2,7 @@ import * as XLSX from 'xlsx';
 import { format } from 'date-fns';
 import { ro } from 'date-fns/locale';
 import { palletsFor, summarizePallets } from './forecastGroups';
-import { PURCHASE_ORDER_COMPANY, generatePurchaseOrderNumber } from './purchaseOrderIdentity';
+import { PURCHASE_ORDER_COMPANY, generatePurchaseOrderNumber, documentDeliveryDate } from './purchaseOrderIdentity';
 import type { PurchaseOrderData, PurchaseOrderItem } from './purchaseOrderIdentity';
 
 export type { PurchaseOrderData, PurchaseOrderItem } from './purchaseOrderIdentity';
@@ -56,7 +56,7 @@ export const buildPurchaseOrderSheet = (data: PurchaseOrderData) => {
   sheetData.push([]);
 
   // Data livrare dorită
-  sheetData.push(["DATA LIVRARE DORITĂ:", format(earliestDelivery, "dd.MM.yyyy")]);
+  sheetData.push(["DATA LIVRARE DORITĂ:", format(documentDeliveryDate(earliestDelivery), "dd.MM.yyyy")]);
   sheetData.push([]);
 
   // Separator
@@ -76,7 +76,7 @@ export const buildPurchaseOrderSheet = (data: PurchaseOrderData) => {
       item.quantity,
       item.unit,
       pal === null ? "-" : pal,
-      item.expected_delivery_date ? format(item.expected_delivery_date, "dd.MM.yyyy") : format(earliestDelivery, "dd.MM.yyyy")
+      format(documentDeliveryDate(item.expected_delivery_date || earliestDelivery), "dd.MM.yyyy")
     ]);
   });
 

@@ -19,6 +19,13 @@ export const PURCHASE_ORDER_COMPANY = {
   terms: "Atenție: a se livra la data specificată.",
 } as const;
 
+/** Supplier documents ask for the goods one day before the desired delivery date. */
+export const documentDeliveryDate = (date: Date): Date => {
+  const shifted = new Date(date.getTime());
+  shifted.setDate(shifted.getDate() - 1);
+  return shifted;
+};
+
 /** CMD is the permanent series; the number contains the order day and a three-digit suffix. */
 export const generatePurchaseOrderNumber = (now = new Date(), random = Math.random): string => {
   const year = now.getFullYear();

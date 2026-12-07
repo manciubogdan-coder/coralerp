@@ -1,7 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import * as XLSX from "xlsx";
 import { PDFDocument } from "pdf-lib";
 import { buildPurchaseOrderPdf, PURCHASE_ORDER_PDF_COPY, purchaseOrderFilePart, type PdfLanguage } from "@/lib/purchaseOrderPdf";
+import { buildPurchaseOrderSheet } from "@/lib/purchaseOrderExport";
 import { generatePurchaseOrderNumber, PURCHASE_ORDER_COMPANY } from "@/lib/purchaseOrderIdentity";
 
 const assets = {
@@ -66,5 +68,16 @@ describe("Supplier order PDF", () => {
 
   it("keeps supplier filenames safe and without diacritics", () => {
     expect(purchaseOrderFilePart("Furnizor Țâţu & Fiii / Italia")).toBe("Furnizor_Tatu_Fiii_Italia");
+  });
+
+  it("asks the supplier for the goods one day before the desired delivery date", async () => {
+    const { ws } = buildPurchaseOrderSheet(order);
+    const rows = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1 });
+    expect(rows.find((row) => row[0] === "DATA LIVRARE DORITĂ:")?.[1]).toBe("09.12.2026");
+    expect(rows.find((row) => row[1] === "RUC-125")?.[6]).toBe("09.12.2026");
+
+    const result = await buildPurchaseOrderPdf(order, assets, "CMD-20261207-127");
+    const pdf = await PDFDocument.load(result.bytes);
+    expect(pdf.getSubject()).toContain("09.12.2026");
   });
 });

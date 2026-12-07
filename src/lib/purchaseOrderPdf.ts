@@ -2,7 +2,7 @@ import { PDFDocument, PDFFont, PDFPage, rgb } from "pdf-lib";
 import fontkit from "@pdf-lib/fontkit";
 import { format } from "date-fns";
 import { palletsFor, summarizePallets } from "./forecastGroups";
-import { PURCHASE_ORDER_COMPANY, generatePurchaseOrderNumber } from "./purchaseOrderIdentity";
+import { PURCHASE_ORDER_COMPANY, generatePurchaseOrderNumber, documentDeliveryDate } from "./purchaseOrderIdentity";
 import type { PurchaseOrderData, PurchaseOrderItem } from "./purchaseOrderIdentity";
 
 const A4: [number, number] = [595.28, 841.89];
@@ -162,7 +162,7 @@ function drawFirstHeader(
   drawLines(page, wrapText(data.supplier_name, fonts.bold, 11, 295).slice(0, 2), MARGIN + 14, 625, fonts.bold, 11, COLORS.ink, 13);
   const detailsX = 390;
   page.drawText(copy.delivery, { x: detailsX, y: 642, font: fonts.bold, size: 7.5, color: COLORS.muted });
-  page.drawText(dayText(earliestDelivery), { x: detailsX, y: 624, font: fonts.bold, size: 11, color: COLORS.green });
+  page.drawText(dayText(documentDeliveryDate(earliestDelivery)), { x: detailsX, y: 624, font: fonts.bold, size: 11, color: COLORS.green });
   return drawTableHeader(page, 586, fonts, copy);
 }
 
@@ -203,7 +203,7 @@ function drawItemRow(
   page.drawText(item.unit || "—", { x: COLUMN_STARTS[4] + 6, y: baseline, font: fonts.regular, size: 8.4, color: COLORS.muted });
   const pallets = palletsFor(item.product_name, item.quantity, item.unit);
   drawRight(page, pallets == null ? "—" : numberText(pallets), COLUMN_STARTS[5] + COLUMN_WIDTHS[5] - 6, baseline, fonts.regular, 8.5);
-  page.drawText(dayText(item.expected_delivery_date || earliestDelivery), { x: COLUMN_STARTS[6] + 6, y: baseline, font: fonts.regular, size: 7.8, color: COLORS.muted });
+  page.drawText(dayText(documentDeliveryDate(item.expected_delivery_date || earliestDelivery)), { x: COLUMN_STARTS[6] + 6, y: baseline, font: fonts.regular, size: 7.8, color: COLORS.muted });
 }
 
 function drawSummary(page: PDFPage, data: PurchaseOrderData, top: number, fonts: Fonts, copy: PdfCopy): number {
@@ -247,7 +247,7 @@ export async function buildPurchaseOrderPdf(
 
   document.setTitle(`${copy.title} ${orderNumber} — ${data.supplier_name}`);
   document.setAuthor(PURCHASE_ORDER_COMPANY.name);
-  document.setSubject(`${copy.title} — ${data.supplier_name} — ${dayText(earliestDelivery)}`);
+  document.setSubject(`${copy.title} — ${data.supplier_name} — ${dayText(documentDeliveryDate(earliestDelivery))}`);
   document.setCreator("CoralERP");
   document.setProducer("CoralERP");
   document.setCreationDate(orderDate);
