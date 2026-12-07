@@ -3,13 +3,15 @@ import { supabase } from '@/integrations/supabase/client';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { FileSpreadsheet, Truck } from 'lucide-react';
+import { Download, FileSpreadsheet, FileText, Truck } from 'lucide-react';
 import { toast } from '@/hooks/use-custom-toast';
 import { palletQuantityFor } from '@/lib/forecastGroups';
 import { exportPurchaseOrders } from '@/lib/purchaseOrderExport';
 import { argusFetch } from '@/lib/argusApi';
 import { supplierHint } from '@/lib/achizitii/supplierHints';
 import type { InvoiceLine, PriceList } from '@/lib/achizitii/supplierPriceAudit';
+import { deliverFile } from '@/lib/fileDownload';
+import type { PreparedPurchaseOrderDownload } from '@/lib/purchaseOrderPdf';
 
 export interface TruckOrderLine { key: string; productId: string; name: string; kg: number; unit?: string }
 
@@ -17,7 +19,7 @@ const fmt = (n: number, d = 1) => n.toLocaleString('ro-RO', { maximumFractionDig
 const chunks = <T,>(a: T[], n: number) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n));
 
 /** Supplier orders for one truck: each product gets its usual supplier (editable), one order line per product,
- *  all with the truck's arrival day as delivery date, and one Excel with a sheet per supplier. */
+ *  all with the truck's arrival day as delivery date, with PDF or Excel output per supplier. */
 const TruckOrderDialog: React.FC<{
   open: boolean; onOpenChange: (v: boolean) => void; day: string; dayLabel: string; lines: TruckOrderLine[]; onCreated: () => void;
 }> = ({ open, onOpenChange, day, dayLabel, lines, onCreated }) => {
@@ -29,9 +31,11 @@ const TruckOrderDialog: React.FC<{
   const [saving, setSaving] = useState(false);
   const [priceList, setPriceList] = useState<PriceList | null>(null);
   const [invoices, setInvoices] = useState<InvoiceLine[]>([]);
+  const [preparedPdf, setPreparedPdf] = useState<PreparedPurchaseOrderDownload | null>(null);
 
   useEffect(() => {
     if (!open) return;
+    setPreparedPdf(null);
     setQty(Object.fromEntries(lines.map((l) => [l.key, String(Math.round(l.kg))])));
     setLoading(true);
     if (!priceList) (async () => {
@@ -81,12 +85,24 @@ const TruckOrderDialog: React.FC<{
   const missing = lines.some((l) => (Number(qty[l.key]) || 0) > 0 && !supplierOf[l.key]);
   const total = groups.reduce((s, [, g]) => s + g.pallets, 0);
 
-  const generate = async () => {
+  const generate = async (output: 'excel' | 'pdf') => {
     const active = lines.filter((l) => (Number(qty[l.key]) || 0) > 0);
     if (!active.length) { toast({ title: 'Nu există cantități de comandat', variant: 'destructive' }); return; }
     if (missing) { toast({ title: 'Alege furnizorul la fiecare produs', variant: 'destructive' }); return; }
+    const delivery = new Date(`${day}T12:00:00`);
+    const bySupplier = new Map<string, typeof active>();
+    active.forEach((l) => bySupplier.set(supplierOf[l.key], [...(bySupplier.get(supplierOf[l.key]) || []), l]));
+    const orders = [...bySupplier.entries()].map(([sid, ls]) => ({
+      supplier_name: name(sid), order_date: new Date(),
+      items: ls.map((l) => ({ product_code: codes[l.key] || null, product_name: l.name, quantity: Number(qty[l.key]), unit: l.unit || 'kg', expected_delivery_date: delivery })),
+    }));
     setSaving(true);
     try {
+      let pdf: PreparedPurchaseOrderDownload | null = null;
+      if (output === 'pdf') {
+        const { preparePurchaseOrdersPdf } = await import('@/lib/purchaseOrderPdf');
+        pdf = await preparePurchaseOrdersPdf(orders);
+      }
       const rows = active.map((l) => ({
         product_id: l.productId, supplier_id: supplierOf[l.key], quantity_ordered: Number(qty[l.key]),
         order_date: new Date().toISOString(), expected_delivery_date: day, status: 'ordered',
@@ -94,16 +110,11 @@ const TruckOrderDialog: React.FC<{
       }));
       const { error } = await supabase.from('product_orders').insert(rows as any);
       if (error) throw error;
-      const delivery = new Date(`${day}T12:00:00`);
-      const bySupplier = new Map<string, typeof active>();
-      active.forEach((l) => bySupplier.set(supplierOf[l.key], [...(bySupplier.get(supplierOf[l.key]) || []), l]));
-      exportPurchaseOrders([...bySupplier.entries()].map(([sid, ls]) => ({
-        supplier_name: name(sid), order_date: new Date(),
-        items: ls.map((l) => ({ product_code: codes[l.key] || null, product_name: l.name, quantity: Number(qty[l.key]), unit: l.unit || 'kg', expected_delivery_date: delivery })),
-      })), `Comenzi_camion_${day.replace(/-/g, '')}.xlsx`);
-      toast({ title: 'Comenzile au fost salvate', description: `${rows.length} produse la ${bySupplier.size} furnizori, livrare ${dayLabel}` });
+      if (output === 'excel') exportPurchaseOrders(orders, `Comenzi_camion_${day.replace(/-/g, '')}.xlsx`);
+      toast({ title: 'Comenzile au fost salvate', description: `${rows.length} produse la ${bySupplier.size} furnizori, livrare ${dayLabel}${output === 'pdf' ? '. Apasă «Descarcă PDF».' : ''}` });
       onCreated();
-      onOpenChange(false);
+      if (pdf) setPreparedPdf(pdf);
+      else onOpenChange(false);
     } catch (e) {
       console.error('[TruckOrderDialog]', e);
       toast({ title: 'Eroare la salvarea comenzilor', description: (e as any)?.message, variant: 'destructive' });
@@ -115,9 +126,24 @@ const TruckOrderDialog: React.FC<{
       <DialogContent className="max-w-3xl max-h-[85vh] flex flex-col p-0">
         <DialogHeader className="p-6 pb-3 border-b">
           <DialogTitle className="flex items-center gap-2"><Truck className="h-5 w-5 text-primary" /> Comandă pentru camionul de {dayLabel}</DialogTitle>
-          <DialogDescription>Fiecare produs are furnizorul de la ultima comandă; îl poți schimba. Se salvează câte o comandă pe produs, cu livrare pe {dayLabel}, și primești un Excel cu o foaie pe fiecare furnizor.</DialogDescription>
+          <DialogDescription>Se salvează comenzile cu livrare pe {dayLabel}. Alege PDF-uri separate pentru furnizori sau exportul Excel.</DialogDescription>
         </DialogHeader>
         <div className="flex-1 overflow-y-auto p-6 space-y-3">
+          {preparedPdf ? (
+            <div className="rounded-xl border bg-muted/30 px-6 py-10 text-center space-y-4">
+              <FileText className="h-12 w-12 mx-auto text-primary" />
+              <div>
+                <h3 className="text-lg font-semibold">Comenzile sunt salvate, documentele sunt pregătite</h3>
+                <p className="mt-2 text-sm text-muted-foreground">
+                  {preparedPdf.filename.endsWith('.zip')
+                    ? 'Arhiva conține câte un PDF separat pentru fiecare furnizor.'
+                    : 'Descarcă PDF-ul și trimite-l direct furnizorului.'}
+                </p>
+              </div>
+              <div className="text-xs font-medium text-muted-foreground break-all">{preparedPdf.orderNumbers.join(' · ')}</div>
+            </div>
+          ) : (
+            <>
           {loading && <p className="text-sm text-muted-foreground">Caut furnizorii obișnuiți…</p>}
           <div className="border rounded-md divide-y">
             {lines.map((l) => {
@@ -155,13 +181,31 @@ const TruckOrderDialog: React.FC<{
                 <div key={sid || 'none'} className="flex gap-2"><span className="flex-1">{sid ? name(sid) : <span className="text-destructive">fără furnizor</span>}</span>
                   <span className="tabular-nums">{g.count} produse · {fmt(g.kg, 0)} kg{g.pieces > 0 ? ` · ${fmt(g.pieces, 0)} buc` : ''} · {fmt(g.pallets)} pal</span></div>))}
             </div>)}
+            </>
+          )}
         </div>
         <DialogFooter className="p-6 pt-3 border-t">
-          <div className="text-sm font-medium mr-auto">Total camion de comandat: {fmt(total)} paleți</div>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>Anulează</Button>
-          <Button onClick={generate} disabled={saving || loading || missing}>
-            <FileSpreadsheet className="h-4 w-4 mr-2" /> Generează comenzile ({groups.filter(([s]) => s).length} furnizori)
-          </Button>
+          {preparedPdf ? (
+            <>
+              <div className="text-sm font-medium mr-auto">Documente pregătite pentru trimitere</div>
+              <Button variant="outline" onClick={() => onOpenChange(false)}>Închide</Button>
+              <Button onClick={() => void deliverFile(preparedPdf.blob, preparedPdf.filename)}>
+                <Download className="h-4 w-4 mr-2" />
+                {preparedPdf.filename.endsWith('.zip') ? 'Descarcă arhiva PDF' : 'Descarcă PDF'}
+              </Button>
+            </>
+          ) : (
+            <>
+              <div className="text-sm font-medium mr-auto">Total camion de comandat: {fmt(total)} paleți</div>
+              <Button variant="outline" onClick={() => onOpenChange(false)}>Anulează</Button>
+              <Button variant="outline" onClick={() => generate('excel')} disabled={saving || loading || missing}>
+                <FileSpreadsheet className="h-4 w-4 mr-2" /> Excel
+              </Button>
+              <Button onClick={() => generate('pdf')} disabled={saving || loading || missing}>
+                <FileText className="h-4 w-4 mr-2" /> {saving ? 'Se pregătește…' : 'Generează PDF'}
+              </Button>
+            </>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

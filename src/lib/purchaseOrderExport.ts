@@ -2,37 +2,12 @@ import * as XLSX from 'xlsx';
 import { format } from 'date-fns';
 import { ro } from 'date-fns/locale';
 import { palletsFor, summarizePallets } from './forecastGroups';
+import { PURCHASE_ORDER_COMPANY, generatePurchaseOrderNumber } from './purchaseOrderIdentity';
+import type { PurchaseOrderData, PurchaseOrderItem } from './purchaseOrderIdentity';
 
-export interface PurchaseOrderItem {
-  product_code: string | null;
-  product_name: string;
-  quantity: number;
-  unit: string;
-  expected_delivery_date: Date | null;
-}
+export type { PurchaseOrderData, PurchaseOrderItem } from './purchaseOrderIdentity';
 
-export interface PurchaseOrderData {
-  supplier_name: string;
-  items: PurchaseOrderItem[];
-  order_date?: Date;
-}
-
-// Configurație firmă - Coral Biogreens
-const COMPANY_INFO = {
-  name: "SC Coral Biogreens SRL",
-  cui: "RO22867705",
-  terms: "Atenție a se livra la data specificată."
-};
-
-// Generează număr de comandă unic
-const generateOrderNumber = (): string => {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, '0');
-  const day = String(now.getDate()).padStart(2, '0');
-  const random = Math.floor(Math.random() * 1000).toString().padStart(3, '0');
-  return `CMD-${year}${month}${day}-${random}`;
-};
+const COMPANY_INFO = PURCHASE_ORDER_COMPANY;
 
 const palletsOfItem = (item: PurchaseOrderItem): number | null => {
   const pal = palletsFor(item.product_name, item.quantity, item.unit);
@@ -41,7 +16,7 @@ const palletsOfItem = (item: PurchaseOrderItem): number | null => {
 
 /** One purchase order sheet (same layout for single and multi-supplier exports). */
 export const buildPurchaseOrderSheet = (data: PurchaseOrderData) => {
-  const orderNumber = generateOrderNumber();
+  const orderNumber = generatePurchaseOrderNumber();
   const orderDate = data.order_date || new Date();
   
   // Calculăm data de livrare dorită (prima dată de livrare din items sau +7 zile)
