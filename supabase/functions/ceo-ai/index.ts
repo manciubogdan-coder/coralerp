@@ -113,7 +113,7 @@ team_report: ce fac bine și ce fac prost oamenii (pe nume), inclusiv cât au lu
 const Body = z.object({ action: z.string().max(40) }).passthrough();
 
 Deno.serve(async (req) => {
-  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (req.method === "OPTIONS") return new Response("ok", { headers });
   try {
     const { cloud } = makeClients("");
     const parsed = Body.safeParse(await req.json().catch(() => ({})));
