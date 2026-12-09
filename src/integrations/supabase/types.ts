@@ -709,6 +709,105 @@ export type Database = {
           },
         ]
       }
+      ceo_ai_alerts: {
+        Row: {
+          body: string
+          created_at: string
+          id: string
+          kind: string
+          severity: string
+          status: string
+          target_user_id: string | null
+          title: string
+        }
+        ComputedFields: never
+        Insert: {
+          body: string
+          created_at?: string
+          id?: string
+          kind: string
+          severity?: string
+          status?: string
+          target_user_id?: string | null
+          title: string
+        }
+        Update: {
+          body?: string
+          created_at?: string
+          id?: string
+          kind?: string
+          severity?: string
+          status?: string
+          target_user_id?: string | null
+          title?: string
+        }
+        Relationships: []
+      }
+      ceo_ai_events: {
+        Row: {
+          action: string
+          alert_id: string | null
+          created_at: string
+          detail: NonNullable<Json>
+          display_name: string | null
+          email: string | null
+          id: string
+          origin: string
+          path: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          action: string
+          alert_id?: string | null
+          created_at?: string
+          detail?: NonNullable<Json>
+          display_name?: string | null
+          email?: string | null
+          id?: string
+          origin?: string
+          path: string
+          user_id: string
+        }
+        Update: {
+          action?: string
+          alert_id?: string | null
+          created_at?: string
+          detail?: NonNullable<Json>
+          display_name?: string | null
+          email?: string | null
+          id?: string
+          origin?: string
+          path?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      ceo_ai_permissions: {
+        Row: {
+          can_chat: boolean
+          email: string | null
+          receives_reports: boolean
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          can_chat?: boolean
+          email?: string | null
+          receives_reports?: boolean
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          can_chat?: boolean
+          email?: string | null
+          receives_reports?: boolean
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       chat_conversations: {
         Row: {
           created_at: string
@@ -3233,6 +3332,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      ceo_ai_ensure_schedule: {
+        Args: { p_secret: string; p_url: string }
+        Returns: boolean
+      }
       delete_push_subscription: {
         Args: { p_endpoint: string }
         Returns: undefined

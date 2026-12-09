@@ -19,6 +19,8 @@ import AdministrativHub from "./pages/AdministrativHub";
 const ViziunePage = React.lazy(() => import("./pages/ViziunePage"));
 const AchizitiiRadarPage = React.lazy(() => import("./pages/AchizitiiRadarPage"));
 const ReturnsReportPage = React.lazy(() => import('./pages/ReturnsReportPage'));
+const CeoAiPage = React.lazy(() => import('./pages/CeoAiPage'));
+import CeoEye from '@/components/CeoEye';
 import AchizitiiHub from "./pages/AchizitiiHub";
 import PlaceholderPage from "./components/PlaceholderPage";
 
@@ -151,6 +153,7 @@ const AppShell = () => {
                   <span className="hidden sm:inline">Scan QR</span>
                 </Button>
                 <CollaborationAlertBadges />
+                <CeoEye />
                 <NotificationBell />
                 <UserMenu />
               </div>
@@ -405,6 +408,14 @@ const AppShell = () => {
                   element={
                     <ProtectedRoute requireDepartment="administrativ">
                       <React.Suspense fallback={null}><AchizitiiRadarPage /></React.Suspense>
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/administrativ/ceo-ai"
+                  element={
+                    <ProtectedRoute>
+                      <React.Suspense fallback={null}><CeoAiPage /></React.Suspense>
                     </ProtectedRoute>
                   }
                 />

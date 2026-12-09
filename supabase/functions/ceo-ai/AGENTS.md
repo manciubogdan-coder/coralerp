@@ -1,0 +1,1 @@
+- CEO AI (`functions/ceo-ai`): server-only `ceo_ai_*` tables; logs page visits/click labels, never typed values; origin only from the user's explicit answer; hourly cron 07–18 via `x-ceo-job`; never writes operational data. Why: honest attribution, owner-set access.
