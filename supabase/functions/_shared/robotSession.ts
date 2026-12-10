@@ -18,7 +18,7 @@ export async function robotToken(): Promise<string | null> {
     if (/invalid/i.test(why)) {
       const up = await fetch(`${LEGACY_URL}/auth/v1/signup`, { method: "POST", headers: { apikey: LEGACY_ANON, "Content-Type": "application/json" },
         body: JSON.stringify({ email, password, data: { name: "CEO AI (robot)" } }) });
-      console.log("robot signup", up.status, (await up.text()).slice(0, 200));
+      await up.text(); console.log("robot signup", up.status);
     }
     return null;
   }
