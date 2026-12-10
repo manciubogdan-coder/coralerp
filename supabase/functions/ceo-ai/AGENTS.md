@@ -1,1 +1,2 @@
 - CEO AI (`functions/ceo-ai`): server-only `ceo_ai_*` tables; logs page visits/click labels, never typed values; origin only from the user's explicit answer; hourly cron 07–18 via `x-ceo-job`; never writes operational data. Why: honest attribution, owner-set access.
+- CEO AI chat for admins proxies to argus `ceo_chat` (shared copilot loop, read tools, Senior, memory); non-admins keep the overview-only answer. Why: CEO AI must check real data, not ask for exports.

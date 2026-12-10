@@ -35,7 +35,7 @@ import { SALES_PRICING_ACTIONS, PURCHASING_RADAR_ACTIONS } from "../_shared/crmR
 import { validateHallLayout } from "../_shared/hallLayoutRules.ts";
 import { officeActivity, saveOfficeConfig } from "../_shared/officeActivity.ts";
 import { viziunePallets } from "../_shared/viziunePallets.ts";
-import { cleanCopilotRequest, parseCopilotReply, voiceText, COPILOT_LIMITS } from "../_shared/viziuneCopilotRules.ts";
+import { cleanCopilotRequest, parseCopilotReply, voiceText, COPILOT_LIMITS, type CopilotRequest } from "../_shared/viziuneCopilotRules.ts";
 import { generateSpeech, streamSpeech, transcribeAudio, GatewayError } from "npm:@lovable.dev/ai-gateway@0.1.13";
 import type {} from "../_shared/generated/ai-gateway/models.d.ts";
 import { speechRetryResponse, transcriptText } from "../_shared/copilotTranscription.ts";
@@ -783,6 +783,22 @@ Deno.serve(async (req) => {
         return copilotResponse(async () => {
           try { return { question: r.question, ...parseCopilotReply(await answerCopilot(c, r), r.lineIds) }; }
           catch (e) { return { question: r.question, error: friendlyError(e) }; }
+        }, corsHeaders);
+      }
+      case 'ceo_chat': {
+        // CEO AI chat for admins: same read tools, Senior, history and memory as Argus; read-only.
+        if (req.method !== 'POST') return json({ error: 'Metodă invalidă.' }, 405);
+        const body = await req.json().catch(() => ({}));
+        const question = String(body?.question ?? '').trim().slice(0, 4000);
+        if (!question) return json({ error: 'Scrie o întrebare.' }, 400);
+        const history = (Array.isArray(body?.history) ? body.history : []).slice(-10)
+          .map((t: any) => ({ role: t?.role === 'assistant' ? 'assistant' : 'user', text: String(t?.text ?? '').slice(0, 3000) }))
+          .filter((t: any) => t.text) as CopilotRequest['history'];
+        const snapshot = JSON.stringify(body?.context ?? {}).slice(0, 40000);
+        const rules = `Ești CEO AI al Coral Biogreens: analizezi critic, direct, fără laude, ca un director general. Ai ACELEAȘI instrumente de citire ca Argus: metrici_perioada, interogare_date, schema_context, Senior LIVE, stoc_si_proiectie_achizitii, dosar_produs, calculeaza_pret, cauta_conversatii, citeste_istoric. Când ți se cere să verifici ceva, CITEȘTE efectiv datele cu instrumentele (aplicație și Senior) înainte să răspunzi; nu cere utilizatorului exporturi sau capturi și nu spune că nu vezi datele. Înainte de Senior cere schema_context("senior"). Nu inventa cifre; spune sursa și perioada și ce citire a eșuat. Doar citire: nu modifici nimic. Răspunde în română, concret: constatări cu cifre, riscuri, ce trebuie făcut acum și de cine. Markdown scurt permis.`;
+        return copilotResponse(async () => {
+          try { return { answer: await answerCopilot(c, { question, snapshot, history, lineIds: [] }, rules) }; }
+          catch (e) { return { error: friendlyError(e) }; }
         }, corsHeaders);
       }
       case 'viziune_voice': {

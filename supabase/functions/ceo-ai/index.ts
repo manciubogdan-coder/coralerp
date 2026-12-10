@@ -172,6 +172,19 @@ Deno.serve(async (req) => {
         if (!who.canChat) return json({ error: "Nu ai drept să vorbești cu CEO AI. Cere-l administratorului." }, 403);
         const M = z.array(z.object({ role: z.enum(["user", "assistant"]), content: z.string().min(1).max(8000) })).min(1).max(30).safeParse(b.messages);
         if (!M.success) return json({ error: "Mesaj invalid" }, 400);
+        if (who.isAdmin) {
+          // Admins get Argus' full read tools (app data, Senior live, history, memory).
+          const { data: lastA } = await cloud.from("ceo_ai_alerts").select("kind,title,body,created_at").is("target_user_id", null).order("created_at", { ascending: false }).limit(5);
+          const r = await fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/argus?action=ceo_chat`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", apikey: req.headers.get("apikey") ?? "", Authorization: req.headers.get("authorization") ?? "", "x-app-token": req.headers.get("x-app-token") ?? "" },
+            body: JSON.stringify({ question: M.data[M.data.length - 1].content, history: M.data.slice(0, -1).map((m) => ({ role: m.role, text: m.content })), context: { utilizator: who.email, ultimele_analize_ceo: lastA ?? [] } }),
+          });
+          const out = JSON.parse((await r.text()).trim() || "{}");
+          await cloud.from("ceo_ai_events").insert({ user_id: who.id, email: who.email, path: String(b.path ?? "").slice(0, 200), action: `A întrebat CEO AI: ${M.data[M.data.length - 1].content}`.slice(0, 300) });
+          if (!r.ok || out.error) return json({ error: out.error ?? "CEO AI nu a putut citi datele." }, r.ok ? 502 : r.status);
+          return json({ answer: out.answer });
+        }
         const day = bucharestDay();
         let overview: unknown = null;
         try { overview = await computeOverview(makeClients(req.headers.get("x-app-token") ?? ""), day, day, true); } catch { overview = "indisponibil"; }
