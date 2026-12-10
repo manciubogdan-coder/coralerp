@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Eye, Loader2, Play, RefreshCw } from "lucide-react";
+import { Eye, Loader2, Play, Power, RefreshCw } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -48,6 +48,17 @@ const CeoAiPage: React.FC = () => {
     catch (e: any) { setPerms(new Map(perms)); toast({ title: "Nu s-a salvat", description: e?.message, variant: "destructive" }); }
   };
 
+  const setEnabled = async (enabled: boolean) => {
+    if (!me?.isAdmin || busy) return;
+    setBusy("toggle");
+    try {
+      const r = await ceoAi<{ enabled: boolean }>("set_enabled", { enabled });
+      setMe({ ...me, enabled: r.enabled });
+      toast({ title: r.enabled ? "CEO AI pornit" : "CEO AI oprit", description: r.enabled ? "Analizele automate au fost reprogramate." : "Analizele automate și conversațiile sunt oprite; nu se mai consumă credite AI." });
+    } catch (e: any) { toast({ title: "Starea nu s-a putut schimba", description: e?.message, variant: "destructive" }); }
+    finally { setBusy(null); }
+  };
+
   const scan = async (kind: string) => {
     setBusy(kind);
     try { const r = await ceoAi<{ created: number }>("scan", { kind }); toast({ title: "Analiză gata", description: `${r.created} mesaje noi de la CEO AI.` }); await load(); }
@@ -59,8 +70,21 @@ const CeoAiPage: React.FC = () => {
     <div className="space-y-4 max-w-6xl mx-auto">
       <BackToHubButton />
       <div className="flex items-center gap-2"><Eye className="h-6 w-6" /><h1 className="text-2xl font-bold">CEO AI</h1></div>
-      <p className="text-sm text-muted-foreground">Scanează firma la fiecare oră între 07 și 18: briefing dimineața, alerte peste zi, debriefing seara, îndrumări pentru oameni și rapoarte despre echipă.</p>
+      <p className="text-sm text-muted-foreground">Când este pornit, scanează firma la fiecare oră între 07 și 18: briefing dimineața, alerte peste zi, debriefing seara, îndrumări pentru oameni și rapoarte despre echipă.</p>
       {!me ? <Loader2 className="h-5 w-5 animate-spin" /> : (
+        <>
+        <Card className={cn("border-l-4", me.enabled ? "border-l-primary" : "border-l-muted-foreground")}>
+          <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-3">
+              <Power className={cn("mt-0.5 h-5 w-5 shrink-0", me.enabled ? "text-primary" : "text-muted-foreground")} />
+              <div>
+                <div className="font-semibold">CEO AI este {me.enabled ? "pornit" : "oprit"}</div>
+                <p className="text-sm text-muted-foreground">{me.enabled ? "Analizele automate și conversațiile sunt active." : "Nicio analiză automată sau conversație nu consumă credite AI."}</p>
+              </div>
+            </div>
+            {me.isAdmin && <div className="flex items-center gap-2"><span className="text-sm font-medium">{me.enabled ? "ON" : "OFF"}</span><Switch checked={me.enabled} disabled={busy === "toggle"} onCheckedChange={(v) => void setEnabled(v)} aria-label="Pornește sau oprește CEO AI" /></div>}
+          </CardContent>
+        </Card>
         <Tabs defaultValue="feed">
           <TabsList className="flex-wrap h-auto">
             <TabsTrigger value="feed">Briefinguri & alerte</TabsTrigger>
@@ -71,7 +95,7 @@ const CeoAiPage: React.FC = () => {
             {me.isAdmin && (
               <div className="flex flex-wrap gap-2">
                 {(["briefing", "alerta", "debriefing"] as const).map((k) => (
-                  <Button key={k} size="sm" variant="outline" disabled={!!busy} onClick={() => scan(k)}>
+                  <Button key={k} size="sm" variant="outline" disabled={!!busy || !me.enabled} onClick={() => scan(k)}>
                     {busy === k ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <Play className="h-4 w-4 mr-1" />}Rulează acum: {KIND_LABEL[k]}
                   </Button>
                 ))}
@@ -110,6 +134,7 @@ const CeoAiPage: React.FC = () => {
             </TabsContent>
           )}
         </Tabs>
+        </>
       )}
     </div>
   );

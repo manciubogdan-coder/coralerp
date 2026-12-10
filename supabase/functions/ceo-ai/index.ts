@@ -5,6 +5,7 @@ import { z } from "npm:zod@3";
 import { streamResponse, GatewayError } from "npm:@lovable.dev/ai-gateway@0.1.21";
 import type {} from "../_shared/generated/ai-gateway/models.d.ts";
 import { robotToken } from "../_shared/robotSession.ts";
+import { ceoAiEnabled } from "../_shared/ceoAiSettings.ts";
 import { LEGACY_URL, LEGACY_ANON, makeClients, computeOverview, bucharestDay } from "../_shared/appData.ts";
 
 const headers = { ...corsHeaders, "Access-Control-Allow-Headers": `${corsHeaders["Access-Control-Allow-Headers"]}, x-app-token, x-ceo-job`, "Content-Type": "application/json" };
@@ -87,6 +88,7 @@ async function argusAsk(token: string, question: string, history: { role: string
 }
 
 async function runScan(cloud: any, forced?: string) {
+  if (!(await ceoAiEnabled(cloud))) return { kind: forced ?? "alerta", created: 0, disabled: true };
   const now = new Date();
   const hour = Number(now.toLocaleString("en-GB", { timeZone: "Europe/Bucharest", hour: "2-digit", hour12: false }));
   const kind = (forced as any) || scanKind(hour);
@@ -114,6 +116,8 @@ async function runScan(cloud: any, forced?: string) {
   const task = kind === "briefing" ? "Briefing de dimineață: ce e planificat azi, riscuri, ce trebuie făcut primul."
     : kind === "debriefing" ? "Debriefing de seară: cât s-a realizat față de plan, ce a mers prost, cine trebuie să justifice ce."
     : "Scanare din timpul zilei: abateri reale acum (linii oprite, ritm sub normă, comenzi în urmă, rebut mare).";
+  // The owner may switch CEO AI off while Argus is still reading; do not start another paid model call.
+  if (!(await ceoAiEnabled(cloud))) return { kind, created: 0, disabled: true };
   const text = await askModel(`${CEO_RULES}
 ${task}
 guidance: maxim 5 îndrumări, doar pentru utilizatori din lista "utilizatori" (user_id exact), doar când activitatea lor arată un risc sau o greșeală probabilă; altfel listă goală.
@@ -145,6 +149,7 @@ Deno.serve(async (req) => {
     if (b.action === "scheduled_scan") {
       const secret = Deno.env.get("CEO_AI_JOB_SECRET");
       if (!secret || job !== secret) return json({ error: "Neautorizat" }, 401);
+      if (!(await ceoAiEnabled(cloud))) return json({ ok: true, skipped: "disabled" });
       return json(await runScan(cloud));
     }
 
@@ -153,6 +158,7 @@ Deno.serve(async (req) => {
 
     switch (b.action) {
       case "track": {
+        if (!(await ceoAiEnabled(cloud))) return json({ ok: true, disabled: true });
         const E = z.array(z.object({ path: z.string().max(200), action: z.string().min(1).max(300), detail: z.record(z.any()).optional(), display_name: z.string().max(120).nullable().optional() })).max(50);
         const ev = E.safeParse(b.events);
         if (!ev.success) return json({ error: "Evenimente invalide" }, 400);
@@ -163,7 +169,8 @@ Deno.serve(async (req) => {
         return json({ ok: true });
       }
       case "me": {
-        if (who.isAdmin) {
+        const enabled = await ceoAiEnabled(cloud);
+        if (who.isAdmin && enabled) {
           const secret = Deno.env.get("CEO_AI_JOB_SECRET");
           if (secret) await cloud.rpc("ceo_ai_ensure_schedule", { p_url: `${Deno.env.get("SUPABASE_URL")}/functions/v1/ceo-ai`, p_secret: secret }).then(() => {}, (e: unknown) => console.error("schedule", e));
         }
@@ -175,7 +182,7 @@ Deno.serve(async (req) => {
           const g = await cloud.from("ceo_ai_alerts").select("*").is("target_user_id", null).gte("created_at", since).order("created_at", { ascending: false }).limit(30);
           if (g.error) throw g.error; general = g.data ?? [];
         }
-        return json({ isAdmin: who.isAdmin, canChat: who.canChat, receivesReports: who.receivesReports, mine: mine ?? [], general });
+        return json({ enabled, isAdmin: who.isAdmin, canChat: who.canChat, receivesReports: who.receivesReports, mine: mine ?? [], general });
       }
       case "respond": {
         const R = z.object({ alert_id: z.string().uuid(), status: z.enum(["citit", "urmat", "ignorat"]), path: z.string().max(200).optional() }).safeParse(b);
@@ -190,6 +197,7 @@ Deno.serve(async (req) => {
         return json({ ok: true });
       }
       case "chat": {
+        if (!(await ceoAiEnabled(cloud))) return json({ error: "CEO AI este oprit. Un administrator îl poate porni din pagina CEO AI." }, 409);
         if (!who.canChat) return json({ error: "Nu ai drept să vorbești cu CEO AI. Cere-l administratorului." }, 403);
         const M = z.array(z.object({ role: z.enum(["user", "assistant"]), content: z.string().min(1).max(8000) })).min(1).max(30).safeParse(b.messages);
         if (!M.success) return json({ error: "Mesaj invalid" }, 400);
@@ -223,6 +231,16 @@ Deno.serve(async (req) => {
         await cloud.from("ceo_ai_events").insert({ user_id: who.id, email: who.email, path: String(b.path ?? "").slice(0, 200), action: `A întrebat CEO AI: ${M.data[M.data.length - 1].content}`.slice(0, 300) });
         return json({ answer });
       }
+      case "set_enabled": {
+        if (!who.isAdmin) return json({ error: "Doar administratorii." }, 403);
+        const enabled = z.boolean().safeParse(b.enabled);
+        if (!enabled.success) return json({ error: "Stare invalidă" }, 400);
+        const { error } = await cloud.from("ceo_ai_settings").upsert({ id: true, enabled: enabled.data, updated_by: who.id, updated_at: new Date().toISOString() });
+        if (error) throw error;
+        const secret = Deno.env.get("CEO_AI_JOB_SECRET");
+        if (secret) await cloud.rpc("ceo_ai_ensure_schedule", { p_url: `${Deno.env.get("SUPABASE_URL")}/functions/v1/ceo-ai`, p_secret: secret });
+        return json({ enabled: enabled.data });
+      }
       case "robot_status": {
         if (!who.isAdmin) return json({ error: "Doar administratorii." }, 403);
         return json({ ready: !!(await robotToken()) });
@@ -243,6 +261,7 @@ Deno.serve(async (req) => {
       }
       case "scan": {
         if (!who.isAdmin) return json({ error: "Doar administratorii." }, 403);
+        if (!(await ceoAiEnabled(cloud))) return json({ error: "Pornește CEO AI înainte de a rula o analiză." }, 409);
         const k = z.enum(["briefing", "debriefing", "alerta"]).optional().safeParse(b.kind);
         return json(await runScan(cloud, k.success ? k.data : undefined));
       }

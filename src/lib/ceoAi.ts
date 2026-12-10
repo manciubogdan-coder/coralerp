@@ -15,6 +15,7 @@ export interface CeoAlert {
 }
 
 export interface CeoMe {
+  enabled: boolean;
   isAdmin: boolean;
   canChat: boolean;
   receivesReports: boolean;
