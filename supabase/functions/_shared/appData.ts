@@ -397,7 +397,7 @@ export const TABLES: Record<string, { db: "legacy" | "cloud"; desc: string }> = 
       stock_transfers: 'Antete bonuri transfer, transfer_date și destination',
       stock_transfer_items: 'Rânduri transfer, transfer_id, inventory_item_id, quantity, net_quantity, unit',
       production_stock: 'Stoc depozit transferat în producție',
-      product_orders: 'Comenzi furnizori, product_id, quantity_ordered, expected_delivery_date, status',
+      product_orders: 'Comenzi furnizori, product_id, supplier_id, quantity_ordered, expected_delivery_date, order_date, status (pending/ordered = de primit). Fără coloană name: ia întâi id-urile din products (toate variantele cu același nume)',
       product_order_settings: 'Lead time și minime de comandă pe produs',
     }).map(([table, desc]) => [`${prefix}${table}`, { db: 'legacy' as const, desc }])
   )),

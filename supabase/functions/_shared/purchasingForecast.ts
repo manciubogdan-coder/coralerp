@@ -35,7 +35,7 @@ export async function purchasingForecast(c: Clients, product: string, warehouse:
     pages(() => db.from(`${prefix}reception_records`).select('id,product_id,name,original_quantity,net_quantity,unit,receipt_date').gte('receipt_date', bounds(today).start).lte('receipt_date', bounds(to).end).order('id')),
     pages(() => db.from(`${prefix}stock_transfers`).select('id,transfer_date,destination').gte('transfer_date', warehouse === 'etichete' ? bounds(from).start : from).lte('transfer_date', warehouse === 'etichete' ? bounds(today).end : today).order('id')),
     pages(() => db.from(`${prefix}inventory_history`).select('id,product_id,name,quantity,unit,operation_date').in('action', ['transfer_in','return','return_from_production']).gte('operation_date', warehouse === 'etichete' ? bounds(today).start : today).lte('operation_date', warehouse === 'etichete' ? bounds(to).end : to).order('id')),
-    pages(() => db.from(`${prefix}product_orders`).select('id,product_id,quantity_ordered,expected_delivery_date,status').in('product_id', matched.map(p => p.id)).order('id')),
+    pages(() => db.from(`${prefix}product_orders`).select('id,product_id,supplier_id,quantity_ordered,expected_delivery_date,order_date,status').in('product_id', matched.map(p => p.id)).order('id')),
     pages(() => db.from(`${prefix}inventory`).select('id,product_id,name,quantity,unit,lot_number,receipt_date').gt('quantity', 0).order('id')),
   ]);
   const lotById = new Map(lots.map(r => [r.id, r]));
@@ -87,13 +87,14 @@ export async function purchasingForecast(c: Clients, product: string, warehouse:
         tampon_7_zile: sevenDayBuffer(actual, today), prima_zi_cu_lipsa: shortage >= 0 ? dates[shortage] : null,
         acoperire: !projection ? 'Neverificabilă fără snapshot' : shortage < 0 ? `Nu apare lipsă în cele ${days} zile calculate; nu înseamnă stoc nelimitat.` : `Prima lipsă: ${dates[shortage]}, inclusiv livrările deja comandate.`,
         proiectie: projection?.map((r, i) => ({ zi: dates[i], stoc_inceput: r.opening, comandat: ordered[dates[i]] || 0, receptionat: received[dates[i]] || 0, consum: r.consumption, stoc_final: r.closing })) ?? [],
+        comenzi_furnizori: orders.filter(o => o.product_id === p.id && ['pending','ordered'].includes(o.status) && (o.expected_delivery_date?.slice(0, 10) ?? '') >= today).map(o => ({ livrare: o.expected_delivery_date?.slice(0, 10), cantitate: Number(o.quantity_ordered) || 0, status: o.status, lansata: o.order_date?.slice(0, 10) ?? null, furnizor_id: o.supplier_id })),
         surse_consum: sources, zile_consum_referinta: refDays.map(d => ({ zi: d, cantitate: actual[d] || 0 })) };
     }) };
 }
 
 export function forecastTools(c: Clients) {
   return { stoc_si_proiectie_achizitii: tool({
-    description: 'OBLIGATORIU pentru stoc, consum mediu și cât ajunge marfa: aceleași surse și formule ca Achiziții Forecast Proiecție zi pe zi. Distinge stocul fizic de snapshotul de început. Nu calcula acoperirea din stoc/medie. Denumire de materie primă/ambalaj/etichetă, nu produs finit. Returnează separat toate variantele potrivite.',
+    description: 'OBLIGATORIU pentru stoc, consum mediu și cât ajunge marfa: aceleași surse și formule ca Achiziții Forecast Proiecție zi pe zi. Distinge stocul fizic de snapshotul de început. Nu calcula acoperirea din stoc/medie. Denumire de materie primă/ambalaj/etichetă, nu produs finit. Returnează separat toate variantele potrivite. Include comenzile la furnizori (comenzi_furnizori, coloana comandat pe zile) exact ca ecranul; folosește-l și pentru întrebări „ce intră / ce e comandat”, nu concluziona din interogare_date că nu există comenzi.',
     inputSchema: jsonSchema<{ produs: string; depozit: string; zile: number }>({ type: 'object', additionalProperties: false, required: ['produs','depozit','zile'], properties: { produs: { type: 'string', minLength: 2, maxLength: 120 }, depozit: { type: 'string', enum: ['materii-prime','ambalaje','etichete'] }, zile: { type: 'integer', minimum: 1, maximum: 60 } } }),
     execute: async ({ produs, depozit, zile }) => { try { return await purchasingForecast(c, produs, depozit, zile); } catch (e) { return { eroare: `Proiecția Achiziții nu a putut fi verificată: ${(e as Error).message}` }; } },
   }) };
