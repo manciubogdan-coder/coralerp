@@ -223,6 +223,10 @@ Deno.serve(async (req) => {
         await cloud.from("ceo_ai_events").insert({ user_id: who.id, email: who.email, path: String(b.path ?? "").slice(0, 200), action: `A întrebat CEO AI: ${M.data[M.data.length - 1].content}`.slice(0, 300) });
         return json({ answer });
       }
+      case "robot_status": {
+        if (!who.isAdmin) return json({ error: "Doar administratorii." }, 403);
+        return json({ ready: !!(await robotToken()) });
+      }
       case "perms_list": {
         if (!who.isAdmin) return json({ error: "Doar administratorii." }, 403);
         const { data, error } = await cloud.from("ceo_ai_permissions").select("*");

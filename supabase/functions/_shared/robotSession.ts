@@ -11,7 +11,17 @@ export async function robotToken(): Promise<string | null> {
   const r = await fetch(`${LEGACY_URL}/auth/v1/token?grant_type=password`, {
     method: "POST", headers: { apikey: LEGACY_ANON, "Content-Type": "application/json" }, body: JSON.stringify({ email, password }),
   });
-  if (!r.ok) { console.error("robot sign-in failed", r.status, await r.text()); return null; }
+  if (!r.ok) {
+    const why = await r.text();
+    console.error("robot sign-in failed", r.status, why);
+    // First use: create the robot account; an admin approves it and gives it the admin role in User Management.
+    if (/invalid/i.test(why)) {
+      const up = await fetch(`${LEGACY_URL}/auth/v1/signup`, { method: "POST", headers: { apikey: LEGACY_ANON, "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password, data: { name: "CEO AI (robot)" } }) });
+      console.log("robot signup", up.status, (await up.text()).slice(0, 200));
+    }
+    return null;
+  }
   const s = await r.json();
   cached = { token: s.access_token, until: Date.now() + (Number(s.expires_in) || 3600) * 1000 };
   return cached.token;
