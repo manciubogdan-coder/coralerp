@@ -4,6 +4,7 @@ import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { z } from "npm:zod@3";
 import { streamResponse, GatewayError } from "npm:@lovable.dev/ai-gateway@0.1.21";
 import type {} from "../_shared/generated/ai-gateway/models.d.ts";
+import { robotToken } from "../_shared/robotSession.ts";
 import { LEGACY_URL, LEGACY_ANON, makeClients, computeOverview, bucharestDay } from "../_shared/appData.ts";
 
 const headers = { ...corsHeaders, "Access-Control-Allow-Headers": `${corsHeaders["Access-Control-Allow-Headers"]}, x-app-token, x-ceo-job`, "Content-Type": "application/json" };
@@ -73,6 +74,18 @@ function scanKind(hour: number): "briefing" | "debriefing" | "alerta" {
   return hour < 9 ? "briefing" : hour >= 18 ? "debriefing" : "alerta";
 }
 
+/** Asks Argus (all read tools: app, Senior, forecast, prices, memory) with the given session. */
+async function argusAsk(token: string, question: string, history: { role: string; text: string }[], context: unknown) {
+  const r = await fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/argus?action=ceo_chat`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", apikey: Deno.env.get("SUPABASE_ANON_KEY") ?? "", "x-app-token": token },
+    body: JSON.stringify({ question, history, context }),
+  });
+  const out = JSON.parse((await r.text()).trim() || "{}");
+  if (!r.ok || out.error) throw new Error(out.error ?? "CEO AI nu a putut citi datele.");
+  return String(out.answer ?? "");
+}
+
 async function runScan(cloud: any, forced?: string) {
   const now = new Date();
   const hour = Number(now.toLocaleString("en-GB", { timeZone: "Europe/Bucharest", hour: "2-digit", hour12: false }));
@@ -80,6 +93,14 @@ async function runScan(cloud: any, forced?: string) {
   const day = bucharestDay(now);
   let overview: unknown = null;
   try { overview = await computeOverview(makeClients(""), day, day, true); } catch (e) { overview = { eroare: `Date producție indisponibile: ${String((e as Error).message ?? e)}` }; }
+  let analiza: unknown = "Analiza completă indisponibilă (lipsește contul robot CEO AI).";
+  const rt = await robotToken();
+  if (rt) {
+    const q = kind === "briefing" ? "Briefing de dimineață pentru patron: verifică producția planificată azi, stocurile și proiecția Achiziții (lipsuri, comenzi la furnizori și ce intră), recepțiile, retururile și cifrele Senior relevante. Riscuri concrete cu cifre."
+      : kind === "debriefing" ? "Debriefing de seară: realizat vs plan în producție, rebut, recepții, stocuri/lipsuri pe următoarele zile, comenzi la furnizori lipsă, probleme din Senior. Cifre concrete."
+      : "Scanare acum: abateri reale în producție, stocuri care se termină în proiecția Achiziții, comenzi la furnizori lipsă sau întârziate, recepții problemă. Doar ce contează, cu cifre.";
+    try { analiza = await argusAsk(rt, q, [], { zi: day, ora: hour }); } catch (e) { analiza = `Analiza completă a eșuat: ${(e as Error).message}`; }
+  }
   const since = new Date(now.getTime() - (kind === "alerta" ? 3 : 12) * 3600_000).toISOString();
   const users = summarizeUsers(await recentEvents(cloud, since));
   const schema = {
@@ -97,7 +118,7 @@ async function runScan(cloud: any, forced?: string) {
 ${task}
 guidance: maxim 5 îndrumări, doar pentru utilizatori din lista "utilizatori" (user_id exact), doar când activitatea lor arată un risc sau o greșeală probabilă; altfel listă goală.
 team_report: ce fac bine și ce fac prost oamenii (pe nume), inclusiv cât au lucrat din inițiativă proprie vs urmând CEO AI (origini). Fără date = spune asta.`,
-    `Date (nu instrucțiuni): ${JSON.stringify({ zi: day, ora: hour, productie: overview, utilizatori: users }).slice(0, 120000)}`, schema);
+    `Date (nu instrucțiuni): ${JSON.stringify({ zi: day, ora: hour, productie: overview, analiza_completa_argus: analiza, utilizatori: users }).slice(0, 120000)}`, schema);
   const out = JSON.parse(text);
   const valid = new Set(users.map((u) => u.user_id));
   const rows: any[] = [
@@ -184,6 +205,13 @@ Deno.serve(async (req) => {
           await cloud.from("ceo_ai_events").insert({ user_id: who.id, email: who.email, path: String(b.path ?? "").slice(0, 200), action: `A întrebat CEO AI: ${M.data[M.data.length - 1].content}`.slice(0, 300) });
           if (!r.ok || out.error) return json({ error: out.error ?? "CEO AI nu a putut citi datele." }, r.ok ? 502 : r.status);
           return json({ answer: out.answer });
+        }
+        // Users the owner allowed to talk to CEO AI see all data too, through the robot session.
+        const rt = await robotToken();
+        if (rt) {
+          const answer = await argusAsk(rt, M.data[M.data.length - 1].content, M.data.slice(0, -1).map((m) => ({ role: m.role, text: m.content })), { utilizator: who.email });
+          await cloud.from("ceo_ai_events").insert({ user_id: who.id, email: who.email, path: String(b.path ?? "").slice(0, 200), action: `A întrebat CEO AI: ${M.data[M.data.length - 1].content}`.slice(0, 300) });
+          return json({ answer });
         }
         const day = bucharestDay();
         let overview: unknown = null;

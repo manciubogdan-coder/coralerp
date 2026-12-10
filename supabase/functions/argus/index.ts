@@ -35,6 +35,7 @@ import { SALES_PRICING_ACTIONS, PURCHASING_RADAR_ACTIONS } from "../_shared/crmR
 import { validateHallLayout } from "../_shared/hallLayoutRules.ts";
 import { officeActivity, saveOfficeConfig } from "../_shared/officeActivity.ts";
 import { viziunePallets } from "../_shared/viziunePallets.ts";
+import { robotToken } from "../_shared/robotSession.ts";
 import { cleanCopilotRequest, parseCopilotReply, voiceText, COPILOT_LIMITS, type CopilotRequest } from "../_shared/viziuneCopilotRules.ts";
 import { generateSpeech, streamSpeech, transcribeAudio, GatewayError } from "npm:@lovable.dev/ai-gateway@0.1.13";
 import type {} from "../_shared/generated/ai-gateway/models.d.ts";
@@ -525,7 +526,8 @@ async function handlePackaging(action: string, url: URL, req: Request, c: Return
 
 /** Scheduled run (06:00 Bucharest). Bounded, single-flight, idempotent, paused on credit/policy errors. */
 async function handleCron() {
-  const c = makeClients(LEGACY_ANON);
+  // Unattended runs read with the robot session so agents see all app data, not only public rows.
+  const c = makeClients((await robotToken()) ?? LEGACY_ANON);
   const now = new Date();
   const { data: st } = await c.cloud.from("argus_job_state").select("*").eq("job", "agents").maybeSingle();
   if (st?.paused_reason) return json({ skipped: "paused", reason: st.paused_reason });
