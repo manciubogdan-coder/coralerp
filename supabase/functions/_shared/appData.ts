@@ -11,7 +11,10 @@ export type Clients = { legacy: SupabaseClient; cloud: SupabaseClient; legacyUse
 export function makeClients(userToken: string): Clients {
   const opts = { auth: { persistSession: false, autoRefreshToken: false } };
   return {
-    legacy: createClient(LEGACY_URL, LEGACY_ANON, opts),
+    // Reads run as the signed-in user (or robot) so RLS-protected tables such as supplier orders
+    // are not silently empty; without a real session they fall back to the public key.
+    legacy: createClient(LEGACY_URL, LEGACY_ANON, userToken && userToken !== LEGACY_ANON
+      ? { ...opts, global: { headers: { Authorization: `Bearer ${userToken}` } } } : opts),
     legacyUser: createClient(LEGACY_URL, LEGACY_ANON, {
       ...opts,
       global: { headers: { Authorization: `Bearer ${userToken}` } },
