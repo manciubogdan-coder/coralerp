@@ -5,7 +5,7 @@ import { argusFetch } from "@/lib/argusApi";
 import { clearPending, isDone, readPending } from "@/lib/argus/backgroundWatch";
 import { argusChatPath, type ArgusMode } from "../../../supabase/functions/_shared/futureConversationRules";
 
-type Thread = { id: string; title: string; updated_at: string; mode?: ArgusMode };
+type Thread = { id: string; title: string; updated_at: string; mode?: ArgusMode; running?: boolean };
 
 /** Polls pending Argus threads app-wide and notifies (toast + browser notification) with a link to the answer. */
 export default function ArgusBackgroundWatcher() {
@@ -22,7 +22,7 @@ export default function ArgusBackgroundWatcher() {
         const byId = new Map(threads.map((t) => [t.id, t]));
         for (const p of pending) {
           const t = byId.get(p.threadId);
-          if (!isDone(p, t?.updated_at)) continue;
+          if (!isDone(p, t?.updated_at, Date.now(), !!t?.running)) continue;
           clearPending(p.threadId);
           window.dispatchEvent(new CustomEvent("argus-done", { detail: p.threadId }));
           const link = argusChatPath(t?.mode, p.threadId);

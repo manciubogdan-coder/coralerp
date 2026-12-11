@@ -1,14 +1,20 @@
 import { assertEquals } from "jsr:@std/assert@1";
-import { mustAnswerNow, periodTooLong, withTimeout } from "./runBudget.ts";
+import { finalizeRunMessage, PENDING_TEXT, segmentOver, periodTooLong, withTimeout } from "./runBudget.ts";
 Deno.test("slow tool returns an error instead of hanging", async () => {
   const r: any = await withTimeout(new Promise((res) => setTimeout(() => res(1), 200)), 20);
   assertEquals(typeof r.eroare, "string");
   await new Promise((res) => setTimeout(res, 250));
 });
-Deno.test("answer forced after the deadline", () => {
-  assertEquals(mustAnswerNow(0, 3, 329_000), false);
-  assertEquals(mustAnswerNow(0, 3, 330_000), true);
-  assertEquals(mustAnswerNow(0, 28, 1), true);
+Deno.test("segment ends after its time, then work continues", () => {
+  assertEquals(segmentOver(0, 99_000), false);
+  assertEquals(segmentOver(0, 100_000), true);
+});
+Deno.test("final answer replaces the background note", () => {
+  const m = { role: "assistant", parts: [{ type: "tool-x" }, { type: "text", text: PENDING_TEXT }], metadata: { argusRun: "r" } };
+  const done = finalizeRunMessage(m, "Raport complet", "");
+  assertEquals(done.parts.map((p: any) => p.text ?? p.type), ["tool-x", "Raport complet"]);
+  assertEquals(done.metadata.argusRun, undefined);
+  assertEquals(finalizeRunMessage(m, "", "x").metadata.failed, true);
 });
 Deno.test("period overview limited to 92 days", () => {
   assertEquals(periodTooLong("2026-09-11", "2026-12-11"), false);

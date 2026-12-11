@@ -507,6 +507,52 @@ export type Database = {
         }
         Relationships: []
       }
+      argus_long_runs: {
+        Row: {
+          created_at: string
+          email: string
+          error: string | null
+          id: string
+          message_id: string
+          segments: number
+          status: string
+          steps: NonNullable<Json>
+          thread_id: string
+          ui_messages: NonNullable<Json>
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          email?: string
+          error?: string | null
+          id?: string
+          message_id: string
+          segments?: number
+          status?: string
+          steps?: NonNullable<Json>
+          thread_id: string
+          ui_messages: NonNullable<Json>
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          email?: string
+          error?: string | null
+          id?: string
+          message_id?: string
+          segments?: number
+          status?: string
+          steps?: NonNullable<Json>
+          thread_id?: string
+          ui_messages?: NonNullable<Json>
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       argus_memory: {
         Row: {
           category: string

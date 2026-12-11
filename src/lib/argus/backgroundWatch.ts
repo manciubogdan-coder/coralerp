@@ -16,8 +16,9 @@ export function markPending(threadId: string, question: string) {
 export function clearPending(threadId: string) {
   write(readPending().filter((p) => p.threadId !== threadId));
 }
-/** A pending answer is done when the thread was saved after the question was sent (or gave up after 30 min). */
-export function isDone(p: Pending, updatedAt: string | undefined, now = Date.now()) {
-  if (now - p.sentAt > 30 * 60_000) return true;
+/** A pending answer is done when the thread was saved after the question was sent and no long analysis still runs (or gave up after 3 h). */
+export function isDone(p: Pending, updatedAt: string | undefined, now = Date.now(), running = false) {
+  if (now - p.sentAt > 3 * 60 * 60_000) return true;
+  if (running) return false;
   return !!updatedAt && new Date(updatedAt).getTime() > p.sentAt;
 }

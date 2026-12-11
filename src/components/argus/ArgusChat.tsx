@@ -159,7 +159,9 @@ function ChatWindow({ threadId, initial, onSaved, backgroundPending, mode }: { t
     [threadId],
   );
   const { messages, sendMessage, status, stop, error, regenerate, clearError } = useChat({ id: threadId, messages: initial, transport, onFinish: ({ message, isAbort, isError, isDisconnect }) => {
-    if (!isAbort && !isError && !isDisconnect) clearPending(threadId);
+    // A long analysis keeps running on the server; the watcher reloads the thread when the full answer is saved.
+    if ((message.metadata as any)?.argusRun) markPending(threadId, 'Analiză lungă');
+    else if (!isAbort && !isError && !isDisconnect) clearPending(threadId);
     onSaved();
     if (mode === 'future' && !isAbort && !isError && !isDisconnect && !(message.metadata as any)?.failed) {
       const answer = message.parts.filter(p => p.type === 'text').map(p => p.type === 'text' ? p.text : '').join('\n');
@@ -253,7 +255,11 @@ function ChatWindow({ threadId, initial, onSaved, backgroundPending, mode }: { t
   const pct = writing ? 95 : Math.min(90, Math.round(((lastTools + 1) / MAX_STEPS) * 100) + 5);
   const elapsed = startedAt ? Math.max(0, Math.round((now - startedAt) / 1000)) : 0;
   const lastFailed = lastIsAssistant && (last.metadata as any)?.failed === true;
-  const emptyFinish = status === "ready" && !error && lastIsAssistant && !lastFailed && !lastHasText && !last.parts.some((p: any) => p.type === "tool-genereaza_raport" || p.type === "tool-propune_actiune");
+  const longRun = lastIsAssistant && !!(last.metadata as any)?.argusRun;
+  useEffect(() => {
+    if (longRun && status === "ready" && !readPending().some((p) => p.threadId === threadId)) markPending(threadId, 'Analiză lungă');
+  }, [longRun, status, threadId]);
+  const emptyFinish = status === "ready" && !error && lastIsAssistant && !lastFailed && !longRun && !lastHasText && !last.parts.some((p: any) => p.type === "tool-genereaza_raport" || p.type === "tool-propune_actiune");
 
   const textOf = (m: UIMessage) => m.parts.map((p: any) => (p.type === "text" ? p.text : "")).join("\n").trim();
   const lastToolParts: any[] = lastIsAssistant ? last.parts.filter((p: any) => typeof p.type === "string" && p.type.startsWith("tool-")) : [];

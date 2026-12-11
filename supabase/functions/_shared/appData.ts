@@ -490,7 +490,7 @@ export async function runQuery(c: Clients, spec: QuerySpec, cap = 20000) {
     if (!IDENT.test(x)) throw new Error(`Coloană invalidă: ${x}`);
   }
   const client = t.db === "legacy" ? c.legacy : c.cloud;
-  const rows = await fetchAll(client, spec.tabel, cols.length ? cols.join(",") : "*", (q) => {
+  const applyFilters = (q: any) => {
     for (const f of spec.filtre) {
       const v = f.valoare;
       switch (f.operator) {
@@ -509,21 +509,30 @@ export async function runQuery(c: Clients, spec: QuerySpec, cap = 20000) {
     }
     if (spec.ordonare) q = q.order(spec.ordonare, { ascending: !spec.descrescator });
     return q;
-  }, cap);
+  };
 
   if (spec.grupare.length) {
+    // Grouped totals are accumulated page by page, so years of rows give a complete total without a row cap.
     const g = new Map<string, any>();
-    for (const r of rows) {
+    let sourceRows = 0;
+    for (let off = 0; ; off += 1000) {
+      const { data, error } = await applyFilters(client.from(spec.tabel).select(cols.join(","))).range(off, off + 999);
+      if (error) throw new Error(`${spec.tabel}: ${error.message}`);
+      sourceRows += data?.length ?? 0;
+      for (const r of (data ?? []) as any[]) {
       const key = spec.grupare.map((k) => String(r[k] ?? "")).join("¦");
       const G = g.get(key) ?? { ...Object.fromEntries(spec.grupare.map((k) => [k, r[k]])), numar: 0, ...Object.fromEntries(spec.sume.map((k) => [`suma_${k}`, 0])) };
       G.numar++;
       for (const k of spec.sume) G[`suma_${k}`] += num(r[k]);
       g.set(key, G);
+      }
+      if (!data || data.length < 1000) break;
     }
     const sortKey = spec.sume.length ? `suma_${spec.sume[0]}` : "numar";
     const agg = [...g.values()].map((x) => { for (const k of spec.sume) x[`suma_${k}`] = r2(x[`suma_${k}`]); return x; })
       .sort((a, b) => b[sortKey] - a[sortKey]);
-    return { total_randuri_sursa: rows.length, randuri: agg };
+    return { total_randuri_sursa: sourceRows, randuri: agg };
   }
+  const rows = await fetchAll(client, spec.tabel, cols.length ? cols.join(",") : "*", applyFilters, cap);
   return { total_randuri_sursa: rows.length, randuri: rows };
 }
