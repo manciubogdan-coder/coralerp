@@ -22,7 +22,7 @@ export async function argusHeaders(): Promise<Record<string, string>> {
 
 function assertOperationalUrl(url: string) {
   const parsed = new URL(url);
-  if (parsed.origin !== CLOUD_URL || !["/functions/v1/argus", "/functions/v1/erp-mirror", "/functions/v1/mixed-cartons", "/functions/v1/ceo-ai"].includes(parsed.pathname)) {
+  if (parsed.origin !== CLOUD_URL || !["/functions/v1/argus", "/functions/v1/erp-mirror", "/functions/v1/mixed-cartons", "/functions/v1/ceo-ai", "/functions/v1/itrack-fleet"].includes(parsed.pathname)) {
     throw new Error("Destinație neacceptată pentru sesiunea aplicației.");
   }
 }

@@ -11,7 +11,7 @@ const auth = {
   },
 };
 mock.module("@/integrations/supabase/client", () => ({ supabase: { auth } }));
-const { ARGUS_URL, argusFetch, argusRequest } = await import("../src/lib/argusApi");
+const { ARGUS_URL, argusFetch, argusRequest, argusEdgeFetch } = await import("../src/lib/argusApi");
 const originalFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = originalFetch; token = "expired-test-session"; refreshes = 0; });
 
@@ -77,4 +77,18 @@ test("operational session credentials are never sent to an unrelated destination
   await expect(argusRequest("https://example.test/argus")).rejects.toThrow("Destinație neacceptată");
   expect(sent).toBe(false);
   expect(refreshes).toBe(0);
+});
+
+test("the warehouse fleet endpoint receives the operational session", async () => {
+  let sentToken = "";
+  globalThis.fetch = (async (_input, init) => {
+    sentToken = new Headers(init?.headers).get("x-app-token") ?? "";
+    return Response.json({ vehicles: [{ plate: "IF03LRD" }] });
+  }) as typeof fetch;
+  const result = await argusEdgeFetch<{ vehicles: Array<{ plate: string }> }>(
+    "https://yeniohmlmxhjzywqlidx.supabase.co/functions/v1/itrack-fleet",
+    { method: "POST", body: { action: "fleet", inventoryType: "materii-prime" } },
+  );
+  expect(sentToken).toBe("expired-test-session");
+  expect(result.vehicles[0]?.plate).toBe("IF03LRD");
 });
