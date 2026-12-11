@@ -1,0 +1,1 @@
+- WarehouseFleetMap is shared by all three warehouses; itrack-fleet validates approved operational warehouse/admin access before cached gateway GPS reads and routes only fresh positions to the configured Coral gate. Why: warehouse staff need positions without LRD financial access or false promises from old GPS fixes.

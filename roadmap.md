@@ -152,3 +152,5 @@
 
 - [x] Editare comenzi direct din Comandat în proiecție pentru MP, Ambalaje și Etichete: furnizor, cantitate, livrare, status și note, cu salvare protejată și recitire. 9 teste trecute; desktop/mobil cu date controlate verifică toate cele trei depozite și erorile care păstrează datele introduse; build OK.
 - [ ] Verifică editarea comenzilor reale în contul operațional — sesiunea nu este disponibilă; verificările au folosit date controlate.
+
+- [ ] Hartă camioane LRD/iTrack în tab comun celor trei depozite, acces pe depozit, poziții reale și traseu/timp estimat până la poarta Coral; confirmare poartă în așteptare.

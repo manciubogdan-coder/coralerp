@@ -865,3 +865,19 @@ html[data-style="modern"] *::-webkit-scrollbar-corner { background: transparent;
   main > *, main .rounded-lg, main .rounded-xl, main [class*="card"] { max-width: 100%; }
   main h1, main h2, main p { overflow-wrap: anywhere; }
 }
+
+/* Fleet map: semantic roles shared by modern and classic themes. */
+:root {
+  --fleet-moving: 152 58% 38%;
+  --fleet-stopped: 38 82% 48%;
+  --fleet-stale: 215 12% 52%;
+}
+.fleet-pin { display: block; width: 20px; height: 20px; border-radius: 50%; border: 3px solid hsl(var(--card)); box-shadow: 0 0 0 1px hsl(var(--border)); }
+.fleet-pin-moving { background: hsl(var(--fleet-moving)); }
+.fleet-pin-stopped { background: hsl(var(--fleet-stopped)); }
+.fleet-pin-stale { background: hsl(var(--fleet-stale)); }
+.fleet-pin-selected { outline: 3px solid hsl(var(--primary)); outline-offset: 2px; }
+.fleet-dot { width: 8px; height: 8px; border-radius: 50%; }
+.fleet-destination { display: grid; place-items: center; width: 26px; height: 26px; background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); font-weight: bold; border-radius: 4px; }
+.fleet-tooltip.leaflet-tooltip { background: hsl(var(--card)); color: hsl(var(--card-foreground)); border-color: hsl(var(--border)); box-shadow: none; font-weight: 600; }
+.fleet-route { stroke: hsl(var(--primary)); }

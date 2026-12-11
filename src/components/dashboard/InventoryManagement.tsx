@@ -17,11 +17,12 @@ import HusePaleti from "@/components/inventory/HusePaleti";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import PrereceptieView from "@/components/inventory/PrereceptieView";
 import IncomingGoodsPage from "@/pages/IncomingGoodsPage";
+import WarehouseFleetMap from "@/components/fleet/WarehouseFleetMap";
 
 const InventoryManagement = () => {
   const { inventoryType } = useInventoryType();
   const [activeTab, setActiveTab] = useState("all");
-  const [viewMode, setViewMode] = useState<"inventory" | "transfers" | "receptions" | "daily-stock" | "daily-consumption" | "daily-quality" | "inventar" | "tuburi">("inventory");
+  const [viewMode, setViewMode] = useState<"inventory" | "transfers" | "receptions" | "daily-stock" | "daily-consumption" | "daily-quality" | "inventar" | "tuburi" | "fleet">("inventory");
   const [refreshKey, setRefreshKey] = useState(0);
   
   const { 
@@ -107,6 +108,7 @@ const InventoryManagement = () => {
           <TabsTrigger value="transfers" className="flex-shrink-0 text-xs md:text-sm">Istoric Transferuri</TabsTrigger>
           <TabsTrigger value="prereceptie" className="flex-shrink-0 text-xs md:text-sm">Prerecepție</TabsTrigger>
           <TabsTrigger value="incoming" className="flex-shrink-0 text-xs md:text-sm">Marfă de primit</TabsTrigger>
+          <TabsTrigger value="fleet" className="flex-shrink-0 text-xs md:text-sm">Hartă camioane</TabsTrigger>
           <TabsTrigger value="receptions" className="flex-shrink-0 text-xs md:text-sm">Istoric Recepții</TabsTrigger>
           <TabsTrigger value="daily-stock" className="flex-shrink-0 text-xs md:text-sm">Stoc Început Zi</TabsTrigger>
           <TabsTrigger value="daily-quality" className="flex-shrink-0 text-xs md:text-sm">Stoc Zilnic Calitate</TabsTrigger>
@@ -150,6 +152,9 @@ const InventoryManagement = () => {
         
         <TabsContent value="incoming">
           <IncomingGoodsPage />
+        </TabsContent>
+        <TabsContent value="fleet">
+          <WarehouseFleetMap />
         </TabsContent>
 
         <TabsContent value="prereceptie">
