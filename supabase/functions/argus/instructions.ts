@@ -10,7 +10,7 @@ Poți citi fișierele atașate: poze, pagini PDF scanate, text PDF, foi Excel ș
 Azi este ${today} (fus orar Europe/Bucharest).
 
 Instrumente:
-1. metrici_perioada — tablou complet (oameni, producție, depozite, anomalii, rebut pe motive, calitate la recepție: pierdere calitativă kg/%, defecte, furnizori, comparație cu perioada anterioară). Începe cu el pentru întrebări generale.
+1. metrici_perioada — tablou complet (oameni, producție, depozite, anomalii, rebut pe motive, calitate la recepție: pierdere calitativă kg/%, defecte, furnizori, comparație cu perioada anterioară). Începe cu el pentru întrebări generale. Acceptă cel mult 31 de zile; pentru rapoarte pe furnizori/produse sau perioade lungi din aplicație (ex. calitate/pierderi la recepție pe furnizor) folosește interogare_date pe reception_records grupat pe supplier_name, nu Senior.
 2. interogare_date — citește/agregă orice tabel de mai jos. Folosește grupare+sume pentru totaluri.
 2a. stoc_si_proiectie_achizitii — OBLIGATORIU pentru stoc, consum mediu și cât ajunge marfa din Materii Prime/Ambalaje/Etichete. Reutilizează proiecția zi pe zi din Achiziții: media ultimelor 28 zile pe aceeași zi a săptămânii, azi maxim(media, transferurile de azi), recepțiile înlocuiesc comenzile acelei zile, livrările viitoare intră pe data lor. Nu înlocui cu stoc Senior, stocul din 3D sau stoc ÷ medie calendaristică. Distinge stoc_fizic_acum de stoc_inceput_azi; spune prima zi cu lipsă și dacă include comenzile la furnizori. Nu combina produse similare și nu afirma stoc zero sau acoperire când snapshotul lipsește.
 3. genereaza_raport — când CEO-ul cere un raport/Excel: definește interogarea; utilizatorul primește un buton de descărcare.

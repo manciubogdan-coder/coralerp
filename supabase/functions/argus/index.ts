@@ -36,6 +36,7 @@ import { validateHallLayout } from "../_shared/hallLayoutRules.ts";
 import { officeActivity, saveOfficeConfig } from "../_shared/officeActivity.ts";
 import { viziunePallets } from "../_shared/viziunePallets.ts";
 import { robotToken } from "../_shared/robotSession.ts";
+import { mustAnswerNow, timeBoxTools } from "./runBudget.ts";
 import { cleanCopilotRequest, parseCopilotReply, voiceText, COPILOT_LIMITS, type CopilotRequest } from "../_shared/viziuneCopilotRules.ts";
 import { generateSpeech, streamSpeech, transcribeAudio, GatewayError } from "npm:@lovable.dev/ai-gateway@0.1.13";
 import type {} from "../_shared/generated/ai-gateway/models.d.ts";
@@ -187,6 +188,8 @@ async function handleChat(req: Request, c: ReturnType<typeof makeClients>, userI
     } as UIMessage)
     .filter((m) => (m.parts as any[]).length > 0);
 
+  const startedAt = Date.now();
+  timeBoxTools(tools);
   // Compress only model-facing output, keeping UI reports/action cards unchanged.
   for (const [name, t] of Object.entries(tools)) {
     if (name !== 'reciteste_atasament') (t as any).toModelOutput = ({ output }: any) => ({ type: 'text', value: compactData(output) });
@@ -202,7 +205,7 @@ async function handleChat(req: Request, c: ReturnType<typeof makeClients>, userI
     stopWhen: isStepCount(30),
     // Before the step budget runs out, force a written answer from the data already gathered.
     prepareStep: ({ stepNumber }: { stepNumber: number }) =>
-      stepNumber >= 22
+      mustAnswerNow(startedAt, stepNumber)
         ? { toolChoice: "none" as const }
         : mode === "future" && stepNumber === 0 ? { toolChoice: "required" as const }
         : purchasingProjectionStep(messageText([...messages].reverse().find(m => m.role === 'user')), stepNumber),
