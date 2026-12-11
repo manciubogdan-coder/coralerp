@@ -6,11 +6,11 @@ Deno.test("slow tool returns an error instead of hanging", async () => {
   await new Promise((res) => setTimeout(res, 250));
 });
 Deno.test("answer forced after the deadline", () => {
-  assertEquals(mustAnswerNow(0, 3, 149_000), false);
-  assertEquals(mustAnswerNow(0, 3, 150_000), true);
-  assertEquals(mustAnswerNow(0, 22, 1), true);
+  assertEquals(mustAnswerNow(0, 3, 329_000), false);
+  assertEquals(mustAnswerNow(0, 3, 330_000), true);
+  assertEquals(mustAnswerNow(0, 28, 1), true);
 });
-Deno.test("period overview limited to 31 days", () => {
-  assertEquals(periodTooLong("2026-11-11", "2026-12-11"), false);
+Deno.test("period overview limited to 92 days", () => {
+  assertEquals(periodTooLong("2026-09-11", "2026-12-11"), false);
   assertEquals(periodTooLong("2026-01-01", "2026-12-11"), true);
 });

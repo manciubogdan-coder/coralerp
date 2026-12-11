@@ -73,7 +73,7 @@ export function readTools(c: ReturnType<typeof makeClients>, threadId = "", mess
       }),
       execute: async ({ de_la, pana_la }) => {
         if (!DAY_RE.test(de_la) || !DAY_RE.test(pana_la)) return { eroare: "Date invalide" };
-        if (periodTooLong(de_la, pana_la)) return { eroare: "metrici_perioada acceptă cel mult 31 de zile. Pentru perioade lungi folosește interogare_date cu grupare (ex. reception_records grupat pe supplier_name, cu sume pe cantități), fără să mai chemi acest tablou." };
+        if (periodTooLong(de_la, pana_la)) return { eroare: "metrici_perioada acceptă cel mult 92 de zile. Pentru perioade lungi folosește interogare_date cu grupare (ex. reception_records grupat pe supplier_name, cu sume pe cantități), fără să mai chemi acest tablou." };
         try { const o: any = await overviewWithTrend(c, de_la, pana_la); o.calitate.probleme = o.calitate.probleme.slice(0, 60).map(({ poze, ...x }: any) => ({ ...x, poze: poze.length })); for (const k of Object.keys(o.depozite)) delete o.depozite[k].lista; o.rebut.inregistrari = o.rebut.inregistrari.slice(0, 60); return o; } catch (e) { return { eroare: String((e as Error).message) }; }
       },
     }),
