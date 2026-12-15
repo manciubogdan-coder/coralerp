@@ -570,7 +570,10 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
 
       result.sort((a, b) => a.diff - b.diff);
       // Ambalaje/etichete: doar produsele din depozitul respectiv, nu ingredientele din rețete.
-      setRows(inventoryType === "materii-prime" ? result : result.filter((r) => r.matched));
+      const nextRows = inventoryType === "materii-prime" ? result : result.filter((r) => r.matched);
+      // Saved here, not only on render: the user may switch to Istoric comenzi before this load finishes.
+      rememberProjectionOrder(nextRows, inventoryType);
+      setRows(nextRows);
     } catch (e) {
       console.error("[ClientOrdersForecast]", e);
       toast({ title: "Eroare la calculul necesarului", variant: "destructive" });

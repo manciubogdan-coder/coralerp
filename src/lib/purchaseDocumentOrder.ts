@@ -6,6 +6,12 @@ const normalize = (value: string) => value.trim().toLowerCase().normalize('NFD')
 const key = (product: Product) => normalize(product.name);
 const storageKey = (type: string) => `purchase-document-order-v1:${type}`;
 const snapshots = new Map<string, string[]>();
+const browserStores = (): Storage[] => {
+  const stores: Storage[] = [];
+  try { if (typeof localStorage !== 'undefined') stores.push(localStorage); } catch { /* blocked storage */ }
+  try { if (typeof sessionStorage !== 'undefined') stores.push(sessionStorage); } catch { /* blocked storage */ }
+  return stores;
+};
 
 /** Preserve the projection's within-group order (which depends on live stock). */
 export function projectionProductOrder<T extends Product>(products: T[], type: string): T[] {
@@ -20,19 +26,23 @@ export function rememberProjectionOrder(products: Product[], type: string): void
   if (!products.length) return;
   const order = projectionProductOrder(products, type).map(key);
   snapshots.set(type, order);
-  try { sessionStorage.setItem(storageKey(type), JSON.stringify(order)); } catch { /* memory works without browser storage */ }
+  // localStorage survives reloads and other tabs: Istoric comenzi can be opened before the projection finishes loading.
+  for (const store of browserStores()) { try { store.setItem(storageKey(type), JSON.stringify(order)); } catch { /* memory works without browser storage */ } }
 }
 
 /** Sort a copy, leaving order quantities, supplier grouping and dates untouched. */
 export function orderDocumentProducts<T>(items: T[], productOf: (item: T) => Product, type = 'materii-prime'): T[] {
   let snapshot = snapshots.get(type);
   if (!snapshot) {
-    try {
-      const saved: unknown = JSON.parse(sessionStorage.getItem(storageKey(type)) || 'null');
-      if (Array.isArray(saved) && saved.every(value => typeof value === 'string')) {
-        snapshot = saved.map(value => normalize(value.split('|')[0]));
-      }
-    } catch { /* no current projection: preserve within-group input order */ }
+    for (const store of browserStores()) {
+      try {
+        const saved: unknown = JSON.parse(store.getItem(storageKey(type)) || 'null');
+        if (Array.isArray(saved) && saved.every(value => typeof value === 'string')) {
+          snapshot = saved.map(value => normalize(value.split('|')[0]));
+          break;
+        }
+      } catch { /* no current projection: preserve within-group input order */ }
+    }
   }
   const ranks = new Map<string, number>();
   (snapshot || []).forEach((value, index) => { if (!ranks.has(value)) ranks.set(value, index); });
