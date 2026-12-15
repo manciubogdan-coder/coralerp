@@ -24,7 +24,7 @@ import { PACK_TYPES, packGroupOf, palletsFor, summarizePallets } from '@/lib/for
 import ConsumptionSourcesDialog, { type ConsumptionSource } from './ConsumptionSourcesDialog';
 import StockGapDialog from './StockGapDialog';
 import TruckComposer from './TruckComposer';
-import { rememberProjectionOrder } from '@/lib/purchaseDocumentOrder';
+import { isListTail, rememberProjectionOrder } from '@/lib/purchaseDocumentOrder';
 import { arrivalFor, arrivalDayForOrders, dailyPlan, type DailyPlanStep } from '@/lib/achizitii/truckBuilder';
 import { loadProductionUsage } from '@/lib/productionUsage';
 import type { ProductionUsage } from '@/lib/forecastReconciliation';
@@ -568,7 +568,8 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
         };
       });
 
-      result.sort((a, b) => a.diff - b.diff);
+      // Produsele cerute de utilizator (Lolo Biondo, Test, Test2) stau mereu la finalul listei.
+      result.sort((a, b) => (isListTail(a.name) ? 1 : 0) - (isListTail(b.name) ? 1 : 0) || a.diff - b.diff);
       // Ambalaje/etichete: doar produsele din depozitul respectiv, nu ingredientele din rețete.
       const nextRows = inventoryType === "materii-prime" ? result : result.filter((r) => r.matched);
       // Saved here, not only on render: the user may switch to Istoric comenzi before this load finishes.

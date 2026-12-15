@@ -4,6 +4,9 @@ type Product = { name: string; unit?: string | null; group?: string };
 const normalize = (value: string) => value.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
 // Unit labels differ between projection and historical orders; they are not product identity.
 const key = (product: Product) => normalize(product.name);
+/** Products the owner wants at the end of every projection list and document. */
+const LIST_TAIL = new Set(['lolobiondo', 'test', 'test2']);
+export const isListTail = (name: string) => LIST_TAIL.has(normalize(name));
 const storageKey = (type: string) => `purchase-document-order-v1:${type}`;
 const snapshots = new Map<string, string[]>();
 const browserStores = (): Storage[] => {
@@ -47,5 +50,5 @@ export function orderDocumentProducts<T>(items: T[], productOf: (item: T) => Pro
   const ranks = new Map<string, number>();
   (snapshot || []).forEach((value, index) => { if (!ranks.has(value)) ranks.set(value, index); });
   const grouped = projectionProductOrder(items.map(item => ({ ...productOf(item), item })), type);
-  return grouped.sort((a, b) => (ranks.get(key(a)) ?? Infinity) - (ranks.get(key(b)) ?? Infinity)).map(p => p.item);
+  return grouped.sort((a, b) => (isListTail(a.name) ? 1 : 0) - (isListTail(b.name) ? 1 : 0) || (ranks.get(key(a)) ?? Infinity) - (ranks.get(key(b)) ?? Infinity)).map(p => p.item);
 }
