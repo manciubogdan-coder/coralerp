@@ -4,6 +4,7 @@ import { format } from "date-fns";
 import { palletsFor, summarizePallets } from "./forecastGroups";
 import { PURCHASE_ORDER_COMPANY, generatePurchaseOrderNumber, documentDeliveryDate, shiftsDeliveryDateForDocument } from "./purchaseOrderIdentity";
 import type { PurchaseOrderData, PurchaseOrderItem } from "./purchaseOrderIdentity";
+import { orderDocumentProducts } from './purchaseDocumentOrder';
 
 const A4: [number, number] = [595.28, 841.89];
 const MARGIN = 42;
@@ -231,8 +232,10 @@ export async function buildPurchaseOrderPdf(
   orderNumber = generatePurchaseOrderNumber(),
   language: PdfLanguage = "ro",
   shift = true,
+  inventoryType = 'materii-prime',
 ): Promise<{ bytes: Uint8Array; orderNumber: string; orderDate: Date }> {
   if (!data.items.length) throw new Error("Comanda nu conține articole.");
+  data = { ...data, items: orderDocumentProducts(data.items, item => ({ name: item.product_name, unit: item.unit }), inventoryType) };
   const copy = PURCHASE_ORDER_PDF_COPY[language];
   const document = await PDFDocument.create();
   document.registerFontkit(fontkit);
@@ -309,7 +312,7 @@ export async function preparePurchaseOrdersPdf(orders: PurchaseOrderData[], lang
   const assets = await loadPurchaseOrderPdfAssets();
   const generated = [] as { bytes: Uint8Array; orderNumber: string; orderDate: Date; supplier: string }[];
   for (const order of orders) {
-    const result = await buildPurchaseOrderPdf(order, assets, generatePurchaseOrderNumber(), language, shift);
+    const result = await buildPurchaseOrderPdf(order, assets, generatePurchaseOrderNumber(), language, shift, inventoryType);
     generated.push({ ...result, supplier: order.supplier_name });
   }
   const orderNumbers = generated.map((order) => order.orderNumber);

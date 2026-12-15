@@ -24,6 +24,7 @@ import { PACK_TYPES, packGroupOf, palletsFor, summarizePallets } from '@/lib/for
 import ConsumptionSourcesDialog, { type ConsumptionSource } from './ConsumptionSourcesDialog';
 import StockGapDialog from './StockGapDialog';
 import TruckComposer from './TruckComposer';
+import { rememberProjectionOrder } from '@/lib/purchaseDocumentOrder';
 import { arrivalFor, arrivalDayForOrders, dailyPlan, type DailyPlanStep } from '@/lib/achizitii/truckBuilder';
 import { loadProductionUsage } from '@/lib/productionUsage';
 import type { ProductionUsage } from '@/lib/forecastReconciliation';
@@ -579,6 +580,9 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
   };
 
   useEffect(() => { onRows?.(rows); }, [rows, onRows]);
+  useEffect(() => {
+    if (mode === 'live') rememberProjectionOrder(rows, inventoryType);
+  }, [rows, inventoryType, mode]);
   useEffect(() => { setSuggestedWeekKey(null); }, [inventoryType]);
 
   useEffect(() => {
