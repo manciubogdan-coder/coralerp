@@ -581,7 +581,7 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
 
   useEffect(() => { onRows?.(rows); }, [rows, onRows]);
   useEffect(() => {
-    if (mode === 'live') rememberProjectionOrder(rows, inventoryType);
+    rememberProjectionOrder(rows, inventoryType);
   }, [rows, inventoryType, mode]);
   useEffect(() => { setSuggestedWeekKey(null); }, [inventoryType]);
 

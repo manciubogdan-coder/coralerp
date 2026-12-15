@@ -2,6 +2,18 @@ import { describe, expect, it } from 'vitest';
 import { orderDocumentProducts, rememberProjectionOrder } from '@/lib/purchaseDocumentOrder';
 
 describe('Document order matches daily projection', () => {
+  it('matches historical unit labels and punctuation without losing the projection rank', () => {
+    rememberProjectionOrder([{name:'Baby Spanac',unit:'kg'}, {name:'Rucola',unit:'kg'}], 'materii-prime');
+    const items = [{name:'Rucola',unit:'KG'}, {name:'BABY-SPANAC',unit:'buc'}];
+    expect(orderDocumentProducts(items, p => p).map(p => p.name)).toEqual(['BABY-SPANAC', 'Rucola']);
+  });
+
+  it('keeps global product order across alternating suppliers in a country manifest', () => {
+    rememberProjectionOrder([{name:'Spanac Mare'}, {name:'Rucola'}, {name:'Valeriana'}, {name:'Busuioc'}], 'materii-prime');
+    const lines = [{name:'Busuioc',supplier:'B'}, {name:'Valeriana',supplier:'A'}, {name:'Rucola',supplier:'B'}, {name:'Spanac Mare',supplier:'A'}];
+    expect(orderDocumentProducts(lines, p => p).map(p => `${p.name}:${p.supplier}`)).toEqual(['Spanac Mare:A', 'Rucola:B', 'Valeriana:A', 'Busuioc:B']);
+  });
+
   it('keeps the actual projection order within Salate, then Aromate, then vegetables', () => {
     const rows = [{name:'Busuioc',unit:'kg'}, {name:'Spanac Mare',unit:'kg'}, {name:'Rucola',unit:'kg'}, {name:'Morcov',unit:'kg'}];
     rememberProjectionOrder(rows, 'materii-prime');
