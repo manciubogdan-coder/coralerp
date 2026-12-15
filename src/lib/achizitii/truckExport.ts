@@ -2,6 +2,7 @@
 import XLSX from 'xlsx-js-style';
 import { isoWeekday } from './truckRadar';
 import type { TruckLine } from './truckBuilder';
+import { orderDocumentProducts } from '../purchaseDocumentOrder';
 
 const WD = ['Lu', 'Ma', 'Mi', 'Jo', 'Vi', 'Sâ', 'Du'];
 const label = (d: string) => `${WD[isoWeekday(d) - 1]} ${d.slice(8, 10)}.${d.slice(5, 7)}`;
@@ -13,6 +14,7 @@ const border = { top: { style: 'thin', color: { rgb: 'BFBFBF' } }, bottom: { sty
 const font = { name: 'Arial', sz: 10 };
 
 export function truckSheet(t: TruckSheet) {
+  t = { ...t, lines: orderDocumentProducts(t.lines, (l) => l) };
   const head = ['Produs', 'Tip', 'Pentru producția din', 'Comandat deja', 'De comandat', 'Total cantitate', 'Cantitate/palet', 'Paleți', 'UM'];
   const aoa: any[][] = [
     [`Camion ${label(t.day)} · pentru ${t.covers}`],

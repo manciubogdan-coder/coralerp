@@ -4,6 +4,7 @@ import { ro } from 'date-fns/locale';
 import { palletsFor, summarizePallets } from './forecastGroups';
 import { PURCHASE_ORDER_COMPANY, generatePurchaseOrderNumber, documentDeliveryDate, shiftsDeliveryDateForDocument } from './purchaseOrderIdentity';
 import type { PurchaseOrderData, PurchaseOrderItem } from './purchaseOrderIdentity';
+import { orderDocumentProducts } from './purchaseDocumentOrder';
 
 export type { PurchaseOrderData, PurchaseOrderItem } from './purchaseOrderIdentity';
 
@@ -15,7 +16,9 @@ const palletsOfItem = (item: PurchaseOrderItem): number | null => {
 };
 
 /** One purchase order sheet (same layout for single and multi-supplier exports). */
-export const buildPurchaseOrderSheet = (data: PurchaseOrderData, shift = true) => {
+export const buildPurchaseOrderSheet = (data: PurchaseOrderData, shift = true, inventoryType = 'materii-prime') => {
+  // Same product order as the daily projection and the PDF.
+  data = { ...data, items: orderDocumentProducts(data.items, item => ({ name: item.product_name, unit: item.unit }), inventoryType) };
   const orderNumber = generatePurchaseOrderNumber();
   const orderDate = data.order_date || new Date();
   
@@ -150,7 +153,7 @@ export const buildPurchaseOrderSheet = (data: PurchaseOrderData, shift = true) =
 };
 
 export const exportPurchaseOrder = (data: PurchaseOrderData, inventoryType: string) => {
-  const { ws, orderNumber, orderDate } = buildPurchaseOrderSheet(data, shiftsDeliveryDateForDocument(inventoryType));
+  const { ws, orderNumber, orderDate } = buildPurchaseOrderSheet(data, shiftsDeliveryDateForDocument(inventoryType), inventoryType);
   const wb = XLSX.utils.book_new();
   wb.Props = { Title: `Comandă Achiziție - ${data.supplier_name}`, Author: COMPANY_INFO.name, Company: COMPANY_INFO.name };
   XLSX.utils.book_append_sheet(wb, ws, "Comandă");
@@ -175,7 +178,7 @@ export const exportPurchaseOrders = (orders: PurchaseOrderData[], filename: stri
   wb.Props = { Title: filename, Author: COMPANY_INFO.name, Company: COMPANY_INFO.name };
   const used = new Set<string>();
   const numbers = orders.map((o) => {
-    const { ws, orderNumber } = buildPurchaseOrderSheet(o, shift);
+    const { ws, orderNumber } = buildPurchaseOrderSheet(o, shift, inventoryType);
     const base = (o.supplier_name.replace(/[\\/?*[\]:]/g, " ").trim() || "Furnizor").slice(0, 28);
     let name = base; for (let i = 2; used.has(name.toLowerCase()); i++) name = `${base.slice(0, 26)} ${i}`;
     used.add(name.toLowerCase());
