@@ -22,14 +22,15 @@ interface Props {
   busy?: boolean;
   label?: string;
   size?: ButtonProps["size"];
+  icon?: React.ElementType;
 }
 
 /** Lets the buyer choose the supplier's language for each individual PDF export. */
-const PdfLanguageMenu: React.FC<Props> = ({ onSelect, disabled = false, busy = false, label = "PDF", size }) => (
+const PdfLanguageMenu: React.FC<Props> = ({ onSelect, disabled = false, busy = false, label = "PDF", size, icon: Icon = FileText }) => (
   <DropdownMenu>
     <DropdownMenuTrigger asChild>
       <Button variant="outline" size={size} disabled={disabled || busy} onClick={(event) => event.stopPropagation()}>
-        {busy ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <FileText className="h-4 w-4 mr-2" />}
+        {busy ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Icon className="h-4 w-4 mr-2" />}
         {label}<ChevronDown className="h-3.5 w-3.5 ml-1" />
       </Button>
     </DropdownMenuTrigger>

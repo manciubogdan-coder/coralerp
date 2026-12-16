@@ -5,6 +5,7 @@ import { palletsFor, summarizePallets } from './forecastGroups';
 import { PURCHASE_ORDER_COMPANY, generatePurchaseOrderNumber, documentDeliveryDate, shiftsDeliveryDateForDocument } from './purchaseOrderIdentity';
 import type { PurchaseOrderData, PurchaseOrderItem } from './purchaseOrderIdentity';
 import { orderDocumentProducts } from './purchaseDocumentOrder';
+import { documentProductName, type DocumentLanguage } from './achizitii/productTranslations';
 
 export type { PurchaseOrderData, PurchaseOrderItem } from './purchaseOrderIdentity';
 
@@ -16,7 +17,7 @@ const palletsOfItem = (item: PurchaseOrderItem): number | null => {
 };
 
 /** One purchase order sheet (same layout for single and multi-supplier exports). */
-export const buildPurchaseOrderSheet = (data: PurchaseOrderData, shift = true, inventoryType = 'materii-prime') => {
+export const buildPurchaseOrderSheet = (data: PurchaseOrderData, shift = true, inventoryType = 'materii-prime', language: DocumentLanguage = 'ro') => {
   // Same product order as the daily projection and the PDF.
   data = { ...data, items: orderDocumentProducts(data.items, item => ({ name: item.product_name, unit: item.unit }), inventoryType) };
   const orderNumber = generatePurchaseOrderNumber();
@@ -75,7 +76,7 @@ export const buildPurchaseOrderSheet = (data: PurchaseOrderData, shift = true, i
     sheetData.push([
       index + 1,
       item.product_code || "-",
-      item.product_name,
+      documentProductName(item.product_name, language),
       item.quantity,
       item.unit,
       pal === null ? "-" : pal,
@@ -152,8 +153,8 @@ export const buildPurchaseOrderSheet = (data: PurchaseOrderData, shift = true, i
   return { ws, orderNumber, orderDate };
 };
 
-export const exportPurchaseOrder = (data: PurchaseOrderData, inventoryType: string) => {
-  const { ws, orderNumber, orderDate } = buildPurchaseOrderSheet(data, shiftsDeliveryDateForDocument(inventoryType), inventoryType);
+export const exportPurchaseOrder = (data: PurchaseOrderData, inventoryType: string, language: DocumentLanguage = 'ro') => {
+  const { ws, orderNumber, orderDate } = buildPurchaseOrderSheet(data, shiftsDeliveryDateForDocument(inventoryType), inventoryType, language);
   const wb = XLSX.utils.book_new();
   wb.Props = { Title: `Comandă Achiziție - ${data.supplier_name}`, Author: COMPANY_INFO.name, Company: COMPANY_INFO.name };
   XLSX.utils.book_append_sheet(wb, ws, "Comandă");

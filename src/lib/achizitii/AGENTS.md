@@ -7,3 +7,4 @@
 - Purchasing transport origins are shared server-only supplier overrides via validated purchasing Argus actions; country transport plans partition precomputed global shortfalls, not stock inputs, and manifests/PDF use the same pallet grouping. Why: foreign loads must not inflate Italian trucks or duplicate demand.
 
 - Forecast supplier-order editing uses one warehouse-scoped dialog that reloads the selected row and compare-and-set saves its editable fields before refreshing the projection. Why: edit the real order without overwriting concurrent changes or crossing warehouses.
+- Translated product names for supplier documents come only from `productTranslations.ts` (`documentProductName`), applied at print time in the order PDF, order Excel and manifest; pallets, ordering and saving always use the original name. Why: one dictionary, and a translated name must never change quantities or stored data.

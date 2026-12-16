@@ -346,7 +346,7 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ inventoryType }) => {
     const order = { supplier_name: supplierName, items, order_date: new Date() };
 
     if (output === "excel") {
-      const orderNumber = exportPurchaseOrder(order, inventoryType);
+      const orderNumber = exportPurchaseOrder(order, inventoryType, pdfLanguage);
       toast({ title: `Comandă ${orderNumber} exportată pentru ${supplierName}` });
       return;
     }
@@ -676,14 +676,12 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ inventoryType }) => {
                         </div>
                       </div>
                       <div className="flex flex-wrap items-center justify-end gap-2">
-                        <Button
+                        <PdfLanguageMenu
                           size="sm"
-                          variant="outline"
-                          onClick={(e) => { e.stopPropagation(); handleExportSupplier(group, "excel"); }}
-                        >
-                          <FileSpreadsheet className="h-4 w-4 mr-1" />
-                          Excel
-                        </Button>
+                          label="Excel"
+                          icon={FileSpreadsheet}
+                          onSelect={(language) => handleExportSupplier(group, "excel", language)}
+                        />
                         <PdfLanguageMenu
                           size="sm"
                           busy={preparingPdf === group.supplier_name}

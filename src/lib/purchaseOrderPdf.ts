@@ -27,6 +27,7 @@ const COLORS = {
   white: rgb(1, 1, 1),
 };
 
+import { documentProductName } from "./achizitii/productTranslations";
 export type PdfLanguage = "ro" | "it" | "en";
 
 export const PURCHASE_ORDER_PDF_COPY = {
@@ -180,8 +181,8 @@ function logoWidthForHeight(width: number, height: number, targetHeight: number)
   return (width / height) * targetHeight;
 }
 
-function itemRowHeight(item: PurchaseOrderItem, fonts: Fonts): number {
-  const names = wrapText(item.product_name, fonts.regular, 8.6, COLUMN_WIDTHS[2] - 12);
+function itemRowHeight(item: PurchaseOrderItem, fonts: Fonts, shownName = item.product_name): number {
+  const names = wrapText(shownName, fonts.regular, 8.6, COLUMN_WIDTHS[2] - 12);
   const codes = wrapText(item.product_code || "—", fonts.regular, 8, COLUMN_WIDTHS[1] - 12);
   return Math.max(29, Math.max(names.length, codes.length) * 11 + 13);
 }
@@ -195,13 +196,14 @@ function drawItemRow(
   earliestDelivery: Date,
   fonts: Fonts,
   shift: boolean,
+  shownName = item.product_name,
 ) {
   page.drawRectangle({ x: MARGIN, y: top - height, width: CONTENT_WIDTH, height, color: index % 2 ? COLORS.alternate : COLORS.white });
   page.drawLine({ start: { x: MARGIN, y: top - height }, end: { x: A4[0] - MARGIN, y: top - height }, thickness: 0.55, color: COLORS.line });
   const baseline = top - 18;
   page.drawText(String(index + 1), { x: COLUMN_STARTS[0] + 6, y: baseline, font: fonts.regular, size: 8.3, color: COLORS.muted });
   drawLines(page, wrapText(item.product_code || "—", fonts.regular, 8, COLUMN_WIDTHS[1] - 12), COLUMN_STARTS[1] + 6, baseline, fonts.regular, 8, COLORS.muted, 11);
-  drawLines(page, wrapText(item.product_name, fonts.regular, 8.6, COLUMN_WIDTHS[2] - 12), COLUMN_STARTS[2] + 6, baseline, fonts.regular, 8.6, COLORS.ink, 11);
+  drawLines(page, wrapText(shownName, fonts.regular, 8.6, COLUMN_WIDTHS[2] - 12), COLUMN_STARTS[2] + 6, baseline, fonts.regular, 8.6, COLORS.ink, 11);
   drawRight(page, numberText(item.quantity), COLUMN_STARTS[3] + COLUMN_WIDTHS[3] - 6, baseline, fonts.bold, 8.7);
   page.drawText(item.unit || "—", { x: COLUMN_STARTS[4] + 6, y: baseline, font: fonts.regular, size: 8.4, color: COLORS.muted });
   const pallets = palletsFor(item.product_name, item.quantity, item.unit);
@@ -261,12 +263,14 @@ export async function buildPurchaseOrderPdf(
   let page = document.addPage(A4);
   let y = drawFirstHeader(page, data, orderNumber, orderDate, earliestDelivery, shift, fonts, logo, copy);
   data.items.forEach((item, index) => {
-    const height = itemRowHeight(item, fonts);
+    // Translated for the supplier only on paper; pallets and ordering keep the original name.
+    const shownName = documentProductName(item.product_name, language);
+    const height = itemRowHeight(item, fonts, shownName);
     if (y - height < BOTTOM + 105) {
       page = document.addPage(A4);
       y = drawContinuationHeader(page, orderNumber, fonts, logo, copy);
     }
-    drawItemRow(page, item, index, y, height, earliestDelivery, fonts, shift);
+    drawItemRow(page, item, index, y, height, earliestDelivery, fonts, shift, shownName);
     y -= height;
   });
 

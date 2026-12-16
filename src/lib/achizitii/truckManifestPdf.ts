@@ -4,6 +4,7 @@ import { loadPurchaseOrderPdfAssets, purchaseOrderFilePart, type PdfLanguage, ty
 import { PURCHASE_ORDER_COMPANY } from '../purchaseOrderIdentity';
 import type { ManifestCountry } from './truckOrigins';
 import { orderDocumentProducts } from '../purchaseDocumentOrder';
+import { documentProductName } from './productTranslations';
 const ink=rgb(.075,.145,.125), green=rgb(.075,.29,.22), pale=rgb(.935,.965,.94), muted=rgb(.36,.43,.39);
 const COPY = {
  ro:{title:'MANIFEST DE ÎNCĂRCARE',arrival:'Sosire la sediul Coral Biogreens (descărcare)',supplier:'Furnizor',product:'Marfă / cod',qty:'Cantitate',pallets:'Paleți',total:'TOTAL PALEȚI',subtotal:'Subtotal furnizor',unknown:'articole fără normă de palet',proposal:'propus',ordered:'comandat'},
@@ -21,7 +22,7 @@ export async function buildTruckManifestPdf(groups: ManifestCountry[], day:strin
  for(const group of groups){newPage(group.country);const orderedLines=orderDocumentProducts(group.lines, l=>l);
   const header=()=>{page.drawRectangle({x:42,y:y-25,width:511,height:25,color:pale});text(copy.product,50,y-16,true);text(copy.supplier,265,y-16,true);text(copy.qty,405,y-16,true);text(copy.pallets,505,y-16,true);y-=31;};header();
   for(const l of orderedLines){
-   const names=wrap(`${l.name}${l.code?' · '+l.code:''}${l.proposed?' · '+copy.proposal:''}`,205);
+   const names=wrap(`${documentProductName(l.name,language)}${l.code?' · '+l.code:''}${l.proposed?' · '+copy.proposal:''}`,205);
    const supplier=wrap(l.supplier,130);
    const h=Math.max(28,Math.max(names.length,supplier.length)*12+8);
    if(y-h<65){newPage(group.country);header();}
