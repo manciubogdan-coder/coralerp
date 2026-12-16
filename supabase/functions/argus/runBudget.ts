@@ -25,9 +25,28 @@ export const MAX_SEGMENTS = 25;
 export const segmentOver = (startedAt: number, now = Date.now()) => now - startedAt >= SEGMENT_MS;
 export const PENDING_TEXT = "⏳ Analiza este mare și continuă în fundal. Răspunsul complet apare aici automat când e gata (poate dura mai multe minute); poți închide pagina.";
 
+/** Tools whose result the chat shows as a card (Excel download, action to confirm). */
+export const CARD_TOOLS = ["genereaza_raport", "propune_actiune"];
+
+/** Cards produced in a background segment, as chat parts built from the raw tool results (the saved model context only keeps a compressed copy). */
+export function cardParts(steps: any[]) {
+  return (steps ?? []).flatMap((s: any) => s?.toolResults ?? [])
+    .filter((r: any) => CARD_TOOLS.includes(r?.toolName) && r.output !== undefined)
+    .map((r: any) => ({ type: `tool-${r.toolName}`, toolCallId: r.toolCallId, state: "output-available", input: r.input, output: r.output }));
+}
+
+/** Adds the cards to the saved message, before the "continues in background" note, skipping ones already there. */
+export function withCards(m: any, cards: any[]) {
+  const parts = [...(m?.parts ?? [])];
+  const fresh = (cards ?? []).filter((c) => !parts.some((p: any) => p.toolCallId === c.toolCallId));
+  const at = parts.findIndex((p: any) => p.type === "text" && p.text === PENDING_TEXT);
+  parts.splice(at < 0 ? parts.length : at, 0, ...fresh);
+  return { ...m, parts };
+}
+
 /** Replaces the "continues in background" note with the full answer (or a clear failure) and clears the pending mark. */
-export function finalizeRunMessage(m: any, text: string, failed: string) {
-  const parts = (m?.parts ?? []).filter((p: any) => !(p.type === "text" && p.text === PENDING_TEXT));
+export function finalizeRunMessage(m: any, text: string, failed: string, cards: any[] = []) {
+  const parts = withCards(m, cards).parts.filter((p: any) => !(p.type === "text" && p.text === PENDING_TEXT));
   const { argusRun: _r, ...meta } = m?.metadata ?? {};
   if (text) parts.push({ type: "text", text });
   if (failed) return { ...m, parts: text ? parts : [...parts, { type: "text", text: `Nu am putut termina analiza: ${failed}` }], metadata: { ...meta, ...(text ? {} : { failed: true, error: failed }) } };

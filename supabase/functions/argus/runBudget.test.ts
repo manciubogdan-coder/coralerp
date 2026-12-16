@@ -1,5 +1,5 @@
 import { assertEquals } from "jsr:@std/assert@1";
-import { finalizeRunMessage, PENDING_TEXT, segmentOver, periodTooLong, withTimeout } from "./runBudget.ts";
+import { cardParts, withCards, finalizeRunMessage, PENDING_TEXT, segmentOver, periodTooLong, withTimeout } from "./runBudget.ts";
 Deno.test("slow tool returns an error instead of hanging", async () => {
   const r: any = await withTimeout(new Promise((res) => setTimeout(() => res(1), 200)), 20);
   assertEquals(typeof r.eroare, "string");
@@ -19,4 +19,18 @@ Deno.test("final answer replaces the background note", () => {
 Deno.test("period overview limited to 92 days", () => {
   assertEquals(periodTooLong("2026-09-11", "2026-12-11"), false);
   assertEquals(periodTooLong("2026-01-01", "2026-12-11"), true);
+});
+Deno.test("report and action cards made in the background reach the chat", () => {
+  const steps = [{ toolResults: [
+    { toolName: "interogare_date", toolCallId: "a", input: {}, output: { rows: 1 } },
+    { toolName: "genereaza_raport", toolCallId: "b", input: { titlu: "T" }, output: { url: "u" } },
+  ] }, { toolResults: [{ toolName: "propune_actiune", toolCallId: "c", input: {}, output: { id: "x" } }] }];
+  const cards = cardParts(steps);
+  assertEquals(cards.map((c: any) => [c.type, c.state, c.toolCallId]), [["tool-genereaza_raport", "output-available", "b"], ["tool-propune_actiune", "output-available", "c"]]);
+  const m = { role: "assistant", parts: [{ type: "text", text: PENDING_TEXT }], metadata: { argusRun: "r" } };
+  const mid = withCards(m, [cards[0]]);
+  assertEquals(mid.parts.map((p: any) => p.toolCallId ?? p.text), ["b", PENDING_TEXT]);
+  const done = finalizeRunMessage(mid, "Gata", "", cards);
+  assertEquals(done.parts.map((p: any) => p.toolCallId ?? p.text), ["b", "c", "Gata"]);
+  assertEquals(done.parts[0].output, { url: "u" });
 });

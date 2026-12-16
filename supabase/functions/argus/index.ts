@@ -37,7 +37,7 @@ import { validateHallLayout } from "../_shared/hallLayoutRules.ts";
 import { officeActivity, saveOfficeConfig } from "../_shared/officeActivity.ts";
 import { viziunePallets } from "../_shared/viziunePallets.ts";
 import { robotToken } from "../_shared/robotSession.ts";
-import { timeBoxTools, segmentOver, MAX_SEGMENTS, PENDING_TEXT, finalizeRunMessage } from "./runBudget.ts";
+import { timeBoxTools, segmentOver, MAX_SEGMENTS, PENDING_TEXT, finalizeRunMessage, cardParts, withCards } from "./runBudget.ts";
 import { cleanCopilotRequest, parseCopilotReply, voiceText, COPILOT_LIMITS, type CopilotRequest } from "../_shared/viziuneCopilotRules.ts";
 import { generateSpeech, streamSpeech, transcribeAudio, GatewayError } from "npm:@lovable.dev/ai-gateway@0.1.13";
 import type {} from "../_shared/generated/ai-gateway/models.d.ts";
@@ -283,10 +283,18 @@ async function continueRun(c: ReturnType<typeof makeClients>, runRow: any, o: { 
     const { error } = await c.cloud.from("argus_long_runs").update({ ...patch, updated_at: new Date().toISOString() }).eq("id", runRow.id);
     if (error) console.error("argus run update", error);
   };
-  let text = "", failed = "";
+  const readMessage = async () => (await c.cloud.from("argus_messages").select("id,message").eq("thread_id", runRow.thread_id).eq("sdk_id", runRow.message_id).maybeSingle()).data;
+  let text = "", failed = "", cards: any[] = [];
   try {
     const r = await generateText({ model: o.model, maxOutputTokens: 32000, instructions: o.instructionsText, maxRetries: 2, messages: o.messages, tools: o.tools, stopWhen: o.stopWhen } as any);
+    // Excel reports and actions to confirm made in this segment must reach the chat as cards, not only as model context.
+    cards = cardParts(r.steps as any[]);
     if (r.finishReason === "tool-calls" && runRow.segments < MAX_SEGMENTS) {
+      const mid = cards.length ? await readMessage() : null;
+      if (mid) {
+        const { error } = await c.cloud.from("argus_messages").update({ message: withCards(mid.message, cards) }).eq("id", mid.id);
+        if (error) console.error("argus run cards", error);
+      }
       await save({ steps: [...(runRow.steps ?? []), ...r.response.messages], segments: runRow.segments + 1 });
       await triggerContinue(runRow.id);
       return json({ continued: true });
@@ -305,9 +313,9 @@ async function continueRun(c: ReturnType<typeof makeClients>, runRow: any, o: { 
     }
     failed = friendlyError(e);
   }
-  const { data: row } = await c.cloud.from("argus_messages").select("id,message").eq("thread_id", runRow.thread_id).eq("sdk_id", runRow.message_id).maybeSingle();
+  const row = await readMessage();
   if (row) {
-    const { error } = await c.cloud.from("argus_messages").update({ message: finalizeRunMessage(row.message, text, failed) }).eq("id", row.id);
+    const { error } = await c.cloud.from("argus_messages").update({ message: finalizeRunMessage(row.message, text, failed, cards) }).eq("id", row.id);
     if (error) console.error("argus run message", error);
   }
   await c.cloud.from("argus_threads").update({ updated_at: new Date().toISOString() }).eq("id", runRow.thread_id);
