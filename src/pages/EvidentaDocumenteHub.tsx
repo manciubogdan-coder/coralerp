@@ -5,6 +5,7 @@ import { FileText, Package, Boxes, Tag } from "lucide-react";
 import { ForceInventoryType, type InventoryType } from "@/context/inventory-type";
 import ReceptionReport from "@/components/inventory/ReceptionReport";
 import ReceptionAnalyticsReport from "@/components/inventory/ReceptionAnalyticsReport";
+import AvizNirInvoiceReport from "@/components/inventory/AvizNirInvoiceReport";
 import BackToHubButton from "@/components/BackToHubButton";
 
 type DepotKey = "materii-prime" | "ambalaje" | "etichete";
@@ -18,6 +19,7 @@ const DEPOTS: { key: DepotKey; label: string; type: InventoryType; icon: typeof 
 const SUB_TABS = [
   { key: "receptie", label: "Recepție" },
   { key: "rapoarte", label: "Rapoarte" },
+  { key: "aviz-nir", label: "Aviz / NIR / facturat" },
 ] as const;
 
 type SubTabKey = (typeof SUB_TABS)[number]["key"];
@@ -34,7 +36,7 @@ const DepotPanel: React.FC<{ type: InventoryType }> = ({ type }) => {
   return (
     <ForceInventoryType type={type}>
       <Tabs value={sub} onValueChange={(v) => setSub(v as SubTabKey)} className="w-full">
-        <TabsList className="grid w-full grid-cols-2 mb-4">
+        <TabsList className="grid w-full grid-cols-3 mb-4">
           {SUB_TABS.map((t) => (
             <TabsTrigger key={t.key} value={t.key} className="text-xs sm:text-sm">
               {t.label}
@@ -54,6 +56,14 @@ const DepotPanel: React.FC<{ type: InventoryType }> = ({ type }) => {
           <Card>
             <CardContent className="p-4">
               <ReceptionAnalyticsReport />
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="aviz-nir">
+          <Card>
+            <CardContent className="p-4">
+              <AvizNirInvoiceReport />
             </CardContent>
           </Card>
         </TabsContent>
