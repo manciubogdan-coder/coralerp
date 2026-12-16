@@ -16,7 +16,6 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
-import { useInventoryType } from "@/context/inventory-type";
 import { useAvizNirReport } from "@/hooks/evidenta/useAvizNirReport";
 import {
   avizMinusNir, filterLines, groupByPartner, invoiceStatus, nirMinusInvoiced, receptionStatus, totalsByUnit,
@@ -27,24 +26,24 @@ import {
 const ALL = "__all__";
 const DASH = "—";
 const COLUMNS = [
-  "Partener", "Nr. document (aviz)", "Data recepției", "Nr. NIR", "Produs", "U.M.",
+  "Partener", "Aviz (serie și număr)", "Data avizului", "Nr. NIR", "Data NIR", "Produs", "U.M.",
   "Cantitate aviz", "Cantitate NIR", "Cantitate facturată", "Diferență aviz − NIR", "Rest nefacturat (NIR − facturat)",
   "Status recepție", "Status facturare", "Nr. factură", "Data facturii", "Observații",
 ] as const;
-const NUMERIC_FROM = 6;
-const NUMERIC_TO = 10;
+const NUMERIC_FROM = 7;
+const NUMERIC_TO = 11;
 
 const qty = (n: number | null) => (n == null ? DASH : n.toLocaleString("ro-RO", { minimumFractionDigits: 2, maximumFractionDigits: 3 }));
 const dayRo = (d: string | null) => (d ? `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}` : DASH);
 const cellNumber = (n: number | null) => (n == null ? DASH : Number(n.toFixed(3)));
 
 const lineCells = (l: AvizNirLine): (string | number)[] => [
-  l.partner || "Fără partener", l.documentNumber || DASH, dayRo(l.day), l.nirNumber ?? DASH, l.product, l.unit || DASH,
+  l.partner || "Fără partener", l.documentNumber || DASH, dayRo(l.day), l.nirNumber ?? DASH, dayRo(l.nirDay), l.product, l.unit || DASH,
   cellNumber(l.avizQty), cellNumber(l.nirQty), cellNumber(l.invoicedQty), cellNumber(avizMinusNir(l)), cellNumber(nirMinusInvoiced(l)),
   RECEPTION_STATUS_LABEL[receptionStatus(l)], INVOICE_STATUS_LABEL[invoiceStatus(l)], l.invoiceNumber || DASH, dayRo(l.invoiceDay), l.note,
 ];
 const totalCells = (label: string, t: UnitTotal): (string | number)[] => [
-  label, "", "", "", `${t.lines} ${t.lines === 1 ? "linie" : "linii"}${t.linesWithoutAviz ? `, ${t.linesWithoutAviz} fără cantitate pe aviz` : ""}`, t.unit,
+  label, "", "", "", "", `${t.lines} ${t.lines === 1 ? "linie" : "linii"}${t.linesWithoutAviz ? `, ${t.linesWithoutAviz} fără cantitate pe aviz` : ""}`, t.unit,
   Number(t.aviz.toFixed(3)), Number(t.nir.toFixed(3)), cellNumber(t.invoiced), Number(t.avizMinusNir.toFixed(3)), cellNumber(t.toInvoice), "", "", "", "", "",
 ];
 
@@ -56,7 +55,6 @@ const receptionTone: Record<ReceptionStatus, string> = {
 };
 
 const AvizNirInvoiceReport: React.FC = () => {
-  const { inventoryType } = useInventoryType();
   const [range, setRange] = useState<DateRange | undefined>({ from: startOfMonth(new Date()), to: new Date() });
   const [partner, setPartner] = useState(ALL);
   const [reception, setReception] = useState<ReceptionStatus | typeof ALL>(ALL);
@@ -65,7 +63,7 @@ const AvizNirInvoiceReport: React.FC = () => {
 
   const from = range?.from ? format(range.from, "yyyy-MM-dd") : "";
   const to = range?.to ? format(range.to, "yyyy-MM-dd") : "";
-  const { data, isLoading, isFetching, error, refetch } = useAvizNirReport(inventoryType, from, to);
+  const { data, isLoading, isFetching, error, refetch } = useAvizNirReport(from, to);
   const all = data ?? [];
 
   const partners = useMemo(() => [...new Set(all.map((l) => l.partner.trim() || "Fără partener"))].sort((a, b) => a.localeCompare(b, "ro")), [all]);
@@ -85,13 +83,13 @@ const AvizNirInvoiceReport: React.FC = () => {
     grand.forEach((t) => rows.push(totalCells("TOTAL RAPORT", t)));
     const head = [
       ["Avize intrare – aviz / NIR / facturat"],
-      [`Perioada (data recepției): ${dayRo(from)} – ${dayRo(to)}`],
-      ["Cantitatea facturată nu este înregistrată în aplicație; coloanele de facturare rămân necompletate."],
+      [`Perioada (data avizului): ${dayRo(from)} – ${dayRo(to)}`],
+      ["Sursa: Senior ERP — avize de intrare, cu NIR-urile și facturile legate de fiecare linie de aviz."],
       [],
       [...COLUMNS],
     ];
     const ws = XLSX.utils.aoa_to_sheet([...head, ...rows]);
-    ws["!cols"] = COLUMNS.map((_, i) => ({ wch: i === 0 || i === 4 ? 32 : i === 15 ? 28 : 18 }));
+    ws["!cols"] = COLUMNS.map((_, i) => ({ wch: i === 0 || i === 5 ? 32 : i === 16 ? 28 : 18 }));
     const bold = { font: { bold: true } };
     COLUMNS.forEach((_, c) => { const cell = ws[XLSX.utils.encode_cell({ r: head.length - 1, c })]; if (cell) cell.s = bold; });
     if (ws.A1) ws.A1.s = { font: { bold: true, sz: 14 } };
@@ -101,7 +99,7 @@ const AvizNirInvoiceReport: React.FC = () => {
     });
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Aviz - NIR - facturat");
-    XLSX.writeFile(wb, `avize-intrare-aviz-nir-facturat-${inventoryType}-${from}_${to}.xlsx`);
+    XLSX.writeFile(wb, `avize-intrare-aviz-nir-facturat-${from}_${to}.xlsx`);
   };
 
   const renderTotal = (label: string, t: UnitTotal, key: string, strong = false) => (
@@ -118,22 +116,22 @@ const AvizNirInvoiceReport: React.FC = () => {
     <div className="space-y-4">
       <div>
         <h2 className="text-lg font-semibold">Avize intrare – aviz / NIR / facturat</h2>
-        <p className="text-sm text-muted-foreground">Detaliat pe partener și document: cantitatea de pe documentul furnizorului, cantitatea recepționată (NIR) și cantitatea facturată.</p>
+        <p className="text-sm text-muted-foreground">Detaliat pe partener și document: cantitatea de pe avizul furnizorului, cantitatea recepționată (NIR) și cantitatea facturată, citite direct din Senior.</p>
       </div>
 
       <Alert>
         <Info className="h-4 w-4" />
-        <AlertTitle>Ce nu poate fi calculat din datele aplicației</AlertTitle>
+        <AlertTitle>Cum se citește raportul</AlertTitle>
         <AlertDescription className="space-y-1 text-sm">
-          <p><strong>Cantitatea facturată, numărul și data facturii</strong> apar cu „{DASH}”: facturile furnizorilor nu sunt înregistrate în aplicație și nu există o legătură salvată între aviz/NIR și factură. Statusul de facturare rămâne „{INVOICE_STATUS_LABEL.necunoscut}”.</p>
-          <p><strong>Data avizului</strong> nu este salvată; perioada și coloana de dată folosesc data recepției (NIR). Numărul documentului este cel introdus la recepție, fără a se ști dacă este aviz sau factură.</p>
-          <p><strong>Cantitatea de pe aviz</strong> apare cu „{DASH}” acolo unde nu a fost completată în raportul de recepție.</p>
+          <p>Fiecare rând este o linie dintr-un <strong>aviz de intrare din Senior</strong>, pentru toate gestiunile. Perioada se alege după data avizului.</p>
+          <p><strong>Cantitatea NIR</strong> și <strong>cantitatea facturată</strong> sunt cele legate în Senior de acea linie de aviz (NIR-ul și factura făcute din aviz). O factură introdusă separat, fără legătură cu avizul, nu apare aici, iar avizul rămâne „{INVOICE_STATUS_LABEL.nefacturat}”.</p>
+          <p>Documentele anulate nu sunt luate în calcul. Cantitățile negative sunt retururi sau corecții.</p>
         </AlertDescription>
       </Alert>
 
       <div className="flex flex-wrap items-end gap-3">
         <div className="space-y-1">
-          <Label className="text-xs text-muted-foreground">Perioadă (data recepției)</Label>
+          <Label className="text-xs text-muted-foreground">Perioadă (data avizului)</Label>
           <Popover>
             <PopoverTrigger asChild>
               <Button variant="outline" className={cn("justify-start text-left font-normal w-[260px]", !range && "text-muted-foreground")}>
@@ -164,7 +162,7 @@ const AvizNirInvoiceReport: React.FC = () => {
             <SelectTrigger><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value={ALL}>Toate</SelectItem>
-              {(Object.keys(RECEPTION_STATUS_LABEL) as ReceptionStatus[]).map((s) => <SelectItem key={s} value={s}>{RECEPTION_STATUS_LABEL[s]}</SelectItem>)}
+              {(Object.keys(RECEPTION_STATUS_LABEL) as ReceptionStatus[]).filter((s) => s !== "fara_document").map((s) => <SelectItem key={s} value={s}>{RECEPTION_STATUS_LABEL[s]}</SelectItem>)}
             </SelectContent>
           </Select>
         </div>
@@ -179,10 +177,10 @@ const AvizNirInvoiceReport: React.FC = () => {
           </Select>
         </div>
         <div className="space-y-1 min-w-[220px] flex-1">
-          <Label htmlFor="aviz-nir-search" className="text-xs text-muted-foreground">Caută document, NIR sau produs</Label>
+          <Label htmlFor="aviz-nir-search" className="text-xs text-muted-foreground">Caută aviz, NIR, factură sau produs</Label>
           <div className="relative">
             <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-            <Input id="aviz-nir-search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Număr document, număr NIR, produs" className="pl-8" />
+            <Input id="aviz-nir-search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Număr aviz, NIR, factură sau produs" className="pl-8" />
           </div>
         </div>
         <Button onClick={() => refetch()} disabled={isFetching || !from || !to}>
@@ -214,30 +212,32 @@ const AvizNirInvoiceReport: React.FC = () => {
               <TableRow><TableCell colSpan={COLUMNS.length} className="text-center py-8"><Loader2 className="h-5 w-5 animate-spin inline" /></TableCell></TableRow>
             ) : groups.length === 0 ? (
               <TableRow><TableCell colSpan={COLUMNS.length} className="text-center py-8 text-muted-foreground">
-                {!from || !to ? "Selectează perioada." : "Nu există documente pentru filtrele selectate."}
+                {!from || !to ? "Selectează perioada." : "Nu există avize pentru filtrele selectate."}
               </TableCell></TableRow>
             ) : groups.map((g) => (
               <React.Fragment key={g.partner}>
                 {g.lines.map((l) => {
                   const rs = receptionStatus(l);
+                  const is = invoiceStatus(l);
                   const diff = avizMinusNir(l);
                   return (
                     <TableRow key={l.key}>
                       <TableCell className="py-1.5 font-medium">{l.partner || "Fără partener"}</TableCell>
                       <TableCell className="py-1.5 whitespace-nowrap">{l.documentNumber || DASH}</TableCell>
                       <TableCell className="py-1.5 whitespace-nowrap">{dayRo(l.day)}</TableCell>
-                      <TableCell className="py-1.5">{l.nirNumber ?? DASH}</TableCell>
+                      <TableCell className="py-1.5 whitespace-nowrap">{l.nirNumber ?? DASH}</TableCell>
+                      <TableCell className="py-1.5 whitespace-nowrap">{dayRo(l.nirDay)}</TableCell>
                       <TableCell className="py-1.5">{l.product}</TableCell>
                       <TableCell className="py-1.5">{l.unit || DASH}</TableCell>
                       <TableCell className="py-1.5 text-right tabular-nums">{qty(l.avizQty)}</TableCell>
                       <TableCell className="py-1.5 text-right tabular-nums">{qty(l.nirQty)}</TableCell>
-                      <TableCell className="py-1.5 text-right tabular-nums text-muted-foreground">{qty(l.invoicedQty)}</TableCell>
+                      <TableCell className="py-1.5 text-right tabular-nums">{qty(l.invoicedQty)}</TableCell>
                       <TableCell className={cn("py-1.5 text-right tabular-nums", rs === "diferenta" && "font-semibold text-amber-600 dark:text-amber-400", rs === "lipsa" && "font-semibold text-destructive")}>{qty(diff)}</TableCell>
-                      <TableCell className="py-1.5 text-right tabular-nums text-muted-foreground">{qty(nirMinusInvoiced(l))}</TableCell>
+                      <TableCell className={cn("py-1.5 text-right tabular-nums", is !== "facturat" && "font-semibold text-amber-600 dark:text-amber-400")}>{qty(nirMinusInvoiced(l))}</TableCell>
                       <TableCell className="py-1.5"><Badge variant="outline" className={cn("whitespace-nowrap font-normal", receptionTone[rs])}>{RECEPTION_STATUS_LABEL[rs]}</Badge></TableCell>
-                      <TableCell className="py-1.5 whitespace-nowrap text-muted-foreground">{INVOICE_STATUS_LABEL[invoiceStatus(l)]}</TableCell>
-                      <TableCell className="py-1.5 text-muted-foreground">{l.invoiceNumber || DASH}</TableCell>
-                      <TableCell className="py-1.5 text-muted-foreground">{dayRo(l.invoiceDay)}</TableCell>
+                      <TableCell className="py-1.5"><Badge variant="outline" className={cn("whitespace-nowrap font-normal", is === "facturat" ? receptionTone.conform : receptionTone.diferenta)}>{INVOICE_STATUS_LABEL[is]}</Badge></TableCell>
+                      <TableCell className="py-1.5 whitespace-nowrap">{l.invoiceNumber || DASH}</TableCell>
+                      <TableCell className="py-1.5 whitespace-nowrap">{dayRo(l.invoiceDay)}</TableCell>
                       <TableCell className="py-1.5">{l.note}</TableCell>
                     </TableRow>
                   );
@@ -251,7 +251,7 @@ const AvizNirInvoiceReport: React.FC = () => {
           )}
         </Table>
       </Card>
-      <p className="text-xs text-muted-foreground">Totalurile sunt separate pe unitate de măsură. Liniile fără cantitate pe aviz nu intră în totalul „Cantitate aviz” și nici în diferență.</p>
+      <p className="text-xs text-muted-foreground">Totalurile sunt separate pe unitate de măsură. Încărcarea durează câteva secunde, pentru că datele se citesc direct din Senior.</p>
     </div>
   );
 };

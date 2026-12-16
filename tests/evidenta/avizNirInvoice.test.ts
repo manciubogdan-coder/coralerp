@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { assembleAvizLines } from "../../supabase/functions/_shared/avizNirRules";
 import { avizMinusNir, filterLines, groupByPartner, invoiceStatus, nirMinusInvoiced, receptionStatus, totalsByUnit, type AvizNirLine } from "@/lib/evidenta/avizNirInvoice";
 
 const line = (o: Partial<AvizNirLine>): AvizNirLine => ({
-  key: Math.random().toString(36), partner: "Furnizor A", documentNumber: "D1", day: "2026-01-10", nirNumber: 1, product: "Produs",
+  key: Math.random().toString(36), partner: "Furnizor A", documentNumber: "D1", day: "2026-01-10", nirNumber: "NIR 1", nirDay: "2026-01-10", product: "Produs",
   unit: "kg", avizQty: 100, nirQty: 100, invoicedQty: null, invoiceNumber: null, invoiceDay: null, missing: false, note: "", ...o,
 });
 
@@ -28,6 +29,9 @@ describe("aviz / NIR / facturat", () => {
     expect(invoiceStatus(line({ nirQty: 100, invoicedQty: 40 }))).toBe("partial");
     expect(invoiceStatus(line({ nirQty: 100, invoicedQty: 99.998 }))).toBe("facturat");
     expect(invoiceStatus(line({ nirQty: 100, invoicedQty: 100 }))).toBe("facturat");
+    // Negative delivery notes (returns) follow the same rule by size.
+    expect(invoiceStatus(line({ nirQty: -20, invoicedQty: -20 }))).toBe("facturat");
+    expect(invoiceStatus(line({ nirQty: -20, invoicedQty: -5 }))).toBe("partial");
   });
 
   it("never adds quantities with different units", () => {
@@ -62,5 +66,27 @@ describe("aviz / NIR / facturat", () => {
     expect(filterLines(rows, { search: "av-9" })).toHaveLength(1);
     expect(filterLines(rows, { invoice: "nefacturat" })).toHaveLength(0);
     expect(filterLines([], {})).toEqual([]);
+  });
+
+  it("takes NIR and invoiced quantities only from the links Senior holds for that delivery note line", () => {
+    const rows = [
+      { id: 1, partner: "Furnizor A", doc: "AVIZ 10", day: "2026-01-05", product: "Morcov", unit: "KG", q: 100 },
+      { id: 2, partner: "Furnizor A", doc: "AVIZ 10", day: "2026-01-05", product: "Țelină", unit: "KG", q: 40 },
+      { id: 3, partner: "Furnizor B", doc: "AVIZ 7", day: "2026-01-06", product: "Morcov", unit: "KG", q: 30 },
+    ];
+    const lines = assembleAvizLines(rows, [
+      { src: 1, kind: "nir", q: 100, doc: "NIR 5", day: "2026-01-05" },
+      { src: 1, kind: "invoice", q: 60, doc: "FF 1", day: "2026-01-20" },
+      { src: 1, kind: "invoice", q: 25, doc: "FF 2", day: "2026-01-28" },
+      { src: 2, kind: "nir", q: 40, doc: "NIR 5", day: "2026-01-05" },
+    ]);
+    expect(lines[0]).toMatchObject({ avizQty: 100, nirQty: 100, invoicedQty: 85, nirNumber: "NIR 5", invoiceNumber: "FF 1, FF 2", invoiceDay: "2026-01-28", missing: false });
+    expect(invoiceStatus(lines[0])).toBe("partial");
+    expect(nirMinusInvoiced(lines[0])).toBe(15);
+    // Same product from another supplier is not borrowed: no link, nothing received or invoiced.
+    expect(lines[1]).toMatchObject({ nirQty: 40, invoicedQty: 0, invoiceNumber: null });
+    expect(invoiceStatus(lines[1])).toBe("nefacturat");
+    expect(lines[2]).toMatchObject({ nirQty: 0, invoicedQty: 0, nirNumber: null, missing: true });
+    expect(receptionStatus(lines[2])).toBe("lipsa");
   });
 });

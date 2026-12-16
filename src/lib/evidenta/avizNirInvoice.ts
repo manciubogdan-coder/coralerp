@@ -1,28 +1,11 @@
 /**
  * Accounting report "Avize intrare – aviz / NIR / facturat": pure rules, no data access.
- * One row = one product line of a supplier document. Quantities that the data does not hold stay null
- * (shown as "—"); documents are never linked by product name, close dates or other guesses.
+ * One row = one product line of a supplier delivery note read from Senior. Quantities that the data does not
+ * hold stay null (shown as "—"); documents are never linked by product name, close dates or other guesses.
  */
 
-export interface AvizNirLine {
-  key: string;
-  partner: string;
-  /** Supplier document number typed at reception (delivery note or invoice; the type is not stored). */
-  documentNumber: string;
-  /** Bucharest day of the reception (yyyy-MM-dd); the date written on the supplier document is not stored. */
-  day: string;
-  nirNumber: number | null;
-  product: string;
-  unit: string;
-  avizQty: number | null;
-  nirQty: number | null;
-  invoicedQty: number | null;
-  invoiceNumber: string | null;
-  invoiceDay: string | null;
-  /** Goods on the document that never arrived (closed as "lipsă marfă"). */
-  missing: boolean;
-  note: string;
-}
+import type { AvizNirLine } from "../../../supabase/functions/_shared/avizNirRules";
+export type { AvizNirLine };
 
 /** Quantities are stored with at most 2–3 decimals; anything below this is rounding noise. */
 export const QTY_TOLERANCE = 0.005;
@@ -33,7 +16,7 @@ export type InvoiceStatus = "nefacturat" | "partial" | "facturat" | "necunoscut"
 export const RECEPTION_STATUS_LABEL: Record<ReceptionStatus, string> = {
   conform: "Recepționat conform",
   diferenta: "Diferență la recepție",
-  lipsa: "Marfă nesosită",
+  lipsa: "Fără NIR",
   fara_document: "Fără cantitate pe aviz",
 };
 export const INVOICE_STATUS_LABEL: Record<InvoiceStatus, string> = {
@@ -61,10 +44,11 @@ export function receptionStatus(l: Pick<AvizNirLine, "avizQty" | "nirQty" | "mis
   return Math.abs(diff) > QTY_TOLERANCE ? "diferenta" : "conform";
 }
 
+/** Compared by size, so negative delivery notes (returns, corrections) get the same statuses. */
 export function invoiceStatus(l: Pick<AvizNirLine, "nirQty" | "invoicedQty">): InvoiceStatus {
   if (!known(l.invoicedQty)) return "necunoscut";
-  if (l.invoicedQty <= QTY_TOLERANCE) return "nefacturat";
-  if (known(l.nirQty) && l.invoicedQty < l.nirQty - QTY_TOLERANCE) return "partial";
+  if (Math.abs(l.invoicedQty) <= QTY_TOLERANCE) return "nefacturat";
+  if (known(l.nirQty) && Math.abs(l.invoicedQty) < Math.abs(l.nirQty) - QTY_TOLERANCE) return "partial";
   return "facturat";
 }
 
@@ -132,6 +116,6 @@ export function filterLines(lines: AvizNirLine[], f: AvizNirFilters): AvizNirLin
     if (f.reception && receptionStatus(l) !== f.reception) return false;
     if (f.invoice && invoiceStatus(l) !== f.invoice) return false;
     if (!q) return true;
-    return [l.documentNumber, l.product, l.nirNumber != null ? String(l.nirNumber) : "", l.invoiceNumber || ""].some((v) => fold(v).includes(q));
+    return [l.documentNumber, l.product, l.nirNumber || "", l.invoiceNumber || ""].some((v) => fold(v).includes(q));
   });
 }

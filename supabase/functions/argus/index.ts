@@ -1,6 +1,7 @@
 import { corsHeaders as baseCors } from "npm:@supabase/supabase-js@2/cors";
 import { cleanTransportOrigin } from "../_shared/truckOriginRules.ts";
 import { returnsReport } from "./returnsReport.ts";
+import { avizNirReport } from "./avizNirReport.ts";
 import { qualityVision } from "./qualityVision.ts";
 import { requireQualityReader } from "../_shared/qualityVisionAccess.ts";
 import { createOpenAI } from "npm:@ai-sdk/openai@4";
@@ -645,7 +646,7 @@ Deno.serve(async (req) => {
     }
     const token = req.headers.get("x-app-token");
     const auth = action === 'horeca_groups_read' ? await requireHorecaReader(token, LEGACY_URL, LEGACY_ANON)
-      : action === 'quality_vision' ? await requireQualityReader(token, LEGACY_URL, LEGACY_ANON)
+      : action === 'quality_vision' || action === 'aviz_nir_report' ? await requireQualityReader(token, LEGACY_URL, LEGACY_ANON)
       : SALES_PRICING_ACTIONS.has(action) ? await requirePricing(token)
       : PURCHASING_RADAR_ACTIONS.has(action) ? await requirePurchasing(token) : await requireAdmin(token);
     if ("error" in auth) return json({ error: auth.error }, auth.status);
@@ -811,6 +812,11 @@ Deno.serve(async (req) => {
       case 'supplier_price_audit': {
         if (req.method !== 'POST') return json({ error: 'Metodă invalidă.' }, 405);
         try { return json(await supplierPriceAudit(c.cloud, await req.json())); }
+        catch (e) { return json({ error: (e as Error).message }, 400); }
+      }
+      case 'aviz_nir_report': {
+        if (req.method !== 'POST') return json({ error: 'Metodă invalidă.' }, 405);
+        try { return json(await avizNirReport(c.cloud, await req.json())); }
         catch (e) { return json({ error: (e as Error).message }, 400); }
       }
       case 'returns_report': {
