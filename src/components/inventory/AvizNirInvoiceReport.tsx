@@ -2,7 +2,7 @@ import React, { useMemo, useState } from "react";
 import { format, startOfMonth } from "date-fns";
 import { ro } from "date-fns/locale";
 import type { DateRange } from "react-day-picker";
-import { AlertTriangle, CalendarIcon, CheckCircle2, ChevronDown, ChevronRight, Clock, Download, FileWarning, Info, Loader2, Scale, Search } from "lucide-react";
+import { AlertTriangle, CalendarIcon, CheckCircle2, ChevronDown, ChevronRight, Clock, Download, FileWarning, Info, Loader2, Scale, Search, X } from "lucide-react";
 import * as XLSX from "xlsx-js-style";
 
 import { Button } from "@/components/ui/button";
@@ -25,6 +25,8 @@ import {
 } from "@/lib/evidenta/avizNirInvoice";
 
 const ALL = "__all__";
+/** Remembers on this device that the user closed the explanation. */
+const HELP_KEY = "aviz-nir-help";
 const DASH = "—";
 const COLUMNS = [
   "Partener", "Aviz (serie și număr)", "Data avizului", "Nr. NIR", "Data NIR", "Produs", "U.M.",
@@ -102,6 +104,8 @@ const AvizNirInvoiceReport: React.FC = () => {
   const [search, setSearch] = useState("");
   const [view, setView] = useState<"avize" | "linii">("avize");
   const [open, setOpen] = useState<Set<string>>(new Set());
+  const [help, setHelp] = useState(() => { try { return localStorage.getItem(HELP_KEY) !== "0"; } catch { return true; } });
+  const showHelp = (on: boolean) => { setHelp(on); try { localStorage.setItem(HELP_KEY, on ? "1" : "0"); } catch { /* the choice just is not remembered */ } };
 
   const today = format(new Date(), "yyyy-MM-dd");
   const from = range?.from ? format(range.from, "yyyy-MM-dd") : "";
@@ -266,13 +270,18 @@ const AvizNirInvoiceReport: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      <div>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
         <h2 className="text-lg font-semibold">Avize intrare – aviz / NIR / facturat</h2>
         <p className="text-sm text-muted-foreground">Detaliat pe partener și document: cantitatea de pe avizul furnizorului, cantitatea recepționată (NIR) și cantitatea facturată, citite direct din Senior.</p>
+        </div>
+        {!help ? <Button size="sm" variant="outline" onClick={() => showHelp(true)}><Info className="mr-2 h-4 w-4" />Cum se citește raportul</Button> : null}
       </div>
 
-      <Alert>
+      {help ? (
+      <Alert className="relative pr-10">
         <Info className="h-4 w-4" />
+        <Button size="icon" variant="ghost" className="absolute right-1 top-1 h-7 w-7" aria-label="Închide explicația" onClick={() => showHelp(false)}><X className="h-4 w-4" /></Button>
         <AlertTitle>Cum se citește raportul</AlertTitle>
         <AlertDescription className="space-y-1 text-sm">
           <p>Fiecare aviz este un <strong>aviz de intrare din Senior</strong>, pentru toate gestiunile; apasă pe el ca să vezi produsele. Perioada se alege după data avizului.</p>
@@ -281,6 +290,7 @@ const AvizNirInvoiceReport: React.FC = () => {
           <p><strong>Vechimea</strong> este numărul de zile de la data avizului până azi și se colorează doar cât timp mai este ceva de facturat. Documentele anulate nu sunt luate în calcul. Cantitățile negative sunt retururi sau corecții.</p>
         </AlertDescription>
       </Alert>
+      ) : null}
 
       <div className="flex flex-wrap items-end gap-3">
         <div className="space-y-1">
