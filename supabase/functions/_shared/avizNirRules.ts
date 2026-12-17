@@ -5,6 +5,8 @@
  */
 export interface AvizNirLine {
   key: string;
+  /** Identifies the delivery note the line belongs to (Senior header id). */
+  docKey: string;
   partner: string;
   /** Series and number of the supplier delivery note. */
   documentNumber: string;
@@ -19,13 +21,17 @@ export interface AvizNirLine {
   invoicedQty: number | null;
   invoiceNumber: string | null;
   invoiceDay: string | null;
+  /** Price on the delivery note line, lei per unit without VAT; null when Senior holds no price (crates, pallets). */
+  price: number | null;
+  /** Linked invoice quantities × their invoice line price, lei without VAT; null when no linked invoice line has a price. */
+  invoicedValue: number | null;
   /** The delivery note line has no NIR linked to it in Senior. */
   missing: boolean;
   note: string;
 }
 
-export interface SeniorAvizRow { id: number; partner: string | null; doc: string | null; day: string | null; product: string | null; unit: string | null; q: number | null }
-export interface SeniorAvizLink { src: number; kind: "nir" | "invoice"; q: number | null; doc: string | null; day: string | null }
+export interface SeniorAvizRow { id: number; partner: string | null; doc: string | null; day: string | null; product: string | null; unit: string | null; q: number | null; hid?: number | null; p?: number | null }
+export interface SeniorAvizLink { src: number; kind: "nir" | "invoice"; q: number | null; doc: string | null; day: string | null; p?: number | null }
 
 const round = (n: number) => Math.round(n * 1000) / 1000;
 const num = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
@@ -40,11 +46,13 @@ export function assembleAvizLines(rows: SeniorAvizRow[], links: SeniorAvizLink[]
     const sum = (list: SeniorAvizLink[]) => round(list.reduce((s, l) => s + num(l.q), 0));
     const days = (list: SeniorAvizLink[]) => unique(list.map((l) => l.day)).sort();
     const avizQty = round(num(r.q));
+    const priced = invoices.filter((l) => num(l.p) > 0);
     const notes: string[] = [];
     if (!nirs.length) notes.push("Fără NIR legat în Senior");
     if (avizQty < 0) notes.push("Cantitate negativă (retur / corecție)");
     return {
       key: `aef-${r.id}`,
+      docKey: r.hid != null ? `h-${r.hid}` : `${(r.partner || "").trim()}|${(r.doc || "").trim()}|${r.day || ""}`,
       partner: (r.partner || "").trim(),
       documentNumber: (r.doc || "").trim(),
       day: r.day || "",
@@ -57,6 +65,8 @@ export function assembleAvizLines(rows: SeniorAvizRow[], links: SeniorAvizLink[]
       invoicedQty: sum(invoices),
       invoiceNumber: unique(invoices.map((l) => l.doc)).join(", ") || null,
       invoiceDay: days(invoices).at(-1) ?? null,
+      price: num(r.p) > 0 ? Math.round(num(r.p) * 1e6) / 1e6 : null,
+      invoicedValue: priced.length ? Math.round(priced.reduce((s, l) => s + num(l.q) * num(l.p), 0) * 100) / 100 : null,
       missing: nirs.length === 0,
       note: notes.join("; "),
     };

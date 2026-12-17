@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { assembleAvizLines } from "../../supabase/functions/_shared/avizNirRules";
-import { avizMinusNir, filterLines, groupByPartner, invoiceStatus, nirMinusInvoiced, receptionStatus, totalsByUnit, type AvizNirLine } from "@/lib/evidenta/avizNirInvoice";
+import {
+  ageBucket, ageDays, avizMinusNir, filterLines, groupByAviz, groupByPartner, invoiceStatus, isDispute, kpis, lineIssues, moneyTotals, nirMinusInvoiced,
+  receptionDiffValue, receptionStatus, totalsByUnit, uninvoicedValue, type AvizNirLine,
+} from "@/lib/evidenta/avizNirInvoice";
 
 const line = (o: Partial<AvizNirLine>): AvizNirLine => ({
-  key: Math.random().toString(36), partner: "Furnizor A", documentNumber: "D1", day: "2026-01-10", nirNumber: "NIR 1", nirDay: "2026-01-10", product: "Produs",
+  key: Math.random().toString(36), docKey: "h-1", price: null, invoicedValue: null, partner: "Furnizor A", documentNumber: "D1", day: "2026-01-10", nirNumber: "NIR 1", nirDay: "2026-01-10", product: "Produs",
   unit: "kg", avizQty: 100, nirQty: 100, invoicedQty: null, invoiceNumber: null, invoiceDay: null, missing: false, note: "", ...o,
 });
 
@@ -88,5 +91,84 @@ describe("aviz / NIR / facturat", () => {
     expect(invoiceStatus(lines[1])).toBe("nefacturat");
     expect(lines[2]).toMatchObject({ nirQty: 0, invoicedQty: 0, nirNumber: null, missing: true });
     expect(receptionStatus(lines[2])).toBe("lipsa");
+  });
+
+  it("flags invoicing above the received quantity, but not notes without NIR", () => {
+    expect(invoiceStatus(line({ nirQty: 100, invoicedQty: 104 }))).toBe("suprafacturat");
+    expect(invoiceStatus(line({ nirQty: -20, invoicedQty: -25 }))).toBe("suprafacturat");
+    expect(invoiceStatus(line({ nirQty: 0, invoicedQty: 40, missing: true }))).toBe("facturat");
+  });
+
+  it("ages a note from its date: under 10 days fresh, 10–30 warning, over 30 late", () => {
+    expect(ageDays("2026-12-01", "2026-12-17")).toBe(16);
+    expect([9, 10, 30, 31].map(ageBucket)).toEqual(["fresh", "warn", "warn", "late"]);
+    expect(ageDays("", "2026-12-17")).toBeNull();
+  });
+
+  it("values what is not invoiced and the reception difference at the note price, leaving unpriced lines out", () => {
+    const partial = line({ avizQty: 100, nirQty: 96, invoicedQty: 60, price: 5, invoicedValue: 312 });
+    expect(uninvoicedValue(partial)).toBe(180);
+    expect(receptionDiffValue(partial)).toBe(20);
+    expect(uninvoicedValue(line({ invoicedQty: 100, price: 5 }))).toBe(0);
+    expect(uninvoicedValue(line({ invoicedQty: 0 }))).toBeNull();
+    const over = line({ nirQty: 100, invoicedQty: 104, price: 2.5, invoicedValue: 260 });
+    expect(moneyTotals([partial, over, line({ invoicedQty: 0 })])).toEqual({ aviz: 750, invoiced: 572, uninvoiced: 180, receptionDiff: 20, overInvoiced: 10, unpriced: 1 });
+  });
+
+  it("explains what to check: no NIR, invoiced on the note quantity, invoiced above NIR, old partial or missing invoices", () => {
+    const today = "2026-12-17";
+    const codes = (o: Partial<AvizNirLine>) => lineIssues(line({ day: "2026-12-10", ...o }), today).map((i) => i.code);
+    expect(codes({ invoicedQty: 100 })).toEqual([]);
+    expect(codes({ nirQty: 0, invoicedQty: 0, missing: true })).toEqual(["fara_nir"]);
+    expect(codes({ avizQty: 100, nirQty: 95, invoicedQty: 100 })).toEqual(["facturat_pe_aviz"]);
+    expect(codes({ nirQty: 100, invoicedQty: 104 })).toEqual(["suprafacturat"]);
+    expect(codes({ day: "2026-11-01", invoicedQty: 40 })).toEqual(["partial_vechi"]);
+    expect(codes({ day: "2026-11-01", invoicedQty: 0 })).toEqual(["nefacturat_vechi"]);
+    expect(codes({ day: "2026-12-01", invoicedQty: 0 })).toEqual([]);
+    expect(isDispute(line({ nirQty: 95 }))).toBe(true);
+    expect(isDispute(line({ invoicedQty: 0 }))).toBe(false);
+  });
+
+  it("counts the summary cards per delivery note and filters by them", () => {
+    const today = "2026-12-17";
+    const rows = [
+      line({ docKey: "h-1", day: "2026-12-15", invoicedQty: 100, price: 2 }),
+      line({ docKey: "h-1", day: "2026-12-15", invoicedQty: 100, price: 3 }),
+      line({ docKey: "h-2", day: "2026-11-28", invoicedQty: 0, price: 4 }),
+      line({ docKey: "h-3", day: "2026-11-01", invoicedQty: 50, price: 1 }),
+      line({ docKey: "h-4", day: "2026-12-16", nirQty: 90, invoicedQty: 95, price: 10 }),
+      line({ docKey: "h-5", day: "2026-12-16", invoicedQty: 0, price: 1 }),
+    ];
+    const k = kpis(rows, today);
+    expect(k.conform).toMatchObject({ docs: 1, lines: 2, value: 500 });
+    expect(k.vechi).toMatchObject({ docs: 2, lines: 2, value: 450 });
+    expect(k.vechiLate).toMatchObject({ docs: 1, value: 50 });
+    expect(k.suprafacturat).toMatchObject({ docs: 1, value: 50 });
+    expect(k.receptie).toMatchObject({ docs: 1, value: 100 });
+    expect(filterLines(rows, { quick: "vechi", today }).map((l) => l.docKey)).toEqual(["h-2", "h-3"]);
+    expect(filterLines(rows, { age: "late", today }).map((l) => l.docKey)).toEqual(["h-3"]);
+    expect(filterLines(rows, { age: "fresh", today }).map((l) => l.docKey)).toEqual(["h-5"]);
+  });
+
+  it("groups lines per delivery note with the worst status of its lines", () => {
+    const groups = groupByAviz([
+      line({ docKey: "h-9", partner: "Zeta", documentNumber: "AV 9", invoicedQty: 100, price: 1 }),
+      line({ docKey: "h-2", partner: "Alfa", documentNumber: "AV 2", product: "Morcov", invoicedQty: 100, price: 2 }),
+      line({ docKey: "h-2", partner: "Alfa", documentNumber: "AV 2", product: "Ardei", nirQty: 0, invoicedQty: 0, missing: true, price: 3 }),
+    ], "2026-01-20");
+    expect(groups.map((g) => g.documentNumber)).toEqual(["AV 2", "AV 9"]);
+    expect(groups[0]).toMatchObject({ partner: "Alfa", age: 10, reception: "lipsa", invoice: "partial", awaiting: true, issues: 1 });
+    expect(groups[0].lines.map((l) => l.product)).toEqual(["Ardei", "Morcov"]);
+    expect(groups[0].money).toMatchObject({ aviz: 500, receptionDiff: 300 });
+    expect(groups[1]).toMatchObject({ reception: "conform", invoice: "facturat", awaiting: false, issues: 0 });
+  });
+
+  it("takes prices from the note line and the invoiced value from the linked invoice lines", () => {
+    const [a, b] = assembleAvizLines(
+      [{ id: 1, hid: 77, partner: "F", doc: "AV 1", day: "2026-01-05", product: "Morcov", unit: "KG", q: 100, p: 4.8099 }, { id: 2, hid: 77, partner: "F", doc: "AV 1", day: "2026-01-05", product: "Lăzi", unit: "BUC", q: 50, p: 0 }],
+      [{ src: 1, kind: "nir", q: 100, doc: "NIR 5", day: "2026-01-05", p: 4.8099 }, { src: 1, kind: "invoice", q: 60, doc: "FF 1", day: "2026-01-20", p: 4.5 }, { src: 1, kind: "invoice", q: 40, doc: "FF 2", day: "2026-01-21", p: 5 }],
+    );
+    expect(a).toMatchObject({ docKey: "h-77", price: 4.8099, invoicedValue: 470 });
+    expect(b).toMatchObject({ docKey: "h-77", price: null, invoicedValue: null });
   });
 });

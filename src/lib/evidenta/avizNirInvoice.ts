@@ -11,7 +11,7 @@ export type { AvizNirLine };
 export const QTY_TOLERANCE = 0.005;
 
 export type ReceptionStatus = "conform" | "diferenta" | "lipsa" | "fara_document";
-export type InvoiceStatus = "nefacturat" | "partial" | "facturat" | "necunoscut";
+export type InvoiceStatus = "nefacturat" | "partial" | "facturat" | "suprafacturat" | "necunoscut";
 
 export const RECEPTION_STATUS_LABEL: Record<ReceptionStatus, string> = {
   conform: "Recepționat conform",
@@ -23,6 +23,7 @@ export const INVOICE_STATUS_LABEL: Record<InvoiceStatus, string> = {
   nefacturat: "Nefacturat",
   partial: "Parțial facturat",
   facturat: "Facturat",
+  suprafacturat: "Facturat peste NIR",
   necunoscut: "Fără date de facturare",
 };
 
@@ -45,11 +46,145 @@ export function receptionStatus(l: Pick<AvizNirLine, "avizQty" | "nirQty" | "mis
 }
 
 /** Compared by size, so negative delivery notes (returns, corrections) get the same statuses. */
-export function invoiceStatus(l: Pick<AvizNirLine, "nirQty" | "invoicedQty">): InvoiceStatus {
+export function invoiceStatus(l: Pick<AvizNirLine, "nirQty" | "invoicedQty"> & { missing?: boolean }): InvoiceStatus {
   if (!known(l.invoicedQty)) return "necunoscut";
   if (Math.abs(l.invoicedQty) <= QTY_TOLERANCE) return "nefacturat";
   if (known(l.nirQty) && Math.abs(l.invoicedQty) < Math.abs(l.nirQty) - QTY_TOLERANCE) return "partial";
+  // More invoiced than received; a note without NIR has nothing to compare with and is reported as "Fără NIR".
+  if (known(l.nirQty) && !l.missing && Math.abs(l.invoicedQty) > Math.abs(l.nirQty) + QTY_TOLERANCE) return "suprafacturat";
   return "facturat";
+}
+
+/** Something received is still to be invoiced. */
+export const awaitsInvoice = (l: AvizNirLine) => { const s = invoiceStatus(l); return s === "nefacturat" || s === "partial"; };
+
+// ---- Age of the delivery note -------------------------------------------------------------------------------
+export const AGE_WARN_DAYS = 10;
+export const AGE_LATE_DAYS = 30;
+/** From this age on, a note still waiting for its invoice counts as "old". */
+export const OLD_UNINVOICED_DAYS = 15;
+export type AgeBucket = "fresh" | "warn" | "late";
+export const AGE_BUCKET_LABEL: Record<AgeBucket, string> = { fresh: `sub ${AGE_WARN_DAYS} zile`, warn: `${AGE_WARN_DAYS}–${AGE_LATE_DAYS} zile`, late: `peste ${AGE_LATE_DAYS} zile` };
+
+/** Whole days from the delivery note date to `today` (both yyyy-MM-dd). */
+export function ageDays(day: string, today: string): number | null {
+  const a = Date.parse(day), b = Date.parse(today);
+  return Number.isFinite(a) && Number.isFinite(b) ? Math.max(0, Math.round((b - a) / 86400000)) : null;
+}
+export const ageBucket = (days: number | null): AgeBucket | null =>
+  days == null ? null : days < AGE_WARN_DAYS ? "fresh" : days <= AGE_LATE_DAYS ? "warn" : "late";
+
+// ---- Values in lei (delivery note price, without VAT) --------------------------------------------------------
+const money = (n: number) => Math.round(n * 100) / 100;
+const priced = (l: Pick<AvizNirLine, "price">): l is { price: number } => known(l.price) && l.price > 0;
+
+export const avizValue = (l: AvizNirLine) => (priced(l) && known(l.avizQty) ? money(l.avizQty * l.price) : null);
+/** Received and not yet invoiced, at the delivery note price; 0 once the line is fully invoiced. */
+export function uninvoicedValue(l: AvizNirLine): number | null {
+  if (!priced(l)) return null;
+  return awaitsInvoice(l) ? money((nirMinusInvoiced(l) ?? 0) * l.price) : 0;
+}
+/** (Aviz − NIR) at the delivery note price: what the documents say came but was not received (negative = received more). */
+export function receptionDiffValue(l: AvizNirLine): number | null {
+  const d = avizMinusNir(l);
+  return priced(l) && d != null ? money(d * l.price) : null;
+}
+/** Invoiced above the received quantity, at the delivery note price. */
+export function overInvoicedValue(l: AvizNirLine): number | null {
+  if (!priced(l)) return null;
+  return invoiceStatus(l) === "suprafacturat" ? money((Math.abs(l.invoicedQty ?? 0) - Math.abs(l.nirQty ?? 0)) * l.price) : 0;
+}
+
+export interface MoneyTotals { aviz: number; invoiced: number; uninvoiced: number; receptionDiff: number; overInvoiced: number; /** Lines without a price on the note, left out of the lei totals. */ unpriced: number }
+export function moneyTotals(lines: AvizNirLine[]): MoneyTotals {
+  const t: MoneyTotals = { aviz: 0, invoiced: 0, uninvoiced: 0, receptionDiff: 0, overInvoiced: 0, unpriced: 0 };
+  for (const l of lines) {
+    if (!priced(l)) t.unpriced += 1;
+    t.aviz += avizValue(l) ?? 0;
+    t.invoiced += l.invoicedValue ?? 0;
+    t.uninvoiced += uninvoicedValue(l) ?? 0;
+    t.receptionDiff += receptionDiffValue(l) ?? 0;
+    t.overInvoiced += overInvoicedValue(l) ?? 0;
+  }
+  return { ...t, aviz: money(t.aviz), invoiced: money(t.invoiced), uninvoiced: money(t.uninvoiced), receptionDiff: money(t.receptionDiff), overInvoiced: money(t.overInvoiced) };
+}
+
+// ---- Automatic checks ------------------------------------------------------------------------------------------
+export type IssueCode = "fara_nir" | "facturat_pe_aviz" | "suprafacturat" | "partial_vechi" | "nefacturat_vechi";
+export interface LineIssue { code: IssueCode; text: string }
+const q3 = (n: number) => n.toLocaleString("ro-RO", { maximumFractionDigits: 3 });
+
+/** What accounting should look at on this line, in plain words; empty when nothing stands out. */
+export function lineIssues(l: AvizNirLine, today: string): LineIssue[] {
+  const out: LineIssue[] = [];
+  const rs = receptionStatus(l), is = invoiceStatus(l), age = ageDays(l.day, today), unit = l.unit || "";
+  if (l.missing) out.push({ code: "fara_nir", text: "Aviz fără NIR în Senior: marfa nu apare recepționată." });
+  const onAviz = rs === "diferenta" && known(l.invoicedQty) && known(l.avizQty) && Math.abs(l.invoicedQty) > QTY_TOLERANCE && Math.abs(l.invoicedQty - l.avizQty) <= QTY_TOLERANCE;
+  if (onAviz) out.push({ code: "facturat_pe_aviz", text: `Facturat pe cantitatea din aviz (${q3(l.avizQty!)} ${unit}), nu pe cea recepționată (${q3(l.nirQty!)} ${unit}).` });
+  else if (is === "suprafacturat") out.push({ code: "suprafacturat", text: `Facturat cu ${q3(Math.abs(l.invoicedQty!) - Math.abs(l.nirQty!))} ${unit} peste cantitatea recepționată.` });
+  if (age != null && age > AGE_LATE_DAYS) {
+    if (is === "partial") out.push({ code: "partial_vechi", text: `Facturat parțial: restul de ${q3(nirMinusInvoiced(l) ?? 0)} ${unit} este nefacturat de ${age} zile.` });
+    else if (is === "nefacturat" && !l.missing) out.push({ code: "nefacturat_vechi", text: `Recepționat și nefacturat de ${age} zile.` });
+  }
+  return out;
+}
+
+/** Lines to discuss with the supplier: quantity differences, notes without NIR, invoiced above the received quantity. */
+export function isDispute(l: AvizNirLine): boolean {
+  const rs = receptionStatus(l);
+  return rs === "diferenta" || rs === "lipsa" || invoiceStatus(l) === "suprafacturat";
+}
+
+// ---- Quick filters behind the summary cards ----------------------------------------------------------------------
+export type QuickFilter = "conform" | "suprafacturat" | "vechi" | "receptie";
+export function matchesQuick(l: AvizNirLine, quick: QuickFilter, today: string): boolean {
+  if (quick === "conform") return receptionStatus(l) === "conform" && invoiceStatus(l) === "facturat";
+  if (quick === "suprafacturat") return invoiceStatus(l) === "suprafacturat";
+  if (quick === "vechi") return awaitsInvoice(l) && (ageDays(l.day, today) ?? 0) > OLD_UNINVOICED_DAYS;
+  const rs = receptionStatus(l);
+  return rs === "diferenta" || rs === "lipsa";
+}
+
+export interface Kpi { lines: number; docs: number; /** Lei, see each card. */ value: number; unpriced: number }
+export interface Kpis { conform: Kpi; suprafacturat: Kpi; vechi: Kpi; receptie: Kpi; /** Part of `vechi` older than AGE_LATE_DAYS. */ vechiLate: Kpi }
+
+export function kpis(lines: AvizNirLine[], today: string): Kpis {
+  const card = (rows: AvizNirLine[], pick: (t: MoneyTotals) => number): Kpi => {
+    const t = moneyTotals(rows);
+    return { lines: rows.length, docs: new Set(rows.map((l) => l.docKey)).size, value: pick(t), unpriced: t.unpriced };
+  };
+  const of = (quick: QuickFilter) => lines.filter((l) => matchesQuick(l, quick, today));
+  const old = of("vechi");
+  return {
+    conform: card(of("conform"), (t) => t.aviz),
+    suprafacturat: card(of("suprafacturat"), (t) => t.overInvoiced),
+    vechi: card(old, (t) => t.uninvoiced),
+    vechiLate: card(old.filter((l) => (ageDays(l.day, today) ?? 0) > AGE_LATE_DAYS), (t) => t.uninvoiced),
+    receptie: card(of("receptie"), (t) => t.receptionDiff),
+  };
+}
+
+// ---- One row per delivery note -------------------------------------------------------------------------------------
+export interface AvizGroup {
+  key: string; partner: string; documentNumber: string; day: string; age: number | null;
+  lines: AvizNirLine[]; reception: ReceptionStatus; invoice: InvoiceStatus; awaiting: boolean; issues: number; money: MoneyTotals;
+}
+
+/** Delivery notes ordered by partner, day and number; statuses are the worst of their lines. */
+export function groupByAviz(lines: AvizNirLine[], today: string): AvizGroup[] {
+  const map = new Map<string, AvizNirLine[]>();
+  for (const l of lines) map.set(l.docKey, [...(map.get(l.docKey) || []), l]);
+  return [...map.entries()].map(([key, rows]) => {
+    const rs = new Set(rows.map(receptionStatus)), is = new Set(rows.map((l) => invoiceStatus(l)));
+    const reception: ReceptionStatus = rs.has("lipsa") ? "lipsa" : rs.has("diferenta") ? "diferenta" : rs.has("conform") ? "conform" : "fara_document";
+    const invoice: InvoiceStatus = is.has("suprafacturat") ? "suprafacturat" : is.size === 1 ? [...is][0] : "partial";
+    const first = rows[0];
+    return {
+      key, partner: first.partner.trim() || "Fără partener", documentNumber: first.documentNumber, day: first.day, age: ageDays(first.day, today),
+      lines: [...rows].sort((a, b) => a.product.localeCompare(b.product, "ro")), reception, invoice, awaiting: rows.some(awaitsInvoice),
+      issues: rows.filter((l) => lineIssues(l, today).length > 0).length, money: moneyTotals(rows),
+    };
+  }).sort((a, b) => a.partner.localeCompare(b.partner, "ro") || a.day.localeCompare(b.day) || a.documentNumber.localeCompare(b.documentNumber, "ro", { numeric: true }));
 }
 
 export interface UnitTotal {
@@ -105,7 +240,11 @@ export function groupByPartner(lines: AvizNirLine[]): PartnerGroup[] {
     }));
 }
 
-export interface AvizNirFilters { partner?: string; reception?: ReceptionStatus | ""; invoice?: InvoiceStatus | ""; search?: string }
+export interface AvizNirFilters {
+  partner?: string; reception?: ReceptionStatus | ""; invoice?: InvoiceStatus | ""; search?: string;
+  /** Summary card filter and age of notes still waiting for an invoice; both need `today` (yyyy-MM-dd). */
+  quick?: QuickFilter | ""; age?: AgeBucket | ""; today?: string;
+}
 
 const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 
@@ -115,6 +254,8 @@ export function filterLines(lines: AvizNirLine[], f: AvizNirFilters): AvizNirLin
     if (f.partner && (l.partner.trim() || "Fără partener") !== f.partner) return false;
     if (f.reception && receptionStatus(l) !== f.reception) return false;
     if (f.invoice && invoiceStatus(l) !== f.invoice) return false;
+    if (f.quick && !matchesQuick(l, f.quick, f.today || "")) return false;
+    if (f.age && !(awaitsInvoice(l) && ageBucket(ageDays(l.day, f.today || "")) === f.age)) return false;
     if (!q) return true;
     return [l.documentNumber, l.product, l.nirNumber || "", l.invoiceNumber || ""].some((v) => fold(v).includes(q));
   });

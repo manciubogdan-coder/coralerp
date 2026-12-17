@@ -8,6 +8,7 @@ const AVIZ = "h.Tip_Document_ID=63 AND ISNULL(h.Anulat,0)=0";
 
 /**
  * Supplier delivery notes from Senior with the NIR and invoiced quantity of each line.
+ * Prices are the lines' own lei prices without VAT (Pret_Final_ROL); lines without a price keep null values.
  * Links are Senior's explicit line links: type 2 = NIR made from the note, type 5 = invoice made from the note.
  */
 export async function avizNirReport(cloud: any, body: any) {
@@ -17,13 +18,15 @@ export async function avizNirReport(cloud: any, body: any) {
   const period = `h.Data>='${start}' AND h.Data<DATEADD(day,1,'${end}')`;
   const [rows, links] = await Promise.all([
     seniorSqlAll(cloud, `SELECT d.D_Id id, pp.Partener_Denumire partner, ${DOC("h")} doc, CONVERT(char(10), h.Data, 120) day,
-        d.Denumire product, COALESCE(um.Cod, CAST(d.UM_Id AS varchar(20))) unit, CAST(d.Cantitate AS float) q
+        d.Denumire product, COALESCE(um.Cod, CAST(d.UM_Id AS varchar(20))) unit, CAST(d.Cantitate AS float) q,
+        h.H_Id hid, CAST(d.Pret_Final_ROL AS float) p
       FROM dbo.C_H_Note_Contabile h WITH (NOLOCK) JOIN dbo.C_D_Note_Contabile d WITH (NOLOCK) ON d.H_Id=h.H_Id
       LEFT JOIN dbo.C_H_Note_Contabile_Parteneri pp WITH (NOLOCK) ON pp.H_Id=h.H_Id
       LEFT JOIN dbo.D_Articole_UM um WITH (NOLOCK) ON um.UM_ID=d.UM_Id
       WHERE ${AVIZ} AND ${period}`, "d.D_Id"),
     seniorSqlAll(cloud, `SELECT r.Documente_Repartizari_Id id, r.D_Id_Sursa src, CASE WHEN ht.Tip_Document_ID=27 THEN 'nir' ELSE 'invoice' END kind,
-        CAST(r.Cantitate AS float) q, ${DOC("ht")} doc, CONVERT(char(10), ht.Data, 120) day
+        CAST(r.Cantitate AS float) q, ${DOC("ht")} doc, CONVERT(char(10), ht.Data, 120) day,
+        CAST(dt.Pret_Final_ROL AS float) p
       FROM dbo.C_Documente_Repartizari r WITH (NOLOCK) JOIN dbo.C_D_Note_Contabile d WITH (NOLOCK) ON d.D_Id=r.D_Id_Sursa
       JOIN dbo.C_H_Note_Contabile h WITH (NOLOCK) ON h.H_Id=d.H_Id
       JOIN dbo.C_D_Note_Contabile dt WITH (NOLOCK) ON dt.D_Id=r.D_Id JOIN dbo.C_H_Note_Contabile ht WITH (NOLOCK) ON ht.H_Id=dt.H_Id
