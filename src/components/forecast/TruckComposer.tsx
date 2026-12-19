@@ -169,8 +169,8 @@ const TruckComposer: React.FC<{ rows: any[]; today: string; onOrdered?: () => vo
     // The plan's own proposal for this truck, kept beside what the buyer finally orders.
     const proposed = new Map(truckLines(week.find((d) => d.day === v.day)?.items || []).map((l) => [l.key, l.toOrder]));
     return [
-      ...truckLines(v.items).filter((l) => l.toOrder > 0 && rowByKey.get(l.key)).map((l) => ({ key: l.key, productId: rowByKey.get(l.key).productId, name: l.name, unit: l.unit || 'kg', kg: l.toOrder, suggested: proposed.get(l.key) ?? 0 })),
-      ...v.extra.map((x) => ({ ...x, suggested: proposed.get(x.key) ?? 0 })),
+      ...truckLines(v.items).filter((l) => l.toOrder > 0 && rowByKey.get(l.key)).map((l) => ({ key: l.key, productId: rowByKey.get(l.key).productId, name: l.name, unit: l.unit || 'kg', kg: l.toOrder, suggested: proposed.has(l.key) ? proposed.get(l.key) : null })),
+      ...v.extra.map((x) => ({ ...x, suggested: proposed.has(x.key) ? proposed.get(x.key) : null })),
     ];
   };
 

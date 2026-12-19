@@ -16,7 +16,7 @@ import PdfLanguageMenu, { PDF_LANGUAGE_LABELS } from './PdfLanguageMenu';
 
 import type { DecisionContext } from '@/lib/achizitii/orderCheck';
 import { recordOrderDecisions } from '@/lib/achizitii/orderDecisions';
-export interface TruckOrderLine { key: string; productId: string; name: string; kg: number; unit?: string; /** What the truck plan proposed for this product (0 when the buyer added it). */ suggested?: number | null }
+export interface TruckOrderLine { key: string; productId: string; name: string; kg: number; unit?: string; /** What the truck plan proposed for this product (null when the plan had none for this truck). */ suggested?: number | null }
 
 const fmt = (n: number, d = 1) => n.toLocaleString('ro-RO', { maximumFractionDigits: d });
 const chunks = <T,>(a: T[], n: number) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n));

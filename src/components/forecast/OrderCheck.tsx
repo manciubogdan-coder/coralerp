@@ -15,6 +15,7 @@ import { useSurplusPct } from '@/hooks/achizitii/useSurplusPct';
 import ClientOrdersForecast from './ClientOrdersForecast';
 import EditPurchaseOrderDialog, { type PurchaseOrderSelection } from './EditPurchaseOrderDialog';
 import { SurplusExplanation } from './SurplusBadge';
+import PurchaseOrdersPopover from './PurchaseOrdersPopover';
 
 const HiddenForecast = React.memo(ClientOrdersForecast);
 const fmt = (n: number | null | undefined) => n == null ? '—' : n.toLocaleString('ro-RO', { maximumFractionDigits: 1 });
@@ -57,11 +58,9 @@ export default function OrderCheck({ inventoryType }: { inventoryType: DecisionI
   const shown = onlyIssues ? reviews.filter((v) => v.verdict === 'prea-mult' || v.verdict === 'prea-putin') : reviews;
   const issues = reviews.filter((v) => v.verdict === 'prea-mult' || v.verdict === 'prea-putin').length;
 
-  const editFor = (a: SurplusAlert) => {
-    const row = rows.find((r) => r.key === a.key);
-    const order = (row?.orderLines || []).find((o: any) => o.day === a.day);
-    if (order) setEditing({ id: order.id, name: a.name, unit: a.unit });
-  };
+  // Orders still open for that product and arrival day (several suppliers can deliver the same day).
+  const ordersFor = (a: SurplusAlert) => ((rows.find((r) => r.key === a.key)?.orderLines || []) as any[])
+    .filter((o) => o.day === a.day && ['pending', 'ordered'].includes(o.status));
 
   return (
     <div className="space-y-6">
@@ -118,7 +117,12 @@ export default function OrderCheck({ inventoryType }: { inventoryType: DecisionI
                       </Popover>
                     </td>
                     <td className={`${td} text-right`}>
-                      <Button size="sm" variant="outline" onClick={() => editFor(a)}><Pencil className="mr-1 h-3.5 w-3.5" /> Modifică comanda</Button>
+                      {(() => {
+                        const orders = ordersFor(a);
+                        if (orders.length === 1) return <Button size="sm" variant="outline" onClick={() => setEditing({ id: orders[0].id, name: a.name, unit: a.unit })}><Pencil className="mr-1 h-3.5 w-3.5" /> Modifică comanda</Button>;
+                        if (!orders.length) return null;
+                        return <span className="text-xs whitespace-nowrap">{orders.length} comenzi: <PurchaseOrdersPopover name={a.name} unit={a.unit} quantity={a.ordered} orders={orders} label={`Comenzi ${a.name} ${a.day}`} onEdit={setEditing} /></span>;
+                      })()}
                     </td>
                   </tr>
                 ))}
