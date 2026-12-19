@@ -15,6 +15,7 @@ import { addDays, isoWeekday } from '@/lib/achizitii/truckRadar';
 import { palletQuantityFor } from '@/lib/forecastGroups';
 import { exportTrucks, type TruckSheet } from '@/lib/achizitii/truckExport';
 import TruckOrderDialog, { type TruckOrderLine } from './TruckOrderDialog';
+import { decisionContext } from '@/lib/achizitii/orderCheck';
 import PdfLanguageMenu from './PdfLanguageMenu';
 import type { PdfLanguage } from '@/lib/purchaseOrderPdf';
 import { useTruckOrigins } from '@/hooks/useTruckOrigins';
@@ -164,10 +165,14 @@ const TruckComposer: React.FC<{ rows: any[]; today: string; onOrdered?: () => vo
   const resetEdit = (d: string) => { setEdits((e) => { const n = { ...e }; delete n[d]; return n; }); setEditing(false); };
   const sheetOf = (v: View): TruckSheet => ({ day: v.day, covers: covers(v.day, arrivalDay), deadline: orderDeadline(v.day), lines: truckLines(v.items),
     noNorm: [...v.noNorm, ...v.extra.map((x) => `${x.name} ${kg(x.kg)}`)], edited: v.edited });
-  const orderLines = (v: View): TruckOrderLine[] => [
-    ...truckLines(v.items).filter((l) => l.toOrder > 0 && rowByKey.get(l.key)).map((l) => ({ key: l.key, productId: rowByKey.get(l.key).productId, name: l.name, unit: l.unit || 'kg', kg: l.toOrder })),
-    ...v.extra,
-  ];
+  const orderLines = (v: View): TruckOrderLine[] => {
+    // The plan's own proposal for this truck, kept beside what the buyer finally orders.
+    const proposed = new Map(truckLines(week.find((d) => d.day === v.day)?.items || []).map((l) => [l.key, l.toOrder]));
+    return [
+      ...truckLines(v.items).filter((l) => l.toOrder > 0 && rowByKey.get(l.key)).map((l) => ({ key: l.key, productId: rowByKey.get(l.key).productId, name: l.name, unit: l.unit || 'kg', kg: l.toOrder, suggested: proposed.get(l.key) ?? 0 })),
+      ...v.extra.map((x) => ({ ...x, suggested: proposed.get(x.key) ?? 0 })),
+    ];
+  };
 
   return (
     <Card className="mb-4">
@@ -309,7 +314,9 @@ const TruckComposer: React.FC<{ rows: any[]; today: string; onOrdered?: () => vo
             {sel.noNorm.length > 0 && <p className="text-xs text-muted-foreground">Fără normă de palet (nu intră în paleți): {sel.noNorm.join(', ')}</p>}
             <TruckManifestDialog open={manifestOpen} onOpenChange={setManifestOpen} day={sel.day} lines={[...manifestForItems(sel.items.filter(i=>i.ordered),planRows),...manifestForItems(sel.items.filter(i=>!i.ordered),rows)]}/>
             <TruckOrderDialog open={ordering} onOpenChange={setOrdering} day={sel.day} dayLabel={dLabel(sel.day)} lines={ordering ? orderLines(sel) : []}
-              autoPreparePdf={pdfLanguageIntent} onCreated={() => { resetEdit(sel.day); onOrdered?.(); }} />
+              autoPreparePdf={pdfLanguageIntent}
+              contextFor={(productId, deliveryDay) => { const r = rows.find((x) => x.productId === productId); return r ? decisionContext(r, deliveryDay, today, false) : null; }}
+              onCreated={() => { resetEdit(sel.day); onOrdered?.(); }} />
           </div>)}
       </CardContent>
     </Card>

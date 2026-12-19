@@ -28,6 +28,8 @@ import type { InvoiceLine, PriceList } from "@/lib/achizitii/supplierPriceAudit"
 import { deliverFile } from "@/lib/fileDownload";
 import type { PdfLanguage, PreparedPurchaseOrderDownload } from "@/lib/purchaseOrderPdf";
 import PdfLanguageMenu, { PDF_LANGUAGE_LABELS } from "./PdfLanguageMenu";
+import type { DecisionContext } from "@/lib/achizitii/orderCheck";
+import { recordOrderDecisions } from "@/lib/achizitii/orderDecisions";
 
 export interface OrderLineInput {
   key: string;
@@ -45,11 +47,13 @@ interface Props {
   lines: OrderLineInput[];
   onCreated?: () => void;
   defaultDeliveryDate?: Date;
+  /** Forecast state at launch (stock, expected consumption) kept with the order for „Verificare comenzi”. */
+  contextFor?: (productId: string, deliveryDay: string) => DecisionContext | null;
 }
 
 const fmt = (n: number, max = 2) => n.toLocaleString("ro-RO", { maximumFractionDigits: max });
 
-const CreateSupplierOrderDialog: React.FC<Props> = ({ open, onOpenChange, inventoryType, lines, onCreated, defaultDeliveryDate }) => {
+const CreateSupplierOrderDialog: React.FC<Props> = ({ open, onOpenChange, inventoryType, lines, onCreated, defaultDeliveryDate, contextFor }) => {
   const [suppliers, setSuppliers] = useState<{ id: string; name: string }[]>([]);
   const [supplierId, setSupplierId] = useState("");
   const [deliveryDate, setDeliveryDate] = useState<Date>(addDays(new Date(), 3));
@@ -137,6 +141,7 @@ const CreateSupplierOrderDialog: React.FC<Props> = ({ open, onOpenChange, invent
     const items = rows
       .filter((l) => l.name.trim())
       .map((l) => ({
+        key: l.key,
         product_id: l.productId || null,
         product_code: l.code || null,
         product_name: l.name,
@@ -188,13 +193,23 @@ const CreateSupplierOrderDialog: React.FC<Props> = ({ open, onOpenChange, invent
         const { error } = await supabase.from(ordersTable).insert(toInsert as any);
         if (error) throw error;
       }
+      // Fotografia deciziei: ce a sugerat aplicația (cantitatea cu care s-a deschis rândul) și ce s-a comandat.
+      const deliveryDay = format(deliveryDate, "yyyy-MM-dd");
+      const snapshotSaved = await recordOrderDecisions(inventoryType, "forecast", items.filter((i) => i.product_id).map((i) => {
+        const proposed = lines.find((l) => l.key === i.key);
+        return {
+          productId: i.product_id as string, name: i.product_name, unit: i.unit, supplier: nameOf(i.supplier_id), deliveryDay,
+          suggested: proposed ? Number(proposed.qty) || 0 : null, ordered: i.quantity,
+          context: contextFor?.(i.product_id as string, deliveryDay) ?? null,
+        };
+      }));
 
       const skipped = items.length - toInsert.length;
       toast({
         title: "Comandă lansată și salvată",
         description: `${toInsert.length} produse înregistrate la ${orders.map((o) => o.supplier_name).join(", ")}${
           skipped > 0 ? ` (${skipped} fără corespondent în nomenclator nu au fost înregistrate)` : ""
-        }`,
+        }${snapshotSaved ? "" : ". Sugestia din acest moment nu a putut fi reținută pentru verificarea ulterioară."}`,
       });
       onCreated?.();
       onOpenChange(false);

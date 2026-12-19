@@ -32,6 +32,7 @@ import { agentBuilderTools } from "./agentBuilder.ts";
 import { priceCalcData, priceHistoryData, priceListData, priceOptions } from "../_shared/priceCalcSenior.ts";
 import { partnerMirrorSales } from "../_shared/partnerMirror.ts";
 import { DEFAULT_PRICE_RULES, loadPriceRules, rememberPriceRoute, savePriceRules } from "../_shared/priceRules.ts";
+import { saveOrderDecisions, listOrderDecisions } from './orderDecisions.ts';
 import { SALES_PRICING_ACTIONS, PURCHASING_RADAR_ACTIONS } from "../_shared/crmRules.ts";
 import { validateHallLayout } from "../_shared/hallLayoutRules.ts";
 import { officeActivity, saveOfficeConfig } from "../_shared/officeActivity.ts";
@@ -844,6 +845,16 @@ Deno.serve(async (req) => {
       case 'radar_snapshot': {
         if (req.method !== 'POST') return json({ error: 'Metodă invalidă.' }, 405);
         try { return json(await radarSnapshot(c.cloud, await req.json())); }
+        catch (e) { return json({ error: (e as Error).message }, 400); }
+      }
+      case 'order_decisions_save': {
+        if (req.method !== 'POST') return json({ error: 'Metodă invalidă.' }, 405);
+        try { return json(await saveOrderDecisions(c.cloud, await req.json(), auth.user.email ?? userId)); }
+        catch (e) { return json({ error: (e as Error).message }, 400); }
+      }
+      case 'order_decisions': {
+        if (req.method !== 'POST') return json({ error: 'Metodă invalidă.' }, 405);
+        try { return json(await listOrderDecisions(c.cloud, await req.json())); }
         catch (e) { return json({ error: (e as Error).message }, 400); }
       }
       case 'voice_transcribe': {

@@ -48,6 +48,61 @@ export type Database = {
         }
         Relationships: []
       }
+      achizitii_decizii_comanda: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          delivery_date: string
+          expected: NonNullable<Json>
+          id: string
+          inventory_type: string
+          order_day: string
+          ordered_qty: number
+          product_id: string
+          product_name: string
+          source: string
+          stock_now: number | null
+          suggested_qty: number | null
+          supplier_name: string | null
+          unit: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          delivery_date: string
+          expected?: NonNullable<Json>
+          id?: string
+          inventory_type: string
+          order_day: string
+          ordered_qty: number
+          product_id: string
+          product_name: string
+          source?: string
+          stock_now?: number | null
+          suggested_qty?: number | null
+          supplier_name?: string | null
+          unit?: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          delivery_date?: string
+          expected?: NonNullable<Json>
+          id?: string
+          inventory_type?: string
+          order_day?: string
+          ordered_qty?: number
+          product_id?: string
+          product_name?: string
+          source?: string
+          stock_now?: number | null
+          suggested_qty?: number | null
+          supplier_name?: string | null
+          unit?: string
+        }
+        Relationships: []
+      }
       achizitii_preturi_furnizori: {
         Row: {
           created_at: string

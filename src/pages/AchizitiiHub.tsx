@@ -12,6 +12,7 @@ import ClientOrdersForecast from "@/components/forecast/ClientOrdersForecast";
 import StockSufficiency from "@/components/forecast/StockSufficiency";
 import OrderManagement from "@/components/forecast/OrderManagement";
 import OrderHistory from "@/components/forecast/OrderHistory";
+import OrderCheck from "@/components/forecast/OrderCheck";
 import ProductOrderSettings from "@/components/forecast/ProductOrderSettings";
 import { useInventoryType, type InventoryType } from "@/context/inventory-type";
 import BackToHubButton from "@/components/BackToHubButton";
@@ -146,13 +147,14 @@ const AchizitiiHub: React.FC = () => {
               >
                 <TabsList
                   className={`flex w-full mb-4 gap-1 overflow-x-auto ${
-                    "md:grid md:grid-cols-6"
+                    "md:grid md:grid-cols-7"
                   }`}
                 >
                   <TabsTrigger value="forecast-orders" className="flex-shrink-0 text-xs md:text-sm">Forecast din comenzi client</TabsTrigger>
                   <TabsTrigger value="forecast" className="flex-shrink-0 text-xs md:text-sm">Forecast din transferuri</TabsTrigger>
                   <TabsTrigger value="orders" className="flex-shrink-0 text-xs md:text-sm">Gestionare Comenzi</TabsTrigger>
                   <TabsTrigger value="history" className="flex-shrink-0 text-xs md:text-sm">Istoric Comenzi</TabsTrigger>
+                  <TabsTrigger value="check" className="flex-shrink-0 text-xs md:text-sm">Verificare comenzi</TabsTrigger>
                   <TabsTrigger value="sufficiency" className="flex-shrink-0 text-xs md:text-sm">Zile Stoc</TabsTrigger>
                   <TabsTrigger value="settings" className="flex-shrink-0 text-xs md:text-sm">Setări Produse</TabsTrigger>
                 </TabsList>
@@ -162,6 +164,9 @@ const AchizitiiHub: React.FC = () => {
                 </TabsContent>
                 <TabsContent value="history">
                   <OrderHistory inventoryType={forecastWarehouse} />
+                </TabsContent>
+                <TabsContent value="check">
+                  <OrderCheck inventoryType={forecastWarehouse} />
                 </TabsContent>
                 <TabsContent value="forecast">
                   <ForecastView inventoryType={forecastWarehouse} />

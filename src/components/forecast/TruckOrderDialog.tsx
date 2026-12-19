@@ -14,7 +14,9 @@ import { deliverFile } from '@/lib/fileDownload';
 import type { PdfLanguage, PreparedPurchaseOrderDownload } from '@/lib/purchaseOrderPdf';
 import PdfLanguageMenu, { PDF_LANGUAGE_LABELS } from './PdfLanguageMenu';
 
-export interface TruckOrderLine { key: string; productId: string; name: string; kg: number; unit?: string }
+import type { DecisionContext } from '@/lib/achizitii/orderCheck';
+import { recordOrderDecisions } from '@/lib/achizitii/orderDecisions';
+export interface TruckOrderLine { key: string; productId: string; name: string; kg: number; unit?: string; /** What the truck plan proposed for this product (0 when the buyer added it). */ suggested?: number | null }
 
 const fmt = (n: number, d = 1) => n.toLocaleString('ro-RO', { maximumFractionDigits: d });
 const chunks = <T,>(a: T[], n: number) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n));
@@ -23,7 +25,8 @@ const chunks = <T,>(a: T[], n: number) => Array.from({ length: Math.ceil(a.lengt
 const TruckOrderDialog: React.FC<{
   open: boolean; onOpenChange: (v: boolean) => void; day: string; dayLabel: string; lines: TruckOrderLine[]; onCreated: () => void;
   autoPreparePdf?: PdfLanguage | null;
-}> = ({ open, onOpenChange, day, dayLabel, lines, onCreated, autoPreparePdf = null }) => {
+  contextFor?: (productId: string, deliveryDay: string) => DecisionContext | null;
+}> = ({ open, onOpenChange, day, dayLabel, lines, onCreated, autoPreparePdf = null, contextFor }) => {
   const [suppliers, setSuppliers] = useState<{ id: string; name: string }[]>([]);
   const [supplierOf, setSupplierOf] = useState<Record<string, string>>({});
   const [qty, setQty] = useState<Record<string, string>>({});
@@ -120,7 +123,11 @@ const TruckOrderDialog: React.FC<{
       }));
       const { error } = await supabase.from('product_orders').insert(rows as any);
       if (error) throw error;
-      toast({ title: 'Comanda a fost lansată', description: `${rows.length} produse la ${bySupplier.size} furnizori, livrare ${dayLabel}` });
+      const snapshotSaved = await recordOrderDecisions('materii-prime', 'camion', active.map((l) => ({
+        productId: l.productId, name: l.name, unit: l.unit || 'kg', supplier: name(supplierOf[l.key]), deliveryDay: day,
+        suggested: l.suggested ?? null, ordered: Number(qty[l.key]), context: contextFor?.(l.productId, day) ?? null,
+      })));
+      toast({ title: 'Comanda a fost lansată', description: `${rows.length} produse la ${bySupplier.size} furnizori, livrare ${dayLabel}${snapshotSaved ? '' : '. Sugestia din acest moment nu a putut fi reținută pentru verificarea ulterioară.'}` });
       onCreated();
       onOpenChange(false);
     } catch (e) {

@@ -24,6 +24,9 @@ import { PACK_TYPES, packGroupOf, palletsFor, summarizePallets } from '@/lib/for
 import ConsumptionSourcesDialog, { type ConsumptionSource } from './ConsumptionSourcesDialog';
 import StockGapDialog from './StockGapDialog';
 import TruckComposer from './TruckComposer';
+import SurplusBadge from './SurplusBadge';
+import { decisionContext, surplusAlerts, type SurplusAlert } from '@/lib/achizitii/orderCheck';
+import { useSurplusPct } from '@/hooks/achizitii/useSurplusPct';
 import { isListTail, rememberProjectionOrder } from '@/lib/purchaseDocumentOrder';
 import { arrivalFor, arrivalDayForOrders, dailyPlan, type DailyPlanStep } from '@/lib/achizitii/truckBuilder';
 import { loadProductionUsage } from '@/lib/productionUsage';
@@ -654,6 +657,20 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
     return projectionDemand(row.actualConsumption, row.transferAvg, day, todayKey);
   }, [todayKey]);
 
+  // Comenzi în drum devenite prea mari față de consumul de acum (aceeași regulă ca în fila „Verificare comenzi”).
+  const [surplusPct] = useSurplusPct();
+  const surplusByKey = useMemo(() => {
+    const m = new Map<string, SurplusAlert[]>();
+    if (onRows) return m;
+    rows.forEach((r) => { const list = surplusAlerts(r as any, todayKey, { thresholdPct: surplusPct, weekly }); if (list.length) m.set(r.key, list); });
+    return m;
+  }, [rows, todayKey, surplusPct, weekly, onRows]);
+  const surplusList = useMemo(() => [...surplusByKey.values()].flat().sort((a, b) => b.surplus / b.ordered - a.surplus / a.ordered), [surplusByKey]);
+  const contextFor = useCallback((productId: string, deliveryDay: string) => {
+    const r = rows.find((x) => x.productId === productId);
+    return r ? decisionContext(r as any, deliveryDay, todayKey, weekly) : null;
+  }, [rows, todayKey, weekly]);
+
   const projection = useMemo(() => {
     const map = new Map<string, ReturnType<typeof reconcileProjection>>();
     filtered.forEach(r => {
@@ -1122,6 +1139,13 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
 
 
       {view === 'proiectie' && <p className="text-xs text-muted-foreground">{stockSource}</p>}
+      {surplusList.length > 0 && (
+        <div role="alert" className="text-xs rounded-md border border-amber-500/40 bg-amber-500/10 p-2">
+          <strong>⚠ {surplusList.length} {surplusList.length === 1 ? 'comandă în drum pare prea mare' : 'comenzi în drum par prea mari'}</strong> față de consumul de acum (peste {surplusPct}% din comandă în plus):{' '}
+          {surplusList.slice(0, 4).map((a) => `${a.name} ${format(new Date(`${a.day}T12:00:00`), 'dd.MM')} (+${a.surplus.toLocaleString('ro-RO', { maximumFractionDigits: 0 })} ${a.unit})`).join(', ')}{surplusList.length > 4 ? ` și încă ${surplusList.length - 4}` : ''}.
+          {' '}În proiecție sunt marcate sub cantitatea comandată; lista completă este în fila „Verificare comenzi”.
+        </div>
+      )}
       {missingRecipes.length > 0 && (
         <div className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-md p-2">
           Produse din comenzi fără rețetă activă (neincluse în calcul): {missingRecipes.join(", ")}
@@ -1296,7 +1320,8 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
                                 <PurchaseOrdersPopover name={r.name} unit={r.unit} quantity={ordered}
                                   label={`Comenzi ${r.name} ${format(d, 'dd.MM')}`}
                                   orders={(r.orderLines || []).filter(o => c.idx.some(j => format(projDays[j], 'yyyy-MM-dd') === o.day))}
-                                  onEdit={setEditingPurchaseOrder}/>) : fmt(ordered)}</td>
+                                  onEdit={setEditingPurchaseOrder}/>) : fmt(ordered)}
+                                {ordered > 0 && <SurplusBadge alerts={(surplusByKey.get(r.key) || []).filter((a) => c.idx.some((j) => format(projDays[j], 'yyyy-MM-dd') === a.day))} />}</td>
                               <td className={cn('p-2 text-right tabular-nums', received < ordered && day <= todayKey && 'text-destructive')}>{fmt(received)}</td>
                               <td className="p-2 text-right tabular-nums">{weekly ? <Button variant="link" size="sm" className="h-auto p-0 text-xs tabular-nums" title="Vezi cum s-a calculat consumul pe săptămână" onClick={() => setConsumptionSelection({ key: r.key, day, index: i, week: c.idx.map((j) => ({ day: format(projDays[j], 'yyyy-MM-dd'), index: j })) })}>{fmt(v?.consumption)}</Button> : <Button variant="link" size="sm" className="h-auto p-0 text-xs tabular-nums" title={day <= todayKey ? 'Vezi transferurile către producție' : 'Vezi sursele necesarului estimat'} onClick={() => setConsumptionSelection({ key: r.key, day, index: i })}>{fmt(v?.consumption)}</Button>}</td>
                               <td className={cn('p-2 text-right tabular-nums', v?.closing != null && v.closing < 0 && 'text-destructive')}>{fmt(v?.closing)}</td>
@@ -1590,6 +1615,7 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
         onOpenChange={setOrderOpen}
         inventoryType={inventoryType}
         lines={orderLines}
+        contextFor={contextFor}
         onCreated={() => {
           setSelected(new Set());
           fetchData();
@@ -1601,6 +1627,7 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
         inventoryType={inventoryType}
         lines={dayOrderLines || []}
         defaultDeliveryDate={dayOrderDate}
+        contextFor={contextFor}
         onCreated={() => { setDayOrderLines(null); fetchData(); }}
       />
     </div>
