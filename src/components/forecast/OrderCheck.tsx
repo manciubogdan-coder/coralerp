@@ -106,6 +106,11 @@ export default function OrderCheck({ inventoryType }: { inventoryType: DecisionI
           <span>{readAt ? `Date citite la ${readAt}. Cifrele nu se actualizează singure cât timp fila rămâne deschisă.` : 'Se citesc datele…'}</span>
           <Button size="sm" variant="outline" className="h-7" onClick={reload} disabled={!rows.length}><RefreshCw className="mr-1 h-3.5 w-3.5" /> Reîncarcă</Button>
         </div>
+        {rows.length > 0 && !rows.some((r) => r.snapshots?.[today] != null) && (
+          <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-2 text-sm text-destructive">
+            Stocul de început al zilei de azi lipsește, deci cifrele de mai jos pornesc de la stoc zero și nu sunt de încredere. Reîncarcă după ce apare stocul zilei.
+          </p>
+        )}
         {moved && (
           <div className="rounded-lg border bg-muted/40 p-3 text-sm">
             <p className="flex items-center gap-2 font-medium"><Info className="h-4 w-4" /> Față de citirea de la {moved.since} s-au schimbat datele la {moved.list.length} {moved.list.length === 1 ? 'produs' : 'produse'}</p>
