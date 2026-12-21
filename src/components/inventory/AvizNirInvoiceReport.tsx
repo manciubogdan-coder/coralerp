@@ -447,6 +447,7 @@ const AvizNirInvoiceReport: React.FC = () => {
         <div>Recepționat și nefacturat: <strong className="tabular-nums">{lei(money.uninvoiced)} lei</strong></div>
         <div>Diferență aviz − NIR: <strong className="tabular-nums">{lei(money.receptionDiff)} lei</strong></div>
         <div className="sm:col-span-2 xl:col-span-4">Diferență din preț (factură față de aviz): <strong className="tabular-nums text-destructive">{signed(money.priceUp, lei)} lei</strong> facturat mai scump · <strong className="tabular-nums text-emerald-600 dark:text-emerald-400">{lei(money.priceDown)} lei</strong> facturat mai ieftin</div>
+        <div className="sm:col-span-2 xl:col-span-4">Efect net din preț: <strong className={cn("tabular-nums", priceNet(money) > 0 ? "text-destructive" : priceNet(money) < 0 ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground")}>{signed(priceNet(money), lei)} lei</strong> <span className="text-muted-foreground">— {priceNet(money) > 0 ? "facturat în plus" : priceNet(money) < 0 ? "facturat în minus" : "fără diferență netă"} față de prețurile avizelor, pentru liniile afișate.</span></div>
         {money.unpriced ? <div className="text-xs text-muted-foreground sm:col-span-2 xl:col-span-4">{money.unpriced} {money.unpriced === 1 ? "linie nu are" : "linii nu au"} preț pe aviz în Senior și nu intră în aceste sume.</div> : null}
       </Card>
 
