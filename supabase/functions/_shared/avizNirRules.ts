@@ -40,7 +40,9 @@ const unique = (values: (string | null)[]) => [...new Set(values.map((v) => (v |
 export function assembleAvizLines(rows: SeniorAvizRow[], links: SeniorAvizLink[]): AvizNirLine[] {
   const bySource = new Map<number, SeniorAvizLink[]>();
   for (const l of links) bySource.set(l.src, [...(bySource.get(l.src) || []), l]);
-  return rows.map((r) => {
+  // Free delivery-note lines (returnable packaging etc.) are not invoiceable.
+  // A missing price is unknown, not zero: keep it visible for accounting review.
+  return rows.filter((r) => !(r.p != null && Number.isFinite(Number(r.p)) && Number(r.p) === 0)).map((r) => {
     const own = bySource.get(r.id) || [];
     const nirs = own.filter((l) => l.kind === "nir"), invoices = own.filter((l) => l.kind === "invoice");
     const sum = (list: SeniorAvizLink[]) => round(list.reduce((s, l) => s + num(l.q), 0));

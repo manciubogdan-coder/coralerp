@@ -169,6 +169,20 @@ describe("aviz / NIR / facturat", () => {
       [{ src: 1, kind: "nir", q: 100, doc: "NIR 5", day: "2026-01-05", p: 4.8099 }, { src: 1, kind: "invoice", q: 60, doc: "FF 1", day: "2026-01-20", p: 4.5 }, { src: 1, kind: "invoice", q: 40, doc: "FF 2", day: "2026-01-21", p: 5 }],
     );
     expect(a).toMatchObject({ docKey: "h-77", price: 4.8099, invoicedValue: 470 });
-    expect(b).toMatchObject({ docKey: "h-77", price: null, invoicedValue: null });
+    expect(b).toBeUndefined();
+  });
+
+  it("excludes explicit zero-price lines before cards, groups, totals and exports, but retains unknown and paid packaging", () => {
+    const raw = (id: number, product: string, p?: number | null) => ({ id, hid: id, partner: "F", doc: `AV ${id}`, day: "2026-01-05", product, unit: "BUC", q: 10, p });
+    const rows = assembleAvizLines([
+      raw(1, "Lăzi", 0), raw(2, "Paleți", 0), raw(3, "Ambalaje", 0), raw(4, "Morcov", 0),
+      raw(5, "Lăzi facturabile", 2), raw(6, "Preț lipsă", null), raw(7, "Preț necunoscut"),
+    ], []);
+    expect(rows.map((r) => r.key)).toEqual(["aef-5", "aef-6", "aef-7"]);
+    expect(groupByAviz(rows, "2026-01-20")).toHaveLength(3);
+    expect(groupByPartner(rows)[0].lines).toHaveLength(3);
+    expect(totalsByUnit(rows)[0]).toMatchObject({ lines: 3, aviz: 30 });
+    expect(kpis(rows, "2026-01-20").receptie).toMatchObject({ docs: 3, lines: 3 });
+    expect(moneyTotals(rows)).toMatchObject({ aviz: 20, unpriced: 2 });
   });
 });
