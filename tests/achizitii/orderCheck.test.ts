@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { surplusAlerts, decisionContext, reviewDecisions, type CheckRow, type OrderDecision } from "../../src/lib/achizitii/orderCheck";
+import { surplusAlerts, decisionContext, reviewDecisions, inputDigest, digestChanges, type CheckRow, type OrderDecision } from "../../src/lib/achizitii/orderCheck";
 
 const today = "2026-12-14"; // Monday
 const row = (o: Partial<CheckRow> = {}): CheckRow => ({
@@ -67,5 +67,20 @@ describe("order check", () => {
     // Too old or product gone: no verdict instead of a guess.
     expect(reviewDecisions([decision], [], today, 25)[0].verdict).toBe("necunoscut");
     expect(reviewDecisions([{ ...decision, suggested_qty: null }], [row({ actualConsumption: real })], today, 25)[0].verdict).toBe("fara-sugestie");
+  });
+
+  it("names the inputs that changed between two reads of the same day", () => {
+    const before = inputDigest([row({ orderedPerDate: { "2026-12-15": 300 } }), row({ key: "m", name: "Menta" })], today);
+    expect(digestChanges(before, before)).toEqual([]);
+    // A lot was received meanwhile and the order moved one day: only that product is listed, with both reasons.
+    const after = inputDigest([row({ orderedPerDate: { "2026-12-16": 300 }, received: { [today]: 120 } }), row({ key: "m", name: "Menta" })], today);
+    const changes = digestChanges(before, after);
+    expect(changes).toHaveLength(1);
+    expect(changes[0].changes).toEqual([
+      { label: "recepționat azi", from: 0, to: 120 },
+      { label: "zilele de livrare ale comenzilor", from: null, to: null },
+    ]);
+    // A missing opening stock is shown as missing, not as zero.
+    expect(digestChanges(inputDigest([row({ snapshots: {} })], today), inputDigest([row()], today))[0].changes[0]).toEqual({ label: "stoc de început al zilei", from: null, to: 100 });
   });
 });

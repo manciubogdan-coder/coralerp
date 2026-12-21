@@ -126,3 +126,39 @@ export function reviewDecisions(decisions: OrderDecision[], rows: CheckRow[], to
     };
   });
 }
+
+/** The inputs one read of the forecast used for a product; two reads are compared to explain why figures moved. */
+export interface InputDigest {
+  name: string; unit: string; stock: number | null; received: number; consumed: number; average: number;
+  ordered: number; deliveries: string;
+}
+export interface InputChange { key: string; name: string; unit: string; changes: { label: string; from: number | null; to: number | null }[] }
+
+const r1 = (n: number) => Math.round((n || 0) * 10) / 10;
+export function inputDigest(rows: CheckRow[], today: string): Record<string, InputDigest> {
+  const out: Record<string, InputDigest> = {};
+  rows.forEach((r) => {
+    const future = Object.entries(r.orderedPerDate || {}).filter(([d, q]) => d >= today && (q || 0) > 0).sort(([a], [b]) => a.localeCompare(b));
+    out[r.key] = {
+      name: r.name, unit: r.unit, stock: r.snapshots?.[today] == null ? null : r1(r.snapshots[today]),
+      received: r1(r.received?.[today] || 0), consumed: r1(r.actualConsumption?.[today] || 0), average: r1(sum(r.transferAvg || [])),
+      ordered: r1(sum(future.map(([, q]) => q))), deliveries: future.map(([d, q]) => `${d}:${r1(q)}`).join('|'),
+    };
+  });
+  return out;
+}
+/** Which inputs differ between two reads of the same day (products present in both). */
+export function digestChanges(prev: Record<string, InputDigest>, next: Record<string, InputDigest>): InputChange[] {
+  const fields: [keyof InputDigest, string][] = [
+    ['stock', 'stoc de început al zilei'], ['received', 'recepționat azi'], ['consumed', 'consum înregistrat azi'],
+    ['average', 'consum mediu pe săptămână'], ['ordered', 'comenzi în drum'],
+  ];
+  const out: InputChange[] = [];
+  Object.entries(next).forEach(([key, n]) => {
+    const p = prev[key]; if (!p) return;
+    const changes = fields.filter(([f]) => p[f] !== n[f]).map(([f, label]) => ({ label, from: p[f] as number | null, to: n[f] as number | null }));
+    if (!changes.some((c) => c.label === 'comenzi în drum') && p.deliveries !== n.deliveries) changes.push({ label: 'zilele de livrare ale comenzilor', from: null, to: null });
+    if (changes.length) out.push({ key, name: n.name, unit: n.unit, changes });
+  });
+  return out.sort((a, b) => a.name.localeCompare(b.name, 'ro'));
+}

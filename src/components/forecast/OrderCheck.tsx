@@ -2,14 +2,14 @@ import React, { useCallback, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { format } from 'date-fns';
 import { ro } from 'date-fns/locale';
-import { AlertTriangle, CheckCircle2, Loader2, Pencil } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Info, Loader2, Pencil, RefreshCw } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { businessDay } from '@/lib/forecastReconciliation';
 import { addDays } from '@/lib/achizitii/truckRadar';
-import { REVIEW_DAYS, SURPLUS_CHOICES, reviewDecisions, surplusAlerts, type CheckRow, type DecisionReview, type SurplusAlert } from '@/lib/achizitii/orderCheck';
+import { REVIEW_DAYS, SURPLUS_CHOICES, digestChanges, inputDigest, reviewDecisions, surplusAlerts, type CheckRow, type InputChange, type DecisionReview, type SurplusAlert } from '@/lib/achizitii/orderCheck';
 import { loadOrderDecisions, type DecisionInventoryType } from '@/lib/achizitii/orderDecisions';
 import { useSurplusPct } from '@/hooks/achizitii/useSurplusPct';
 import ClientOrdersForecast from './ClientOrdersForecast';
@@ -43,7 +43,24 @@ export default function OrderCheck({ inventoryType }: { inventoryType: DecisionI
   const [from, setFrom] = useState(addDays(today, -14));
   const [to, setTo] = useState(addDays(today, 14));
   const [onlyIssues, setOnlyIssues] = useState(false);
-  const onRows = useCallback((r: any[]) => setRows(r), []);
+  const [readAt, setReadAt] = useState<string | null>(null);
+  const [moved, setMoved] = useState<{ since: string; list: InputChange[] } | null>(null);
+  // Each read is compared with the previous one of the same day, so a change in figures can be traced to the data that moved.
+  const onRows = useCallback((r: any[]) => {
+    setRows(r);
+    if (!r.length) return;
+    const at = new Date().toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit' });
+    setReadAt(at);
+    const storeKey = `achizitii-verificare-citire:${inventoryType}`;
+    const digest = inputDigest(r as CheckRow[], today);
+    try {
+      const prev = JSON.parse(sessionStorage.getItem(storeKey) || 'null');
+      const list = prev?.day === today ? digestChanges(prev.digest, digest) : [];
+      if (list.length) setMoved({ since: prev.at, list });
+      if (list.length || prev?.day !== today) sessionStorage.setItem(storeKey, JSON.stringify({ day: today, at, digest }));
+    } catch { /* storage blocked: the comparison is skipped */ }
+  }, [inventoryType, today]);
+  const reload = () => { setMoved(null); setRows([]); setTick((t) => t + 1); };
 
   const alerts = useMemo(() => rows.flatMap((r) => surplusAlerts(r as CheckRow, today, { thresholdPct: pct, weekly }))
     .sort((a, b) => a.day.localeCompare(b.day) || b.surplus - a.surplus), [rows, today, pct, weekly]);
@@ -85,6 +102,21 @@ export default function OrderCheck({ inventoryType }: { inventoryType: DecisionI
       </div>
 
       <section className="space-y-2">
+        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <span>{readAt ? `Date citite la ${readAt}. Cifrele nu se actualizează singure cât timp fila rămâne deschisă.` : 'Se citesc datele…'}</span>
+          <Button size="sm" variant="outline" className="h-7" onClick={reload} disabled={!rows.length}><RefreshCw className="mr-1 h-3.5 w-3.5" /> Reîncarcă</Button>
+        </div>
+        {moved && (
+          <div className="rounded-lg border bg-muted/40 p-3 text-sm">
+            <p className="flex items-center gap-2 font-medium"><Info className="h-4 w-4" /> Față de citirea de la {moved.since} s-au schimbat datele la {moved.list.length} {moved.list.length === 1 ? 'produs' : 'produse'}</p>
+            <ul className="mt-1 max-h-40 overflow-y-auto space-y-0.5 text-xs text-muted-foreground">
+              {moved.list.map((m) => (
+                <li key={m.key}><span className="font-medium text-foreground">{m.name}:</span>{' '}
+                  {m.changes.map((c) => c.from === null && c.to === null ? c.label : `${c.label} ${c.from === null ? 'lipsă' : fmt(c.from)} → ${c.to === null ? 'lipsă' : fmt(c.to)} ${m.unit}`).join('; ')}</li>
+              ))}
+            </ul>
+          </div>
+        )}
         <h3 className="font-semibold flex items-center gap-2">
           <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400" /> Comenzi în drum care par prea mari
           {rows.length > 0 && <Badge variant={alerts.length ? 'destructive' : 'secondary'}>{alerts.length}</Badge>}
