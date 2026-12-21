@@ -1,5 +1,6 @@
 // Live reads from Senior ERP through the queue served by the program on the Senior server.
 import { jsonSchema, tool } from "npm:ai@7.0.123";
+import { readByWindow } from "./seniorWindows.ts";
 
 type Rpc = { rpc: (fn: string, args?: Record<string, unknown>) => any };
 
@@ -38,6 +39,23 @@ export async function seniorSqlAll(sb: Rpc, sql: string, orderBy: string, waitMs
     all.push(...page);
     if (page.length < 500) return all;
   }
+}
+
+/**
+ * Read a date-filtered Senior query window by window instead of in one statement: the bridge aborts a statement
+ * that runs too long, so a wide period asked at once never comes back. `sqlFor` builds the statement for one window.
+ */
+export async function seniorSqlByWindow<T = any>(
+  sb: Rpc,
+  sqlFor: (w: { start: string; end: string }) => string,
+  orderBy: string,
+  start: string,
+  end: string,
+  days = 21,
+  concurrency = 3,
+  waitMs = 55000,
+): Promise<T[]> {
+  return readByWindow<T>((w) => seniorSqlAll(sb, sqlFor(w), orderBy, waitMs) as Promise<T[]>, start, end, days, concurrency);
 }
 
 export async function seniorCatalog(sb: Rpc): Promise<any[]> {
