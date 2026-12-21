@@ -6,7 +6,7 @@ import { Calendar } from '@/components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { format } from 'date-fns';
 import { ro } from 'date-fns/locale';
-import { Truck, Leaf, Package, ArrowRightLeft, Pencil, Download, ShoppingCart, Plus, Trash2, RotateCcw, Check } from 'lucide-react';
+import { Truck, ArrowRightLeft, Pencil, Download, ShoppingCart, Plus, Trash2, RotateCcw, Check } from 'lucide-react';
 import {
   arrivalFor, arrivalDayForOrders, composeWeek, isArrivalDay, isSturdy, orderDeadline, summarizeTruck, truckLines, truckProposalEdits, TINY, TRUCK_MAX, TRUCK_MIN,
   type TruckDay, type TruckItem, type TruckMove,
@@ -19,7 +19,10 @@ import { decisionContext } from '@/lib/achizitii/orderCheck';
 import PdfLanguageMenu from './PdfLanguageMenu';
 import type { PdfLanguage } from '@/lib/purchaseOrderPdf';
 import { useTruckOrigins } from '@/hooks/useTruckOrigins';
-import { rowsByCountry, manifestForItems, routeTransportEdits } from '@/lib/achizitii/truckOrigins';
+import { rowsByCountry, manifestForItems, routeTransportEdits, groupManifest } from '@/lib/achizitii/truckOrigins';
+import { useTruckLoads } from '@/hooks/useTruckLoads';
+import { planKey } from '@/lib/achizitii/truckLoads';
+import TruckLoadBoard from './TruckLoadBoard';
 import TruckOriginSettings from './TruckOriginSettings';
 import TruckManifestDialog from './TruckManifestDialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -58,37 +61,16 @@ const TONE: Record<TruckDay['status'], string> = {
   empty: 'border-dashed border-muted-foreground/40',
 };
 type View = TruckDay & { edited: boolean; extra: { key: string; productId: string; name: string; kg: number }[] };
-const statusText = (d: View) =>
+const statusText = (d: View, load?: string) =>
   d.status === 'full' ? 'camion complet'
   : d.status === 'under' && d.pallets < TINY ? 'prea puțin pentru un camion'
   : d.status === 'under' ? `lipsesc ${p1(d.missing)} pal`
-  : d.status === 'over' ? `nu încap ${p1(d.over)} pal · al 2-lea camion`
+  : d.status === 'over' ? (load === 'forced' ? 'forțat într-un camion (paleți înalți)' : load ? 'împărțit pe camioane' : `cu ${p1(d.over)} pal peste un camion · alege cum încarci`)
   : d.status === 'merged' ? `fără camion · merge pe ${wd(d.mergedInto || d.day)}`
   : 'nimic de adus';
 const moveText = (m: TruckMove, day: string) => m.to === day
   ? (m.kind === 'merge' ? `+${p1(m.pallets)} pal de ${wd(m.from)} (comasat)` : `+${p1(m.pallets)} pal de ${wd(m.from)}${m.kind === 'level' ? ' (plin)' : ''}`)
   : (m.kind === 'merge' ? `totul pe ${wd(m.to)}` : `−${p1(m.pallets)} pal pe ${wd(m.to)}`);
-
-const Block: React.FC<{ icon: React.ReactNode; title: string; hint: string; items: TruckItem[] }> = ({ icon, title, hint, items }) => {
-  const list = truckLines(items);
-  const total = list.reduce((s, l) => s + (l.ordered + l.toOrder) / l.per, 0);
-  const ordPal = list.reduce((s, l) => s + l.ordered / l.per, 0);
-  return (
-    <div className="rounded-md border p-3">
-      <div className="flex items-center gap-2 font-medium">{icon}{title}<span className="ml-auto text-lg tabular-nums">{p1(total)} pal</span></div>
-      <p className="text-xs tabular-nums text-muted-foreground">comandat {p1(ordPal)} pal · propus {p1(total - ordPal)} pal</p>
-      <p className="text-xs text-muted-foreground mb-2">{hint}</p>
-      {list.length === 0 ? <p className="text-sm text-muted-foreground">—</p> : (
-        <div className="space-y-1 text-sm">{list.map((l) => (
-          <div key={l.key} className="flex items-baseline gap-2 border-b last:border-0 py-0.5">
-            <span className="flex-1 truncate">{l.name}{l.from.length > 0 && <span className="text-xs text-muted-foreground"> · din {l.from.map(wd).join(', ')}</span>}</span>
-            {l.toOrder > 0 && <span className="tabular-nums font-medium">{kg(l.toOrder, l.unit)}</span>}
-            {l.ordered > 0 && <span className="text-xs text-muted-foreground tabular-nums">{kg(l.ordered, l.unit)} comandat</span>}
-            <span className="w-14 text-right tabular-nums text-muted-foreground">{p1((l.ordered + l.toOrder) / l.per)} pal</span>
-          </div>))}</div>)}
-    </div>
-  );
-};
 
 /** Two weeks of daily trucks from Italy: one glance per day; on click details, manual edits, Excel and supplier orders. */
 const TruckComposer: React.FC<{ rows: any[]; today: string; onOrdered?: () => void }> = ({ rows, today, onOrdered }) => {
@@ -96,6 +78,7 @@ const TruckComposer: React.FC<{ rows: any[]; today: string; onOrdered?: () => vo
   const {origins,loading:originsLoading,error:originsError,reload:reloadOrigins} = useTruckOrigins();
   const [country,setCountry] = useState('Italia');
   const [manifestOpen,setManifestOpen] = useState(false);
+  const loads = useTruckLoads(today, addDays(today, 90));
   const [allEdits, setAllEdits] = useState<Record<string, EditLine[]>>(() => loadEdits(today));
   const routedEdits = useMemo(() => routeTransportEdits(allEdits,rows,origins),[allEdits,rows,origins]);
   const edits = useMemo(() => Object.fromEntries(Object.entries(routedEdits).filter(([key]) => key.startsWith(country+'|')).map(([key,value]) => [key.split('|')[1],value])),[routedEdits,country]);
@@ -165,6 +148,7 @@ const TruckComposer: React.FC<{ rows: any[]; today: string; onOrdered?: () => vo
   const resetEdit = (d: string) => { setEdits((e) => { const n = { ...e }; delete n[d]; return n; }); setEditing(false); };
   const sheetOf = (v: View): TruckSheet => ({ day: v.day, covers: covers(v.day, arrivalDay), deadline: orderDeadline(v.day), lines: truckLines(v.items),
     noNorm: [...v.noNorm, ...v.extra.map((x) => `${x.name} ${kg(x.kg)}`)], edited: v.edited });
+  const manifestLines = (v: View) => [...manifestForItems(v.items.filter(i=>i.ordered),planRows),...manifestForItems(v.items.filter(i=>!i.ordered),rows)];
   const orderLines = (v: View): TruckOrderLine[] => {
     // The plan's own proposal for this truck, kept beside what the buyer finally orders.
     const proposed = new Map(truckLines(week.find((d) => d.day === v.day)?.items || []).map((l) => [l.key, l.toOrder]));
@@ -226,7 +210,7 @@ const TruckComposer: React.FC<{ rows: any[]; today: string; onOrdered?: () => vo
                   {!isArrivalDay(d.day) && <div className="text-[10px] font-medium text-primary">Sosire excepțională</div>}
                   <div className="text-2xl font-semibold tabular-nums leading-tight">{d.status === 'merged' ? '—' : p1(d.pallets)}<span className="text-xs font-normal"> pal</span></div>
                   {d.status !== 'merged' && d.pallets > 0 && <div className="text-[11px] tabular-nums"><span className="font-medium">comandat {p1(d.ordered)}</span> · propus {p1(d.pallets - d.ordered)}</div>}
-                  <div className="text-xs font-medium">{statusText(d)}</div>
+                  <div className="text-xs font-medium">{statusText(d, loads.plans.get(planKey(country, d.day))?.mode)}</div>
                   {[...countryPlans].filter(([c]) => c !== country).map(([c,ds]) => {const other=ds.find(v=>v.day===d.day);return other && other.pallets>0 ? <div key={c} className="text-[11px] text-muted-foreground border-t mt-1 pt-1">{c}: {p1(other.pallets)} pal separat</div> : null;})}
                   {d.edited && <div className="text-[11px] font-medium text-primary">modificat de tine</div>}
                   {[...d.movesIn, ...d.movesOut].map((m) => <div key={m.id} className="text-[11px] text-muted-foreground">{moveText(m, d.day)}</div>)}
@@ -283,9 +267,16 @@ const TruckComposer: React.FC<{ rows: any[]; today: string; onOrdered?: () => vo
                 <p className="text-xs text-muted-foreground">Ca să înlocuiești un produs, scrie alt nume pe rândul lui. Modificările rămân salvate pe acest calculator până generezi comanda; tabelul de jos arată în continuare calculul, iar după ce comanda e salvată o vede și el.</p>
               </div>
             ) : sel.status !== 'merged' && (
-              <div className="grid gap-3 md:grid-cols-2">
-                <Block icon={<Leaf className="h-4 w-4" />} title="Perisabile" hint="Salate, frunze, aromate — vin cu camionul dinaintea zilei de producție (cel mult cu o zi mai devreme când camionul ei e plin)." items={sel.items.filter((i) => !i.sturdy)} />
-                <Block icon={<Package className="h-4 w-4" />} title="Rezistente" hint="Căpățâni și radicchio — pot veni cu câteva zile mai devreme ca să umple camioanele." items={sel.items.filter((i) => i.sturdy)} />
+              <div className="space-y-4">
+                {loads.loading ? <p className="text-sm text-muted-foreground">Se încarcă împărțirea pe camioane…</p>
+                  : loads.error ? <p className="text-sm text-destructive">{loads.error.message} <Button size="sm" variant="outline" onClick={() => void loads.reload()}>Reîncearcă</Button></p>
+                  : groupManifest(manifestLines(sel), origins).map((g) => (
+                    <div key={g.country} className="space-y-1">
+                      {g.country !== country && <p className="text-sm font-medium">{g.country}</p>}
+                      <TruckLoadBoard lines={g.lines} plan={loads.plans.get(planKey(g.country, sel.day))}
+                        onSave={(plan) => loads.save.mutate({ country: g.country, day: sel.day, plan })}
+                        error={loads.save.error ? (loads.save.error as Error).message : null} />
+                    </div>))}
               </div>)}
 
             {!sel.edited && (sel.movesIn.length > 0 || sel.movesOut.length > 0 || refusedHere.length > 0) && (
@@ -302,8 +293,6 @@ const TruckComposer: React.FC<{ rows: any[]; today: string; onOrdered?: () => vo
                     <Button size="sm" variant="ghost" onClick={() => toggle(id)}>Mută totuși</Button>
                   </div>))}
               </div>)}
-            {!editing && sel.status === 'over' && (
-              <p className="text-sm rounded-md border border-destructive bg-destructive/10 p-2">Nici după mutarea pe camioanele de dinainte nu încap {p1(sel.over)} paleți. Apasă „Modifică” ca să tai sau să înlocuiești din marfă, altfel trebuie al doilea camion.</p>)}
             {!editing && sel.status === 'under' && sel.pallets < TINY && (
               <p className="text-sm rounded-md border border-crm-warning bg-crm-warning/10 p-2">Ziua aceasta are doar {p1(sel.pallets)} paleți și nu încape pe camionul din ziua dinainte (acela e deja plin cu marfă comandată). Adaug-o la comanda din ziua dinainte dacă furnizorul mai poate încărca, altfel pleacă un camion aproape gol.</p>)}
             {sel.status === 'merged' && !editing && (
@@ -312,7 +301,7 @@ const TruckComposer: React.FC<{ rows: any[]; today: string; onOrdered?: () => vo
                 <Button size="sm" variant="outline" onClick={() => toggle(`merge:${sel.day}>${sel.mergedInto}`)}>Nu comasa</Button>
               </div>)}
             {sel.noNorm.length > 0 && <p className="text-xs text-muted-foreground">Fără normă de palet (nu intră în paleți): {sel.noNorm.join(', ')}</p>}
-            <TruckManifestDialog open={manifestOpen} onOpenChange={setManifestOpen} day={sel.day} lines={[...manifestForItems(sel.items.filter(i=>i.ordered),planRows),...manifestForItems(sel.items.filter(i=>!i.ordered),rows)]}/>
+            <TruckManifestDialog open={manifestOpen} onOpenChange={setManifestOpen} day={sel.day} lines={manifestLines(sel)}/>
             <TruckOrderDialog open={ordering} onOpenChange={setOrdering} day={sel.day} dayLabel={dLabel(sel.day)} lines={ordering ? orderLines(sel) : []}
               autoPreparePdf={pdfLanguageIntent}
               contextFor={(productId, deliveryDay) => { const r = rows.find((x) => x.productId === productId); return r ? decisionContext(r, deliveryDay, today, false) : null; }}

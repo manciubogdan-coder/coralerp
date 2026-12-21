@@ -7,6 +7,19 @@ const key = (product: Product) => normalize(product.name);
 /** Products the owner wants at the end of every projection list and document. */
 const LIST_TAIL = new Set(['lolobiondo', 'test', 'test2']);
 export const isListTail = (name: string) => LIST_TAIL.has(normalize(name));
+export const productOrderKey = (name: string) => normalize(name);
+/**
+ * Fixed list order: the buyer's saved order first, products never arranged after them alphabetically,
+ * Lolo Biondo/Test/Test2 last. Never by stock, so the list looks the same every day.
+ */
+export function sortBySavedOrder<T extends { name: string }>(items: T[], saved: string[] = []): T[] {
+  const ranks = new Map<string, number>();
+  saved.forEach((k, i) => { if (!ranks.has(k)) ranks.set(k, i); });
+  const rank = (i: T) => ranks.get(normalize(i.name)) ?? Infinity;
+  return [...items].sort((a, b) => (isListTail(a.name) ? 1 : 0) - (isListTail(b.name) ? 1 : 0)
+    || (rank(a) === rank(b) ? 0 : rank(a) - rank(b))
+    || a.name.localeCompare(b.name, 'ro', { sensitivity: 'base', numeric: true }));
+}
 const storageKey = (type: string) => `purchase-document-order-v1:${type}`;
 const snapshots = new Map<string, string[]>();
 const browserStores = (): Storage[] => {

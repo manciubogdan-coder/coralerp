@@ -33,6 +33,8 @@ import { priceCalcData, priceHistoryData, priceListData, priceOptions } from "..
 import { partnerMirrorSales } from "../_shared/partnerMirror.ts";
 import { DEFAULT_PRICE_RULES, loadPriceRules, rememberPriceRoute, savePriceRules } from "../_shared/priceRules.ts";
 import { saveOrderDecisions, listOrderDecisions } from './orderDecisions.ts';
+import { listTruckLoads, saveTruckLoad } from './truckLoads.ts';
+import { readProductOrder, saveProductOrder } from './productOrder.ts';
 import { SALES_PRICING_ACTIONS, PURCHASING_RADAR_ACTIONS } from "../_shared/crmRules.ts";
 import { validateHallLayout } from "../_shared/hallLayoutRules.ts";
 import { officeActivity, saveOfficeConfig } from "../_shared/officeActivity.ts";
@@ -850,6 +852,26 @@ Deno.serve(async (req) => {
       case 'order_decisions_save': {
         if (req.method !== 'POST') return json({ error: 'Metodă invalidă.' }, 405);
         try { return json(await saveOrderDecisions(c.cloud, await req.json(), auth.user.email ?? userId)); }
+        catch (e) { return json({ error: (e as Error).message }, 400); }
+      }
+      case 'product_order': {
+        if (req.method !== 'POST') return json({ error: 'Metodă invalidă.' }, 405);
+        try { return json(await readProductOrder(c.cloud, await req.json())); }
+        catch (e) { return json({ error: (e as Error).message }, 400); }
+      }
+      case 'product_order_save': {
+        if (req.method !== 'POST') return json({ error: 'Metodă invalidă.' }, 405);
+        try { return json(await saveProductOrder(c.cloud, await req.json(), auth.user.email ?? userId)); }
+        catch (e) { return json({ error: (e as Error).message }, 400); }
+      }
+      case 'truck_loads': {
+        if (req.method !== 'POST') return json({ error: 'Metodă invalidă.' }, 405);
+        try { return json(await listTruckLoads(c.cloud, await req.json())); }
+        catch (e) { return json({ error: (e as Error).message }, 400); }
+      }
+      case 'truck_loads_save': {
+        if (req.method !== 'POST') return json({ error: 'Metodă invalidă.' }, 405);
+        try { return json(await saveTruckLoad(c.cloud, await req.json(), auth.user.email ?? userId)); }
         catch (e) { return json({ error: (e as Error).message }, 400); }
       }
       case 'order_decisions': {

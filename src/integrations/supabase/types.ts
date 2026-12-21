@@ -14,6 +14,31 @@ export type Database = {
   }
   public: {
     Tables: {
+      achizitii_camioane_incarcare: {
+        Row: {
+          country: string
+          day: string
+          plan: NonNullable<Json>
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          country: string
+          day: string
+          plan: NonNullable<Json>
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          country?: string
+          day?: string
+          plan?: NonNullable<Json>
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
       achizitii_comenzi_istoric: {
         Row: {
           delivery_date: string | null
@@ -100,6 +125,28 @@ export type Database = {
           suggested_qty?: number | null
           supplier_name?: string | null
           unit?: string
+        }
+        Relationships: []
+      }
+      achizitii_ordine_produse: {
+        Row: {
+          inventory_type: string
+          product_order: NonNullable<Json>
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          inventory_type: string
+          product_order?: NonNullable<Json>
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          inventory_type?: string
+          product_order?: NonNullable<Json>
+          updated_at?: string
+          updated_by?: string | null
         }
         Relationships: []
       }

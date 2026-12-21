@@ -36,3 +36,14 @@ describe('Document order matches daily projection', () => {
     expect(orderDocumentProducts(rows, p => p, 'etichete').map(p => p.name)).toEqual(['Eticheta Z','Eticheta A','Eticheta noua']);
   });
 });
+import { productOrderKey, sortBySavedOrder } from '@/lib/purchaseDocumentOrder';
+describe('ordinea fixă a produselor din proiecție', () => {
+  const items = [{ name: 'Rucola' }, { name: 'Test' }, { name: 'Busuioc' }, { name: 'Mentă' }, { name: 'Lolo Biondo' }, { name: 'Coriandru' }];
+  it('fără ordine salvată, produsele stau alfabetic, cu Lolo Biondo și Test la final', () => {
+    expect(sortBySavedOrder(items).map((i) => i.name)).toEqual(['Busuioc', 'Coriandru', 'Mentă', 'Rucola', 'Lolo Biondo', 'Test']);
+  });
+  it('ordinea aranjată de utilizator se păstrează; produsele noi vin după ea, alfabetic', () => {
+    const saved = ['Rucola', 'Mentă'].map(productOrderKey);
+    expect(sortBySavedOrder(items, saved).map((i) => i.name)).toEqual(['Rucola', 'Mentă', 'Busuioc', 'Coriandru', 'Lolo Biondo', 'Test']);
+  });
+});

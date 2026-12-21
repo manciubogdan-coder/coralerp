@@ -12,7 +12,8 @@ import { project, addDays, isoWeekday, type RadarRow } from './truckRadar';
 import { palletKgFor, palletQuantityFor, sequentialOrderPlan } from '../forecastGroups';
 
 export const TRUCK_MIN = 22;
-export const TRUCK_MAX = 26;
+/** A truck takes 26.5 pallets; above it the buyer chooses a second truck or forces it (truckLoadRules). */
+export const TRUCK_MAX = 26.5;
 /** Below this many pallets a day gets no own truck (merged into the previous one). */
 export const TINY = 3;
 /** Sturdy goods may arrive at most this many days before they are needed. */

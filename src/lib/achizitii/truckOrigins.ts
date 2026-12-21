@@ -7,7 +7,9 @@ export type { TransportOrigin };
 export interface OriginOrderLine { id: string; day: string; supplierId?: string | null; supplier: string; qty: number; status: string; orderDate?: string | null }
 export interface OriginRow extends RadarRow { code?: string | null; defaultSupplierId?: string | null; defaultSupplierName?: string | null; orderLines?: OriginOrderLine[] }
 export interface ManifestLine { supplierId: string | null; supplier: string; name: string; code?: string | null; unit: string; qty: number; proposed?: boolean }
-export interface ManifestCountry { country: string; lines: (ManifestLine & { pallets: number | null })[]; pallets: number; unknown: number }
+export type ManifestGoods = ManifestLine & { pallets: number | null };
+/** `trucks` is set when the day's goods are split across trucks (truckLoads); documents then print one section per truck. */
+export interface ManifestCountry { country: string; lines: ManifestGoods[]; pallets: number; unknown: number; trucks?: { index: number; lines: ManifestGoods[]; pallets: number }[] }
 export function groupManifest(lines: ManifestLine[], origins: TransportOrigin[]): ManifestCountry[] {
   const groups = new Map<string, ManifestCountry>();
   for (const line of lines) {

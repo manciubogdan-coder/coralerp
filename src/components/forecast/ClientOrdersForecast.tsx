@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from "react";
+import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "@/hooks/use-custom-toast";
 import { Button } from "@/components/ui/button";
@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Calendar } from "@/components/ui/calendar";
-import { CalendarIcon, Loader2, FileDown, Truck, Activity, History, ChevronDown, ChevronRight } from "lucide-react";
+import { CalendarIcon, Loader2, FileDown, Truck, Activity, History, ChevronDown, ChevronRight, ArrowUpDown } from "lucide-react";
 import { format, startOfDay, endOfDay, eachDayOfInterval, subDays, addDays } from "date-fns";
 import { ro } from "date-fns/locale";
 import { cn } from "@/lib/utils";
@@ -27,7 +27,9 @@ import TruckComposer from './TruckComposer';
 import SurplusBadge from './SurplusBadge';
 import { decisionContext, surplusAlerts, type SurplusAlert } from '@/lib/achizitii/orderCheck';
 import { useSurplusPct } from '@/hooks/achizitii/useSurplusPct';
-import { isListTail, rememberProjectionOrder } from '@/lib/purchaseDocumentOrder';
+import { rememberProjectionOrder, sortBySavedOrder } from '@/lib/purchaseDocumentOrder';
+import { useProductOrder } from '@/hooks/useProductOrder';
+import ProductOrderDialog from './ProductOrderDialog';
 import { arrivalFor, arrivalDayForOrders, dailyPlan, type DailyPlanStep } from '@/lib/achizitii/truckBuilder';
 import { loadProductionUsage } from '@/lib/productionUsage';
 import type { ProductionUsage } from '@/lib/forecastReconciliation';
@@ -128,6 +130,14 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
   const [fromDate, setFromDate] = useState<Date>(subDays(new Date(), 30));
   const [toDate, setToDate] = useState<Date>(new Date());
   const [rows, setRows] = useState<Row[]>([]);
+  const productOrder = useProductOrder(inventoryType);
+  const savedOrderRef = useRef<string[]>([]);
+  const [arrangeOpen, setArrangeOpen] = useState(false);
+  // The saved order may arrive after the rows (or change after a save): re-sort what is on screen, no reload.
+  useEffect(() => {
+    savedOrderRef.current = productOrder.order || [];
+    setRows((prev) => (prev.length ? sortBySavedOrder(prev, savedOrderRef.current) : prev));
+  }, [productOrder.order]);
   const [orderDates, setOrderDates] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(false);
   const [stockSource, setStockSource] = useState('');
@@ -571,10 +581,10 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
         };
       });
 
-      // Produsele cerute de utilizator (Lolo Biondo, Test, Test2) stau mereu la finalul listei.
-      result.sort((a, b) => (isListTail(a.name) ? 1 : 0) - (isListTail(b.name) ? 1 : 0) || a.diff - b.diff);
+      // Ordine fixă: cea aranjată de utilizator (apoi alfabetic), niciodată după stoc; Lolo Biondo/Test/Test2 la final.
+      const sorted = sortBySavedOrder(result, savedOrderRef.current);
       // Ambalaje/etichete: doar produsele din depozitul respectiv, nu ingredientele din rețete.
-      const nextRows = inventoryType === "materii-prime" ? result : result.filter((r) => r.matched);
+      const nextRows = inventoryType === "materii-prime" ? sorted : sorted.filter((r) => r.matched);
       // Saved here, not only on render: the user may switch to Istoric comenzi before this load finishes.
       rememberProjectionOrder(nextRows, inventoryType);
       setRows(nextRows);
@@ -1171,7 +1181,14 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
             <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-emerald-500" /> Stoc final zi</span>
             <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-primary" /> {weekly ? 'Comandă sugerată (consum săptămâna următoare + stoc tampon − stoc final; tampon = media zilnică din ultimele 7 zile)' : 'Comandă sugerată = marfa care trebuie să sosească a doua zi ca să rămână stocul tampon (aceeași cifră ca la „Camioane — următoarele 2 săptămâni”)'}</span>
             <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-destructive" /> Sub zero ⚠</span>
+            <Button size="sm" variant="outline" className="ml-auto h-7 text-xs" onClick={() => setArrangeOpen(true)} disabled={productOrder.loading}>
+              <ArrowUpDown className="mr-1 h-3.5 w-3.5" /> Ordinea produselor
+            </Button>
           </div>
+          {productOrder.error && <p className="text-xs text-destructive">Ordinea aranjată de tine nu a putut fi citită ({productOrder.error.message}); produsele apar alfabetic.</p>}
+          <ProductOrderDialog open={arrangeOpen} onOpenChange={setArrangeOpen} groups={grouped} saved={productOrder.order || []}
+            saving={productOrder.save.isPending} error={productOrder.save.error ? (productOrder.save.error as Error).message : null}
+            onSave={(order) => productOrder.save.mutate(order, { onSuccess: () => setArrangeOpen(false) })} />
 
           {grouped.map((g) => {
             const isCollapsed = collapsed.has(g.group);

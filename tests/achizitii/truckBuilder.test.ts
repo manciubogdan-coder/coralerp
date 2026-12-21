@@ -48,8 +48,8 @@ describe('composeWeek', () => {
     const rows = [row('Rucola', [0, 0, 0, 220 * 20, 220 * 20, 0, 0]), row('Iceberg capatani', [0, 0, 0, 0, 400 * 12, 0, 0])];
     const w = composeWeek(rows, MON);
     const wed = w.find((d) => d.day === '2026-11-18')!; const thu = w.find((d) => d.day === '2026-11-19')!;
-    expect(wed.pallets).toBeCloseTo(26, 0);
-    expect(thu.pallets).toBeCloseTo(26, 0);
+    expect(wed.pallets).toBeCloseTo(25.5, 1); // 20 + 5,5 heads sent earlier
+    expect(thu.pallets).toBeCloseTo(26.5, 1); // full truck = 26,5 pallets
     const refused = new Set(wed.movesIn.map((m) => m.id));
     const w2 = composeWeek(rows, MON, { refused });
     expect(w2.find((d) => d.day === '2026-11-19')!.trucks).toBe(2);
@@ -95,8 +95,8 @@ describe('one truck per day: a full truck spills onto the earlier trucks', () =>
   it('Saturday 28.11 carries only Sunday, so it needs one truck, not three', () => {
     const w = composeWeek([rucola], MON);
     expect(at(w, '2026-11-28').trucks).toBe(1);
-    expect(at(w, '2026-11-29').pallets).toBeCloseTo(26, 0); // 30 − 4 sent to Saturday
-    expect(at(w, '2026-11-28').pallets).toBeCloseTo(19, 0);
+    expect(at(w, '2026-11-29').pallets).toBeCloseTo(26.5, 1); // 30 − 3,5 sent to Saturday
+    expect(at(w, '2026-11-28').pallets).toBeCloseTo(18.5, 1);
     expect(at(w, '2026-11-28').items.filter((i) => i.movedFrom).every((i) => i.due === '2026-11-30')).toBe(true);
   });
 
