@@ -95,9 +95,29 @@ export function overInvoicedValue(l: AvizNirLine): number | null {
   return invoiceStatus(l) === "suprafacturat" ? money((Math.abs(l.invoicedQty ?? 0) - Math.abs(l.nirQty ?? 0)) * l.price) : 0;
 }
 
-export interface MoneyTotals { aviz: number; invoiced: number; uninvoiced: number; receptionDiff: number; overInvoiced: number; /** Lines without a price on the note, left out of the lei totals. */ unpriced: number }
+// ---- Invoice price against the delivery note price ---------------------------------------------------------------
+/** Price differences up to this share of the note price are rounding (invoice total ÷ quantity), not a price change. */
+export const PRICE_TOLERANCE_PCT = 0.5;
+export type PriceStatus = "mai_scump" | "mai_ieftin" | "egal";
+export const PRICE_STATUS_LABEL: Record<PriceStatus, string> = { mai_scump: "Facturat mai scump", mai_ieftin: "Facturat mai ieftin", egal: "Același preț ca pe aviz" };
+
+/** Invoice price − note price per unit, in the documents' currency; null when they cannot be compared. */
+export const priceDiff = (l: AvizNirLine) =>
+  known(l.priceCur) && l.priceCur > 0 && known(l.invoicePriceCur) ? Math.round((l.invoicePriceCur - l.priceCur) * 1e6) / 1e6 : null;
+export const priceDiffPct = (l: AvizNirLine) => { const d = priceDiff(l); return d == null ? null : Math.round((d / l.priceCur!) * 10000) / 100; };
+export function priceStatus(l: AvizNirLine): PriceStatus | null {
+  const pct = priceDiffPct(l);
+  return pct == null ? null : Math.abs(pct) <= PRICE_TOLERANCE_PCT ? "egal" : pct > 0 ? "mai_scump" : "mai_ieftin";
+}
+/** Lei paid above (+) or below (−) the note price on the invoiced quantity; 0 when the price is the same. */
+export function priceDiffValue(l: AvizNirLine): number | null {
+  const s = priceStatus(l);
+  return s == null ? null : s === "egal" ? 0 : l.priceDiffValue ?? 0;
+}
+
+export interface MoneyTotals { aviz: number; invoiced: number; uninvoiced: number; receptionDiff: number; overInvoiced: number; /** Billed above the note price. */ priceUp: number; /** Billed below the note price (negative). */ priceDown: number; /** Lines without a price on the note, left out of the lei totals. */ unpriced: number }
 export function moneyTotals(lines: AvizNirLine[]): MoneyTotals {
-  const t: MoneyTotals = { aviz: 0, invoiced: 0, uninvoiced: 0, receptionDiff: 0, overInvoiced: 0, unpriced: 0 };
+  const t: MoneyTotals = { aviz: 0, invoiced: 0, uninvoiced: 0, receptionDiff: 0, overInvoiced: 0, priceUp: 0, priceDown: 0, unpriced: 0 };
   for (const l of lines) {
     if (!priced(l)) t.unpriced += 1;
     t.aviz += avizValue(l) ?? 0;
@@ -105,13 +125,17 @@ export function moneyTotals(lines: AvizNirLine[]): MoneyTotals {
     t.uninvoiced += uninvoicedValue(l) ?? 0;
     t.receptionDiff += receptionDiffValue(l) ?? 0;
     t.overInvoiced += overInvoicedValue(l) ?? 0;
+    const pd = priceDiffValue(l) ?? 0;
+    if (pd > 0) t.priceUp += pd; else t.priceDown += pd;
   }
-  return { ...t, aviz: money(t.aviz), invoiced: money(t.invoiced), uninvoiced: money(t.uninvoiced), receptionDiff: money(t.receptionDiff), overInvoiced: money(t.overInvoiced) };
+  return { ...t, aviz: money(t.aviz), invoiced: money(t.invoiced), uninvoiced: money(t.uninvoiced), receptionDiff: money(t.receptionDiff), overInvoiced: money(t.overInvoiced), priceUp: money(t.priceUp), priceDown: money(t.priceDown) };
 }
 
 // ---- Automatic checks ------------------------------------------------------------------------------------------
-export type IssueCode = "fara_nir" | "facturat_pe_aviz" | "suprafacturat" | "partial_vechi" | "nefacturat_vechi";
-export interface LineIssue { code: IssueCode; text: string }
+export type IssueCode = "fara_nir" | "facturat_pe_aviz" | "suprafacturat" | "partial_vechi" | "nefacturat_vechi" | "pret_mai_mare" | "pret_mai_mic";
+export interface LineIssue { code: IssueCode; text: string; /** In our favour (billed cheaper): shown calmly, not as a warning. */ good?: boolean }
+const p4 = (n: number) => n.toLocaleString("ro-RO", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+const plus = (n: number, text: string) => (n > 0 ? `+${text}` : text);
 const q3 = (n: number) => n.toLocaleString("ro-RO", { maximumFractionDigits: 3 });
 
 /** What accounting should look at on this line, in plain words; empty when nothing stands out. */
@@ -126,27 +150,36 @@ export function lineIssues(l: AvizNirLine, today: string): LineIssue[] {
     if (is === "partial") out.push({ code: "partial_vechi", text: `Facturat parțial: restul de ${q3(nirMinusInvoiced(l) ?? 0)} ${unit} este nefacturat de ${age} zile.` });
     else if (is === "nefacturat" && !l.missing) out.push({ code: "nefacturat_vechi", text: `Recepționat și nefacturat de ${age} zile.` });
   }
+  const ps = priceStatus(l);
+  if (ps === "mai_scump" || ps === "mai_ieftin") {
+    const pct = priceDiffPct(l)!, value = priceDiffValue(l) ?? 0;
+    out.push({
+      code: ps === "mai_scump" ? "pret_mai_mare" : "pret_mai_mic", good: ps === "mai_ieftin",
+      text: `Facturat ${ps === "mai_scump" ? "mai scump" : "mai ieftin"} decât pe aviz: ${p4(l.invoicePriceCur!)} față de ${p4(l.priceCur!)} ${l.currency}/${unit || "u.m."} (${plus(pct, pct.toLocaleString("ro-RO", { maximumFractionDigits: 1 }))}%), adică ${plus(value, value.toLocaleString("ro-RO", { minimumFractionDigits: 2, maximumFractionDigits: 2 }))} lei.`,
+    });
+  }
   return out;
 }
 
-/** Lines to discuss with the supplier: quantity differences, notes without NIR, invoiced above the received quantity. */
+/** Lines to discuss with the supplier: quantity differences, notes without NIR, invoiced above the received quantity or above the note price. */
 export function isDispute(l: AvizNirLine): boolean {
   const rs = receptionStatus(l);
-  return rs === "diferenta" || rs === "lipsa" || invoiceStatus(l) === "suprafacturat";
+  return rs === "diferenta" || rs === "lipsa" || invoiceStatus(l) === "suprafacturat" || priceStatus(l) === "mai_scump";
 }
 
 // ---- Quick filters behind the summary cards ----------------------------------------------------------------------
-export type QuickFilter = "conform" | "suprafacturat" | "vechi" | "receptie";
+export type QuickFilter = "conform" | "suprafacturat" | "vechi" | "receptie" | "pret";
 export function matchesQuick(l: AvizNirLine, quick: QuickFilter, today: string): boolean {
   if (quick === "conform") return receptionStatus(l) === "conform" && invoiceStatus(l) === "facturat";
   if (quick === "suprafacturat") return invoiceStatus(l) === "suprafacturat";
+  if (quick === "pret") { const s = priceStatus(l); return s === "mai_scump" || s === "mai_ieftin"; }
   if (quick === "vechi") return awaitsInvoice(l) && (ageDays(l.day, today) ?? 0) > OLD_UNINVOICED_DAYS;
   const rs = receptionStatus(l);
   return rs === "diferenta" || rs === "lipsa";
 }
 
 export interface Kpi { lines: number; docs: number; /** Lei, see each card. */ value: number; unpriced: number }
-export interface Kpis { conform: Kpi; suprafacturat: Kpi; vechi: Kpi; receptie: Kpi; /** Part of `vechi` older than AGE_LATE_DAYS. */ vechiLate: Kpi }
+export interface Kpis { conform: Kpi; suprafacturat: Kpi; vechi: Kpi; receptie: Kpi; /** Part of `vechi` older than AGE_LATE_DAYS. */ vechiLate: Kpi; /** Billed at another price than the note; value = lei paid above it. */ pret: Kpi; /** Part of `pret` billed cheaper; value is negative. */ pretDown: Kpi }
 
 export function kpis(lines: AvizNirLine[], today: string): Kpis {
   const card = (rows: AvizNirLine[], pick: (t: MoneyTotals) => number): Kpi => {
@@ -161,6 +194,8 @@ export function kpis(lines: AvizNirLine[], today: string): Kpis {
     vechi: card(old, (t) => t.uninvoiced),
     vechiLate: card(old.filter((l) => (ageDays(l.day, today) ?? 0) > AGE_LATE_DAYS), (t) => t.uninvoiced),
     receptie: card(of("receptie"), (t) => t.receptionDiff),
+    pret: card(of("pret"), (t) => t.priceUp),
+    pretDown: card(lines.filter((l) => priceStatus(l) === "mai_ieftin"), (t) => t.priceDown),
   };
 }
 
@@ -244,6 +279,8 @@ export interface AvizNirFilters {
   partner?: string; reception?: ReceptionStatus | ""; invoice?: InvoiceStatus | ""; search?: string;
   /** Summary card filter and age of notes still waiting for an invoice; both need `today` (yyyy-MM-dd). */
   quick?: QuickFilter | ""; age?: AgeBucket | ""; today?: string;
+  /** Invoice price against the note price. */
+  price?: PriceStatus | "";
 }
 
 const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
@@ -254,6 +291,7 @@ export function filterLines(lines: AvizNirLine[], f: AvizNirFilters): AvizNirLin
     if (f.partner && (l.partner.trim() || "Fără partener") !== f.partner) return false;
     if (f.reception && receptionStatus(l) !== f.reception) return false;
     if (f.invoice && invoiceStatus(l) !== f.invoice) return false;
+    if (f.price && priceStatus(l) !== f.price) return false;
     if (f.quick && !matchesQuick(l, f.quick, f.today || "")) return false;
     if (f.age && !(awaitsInvoice(l) && ageBucket(ageDays(l.day, f.today || "")) === f.age)) return false;
     if (!q) return true;

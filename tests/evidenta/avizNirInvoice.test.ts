@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { assembleAvizLines } from "../../supabase/functions/_shared/avizNirRules";
+import { assembleAvizLines, comparePrices } from "../../supabase/functions/_shared/avizNirRules";
 import {
   ageBucket, ageDays, avizMinusNir, filterLines, groupByAviz, groupByPartner, invoiceStatus, isDispute, kpis, lineIssues, moneyTotals, nirMinusInvoiced,
-  receptionDiffValue, receptionStatus, totalsByUnit, uninvoicedValue, type AvizNirLine,
+  priceDiff, priceDiffPct, priceDiffValue, priceStatus, receptionDiffValue, receptionStatus, totalsByUnit, uninvoicedValue, type AvizNirLine,
 } from "@/lib/evidenta/avizNirInvoice";
 
 const line = (o: Partial<AvizNirLine>): AvizNirLine => ({
-  key: Math.random().toString(36), docKey: "h-1", price: null, invoicedValue: null, partner: "Furnizor A", documentNumber: "D1", day: "2026-01-10", nirNumber: "NIR 1", nirDay: "2026-01-10", product: "Produs",
+  key: Math.random().toString(36), docKey: "h-1", price: null, invoicedValue: null, currency: "RON", priceCur: null, invoicePrice: null, invoicePriceCur: null, priceDiffValue: null, partner: "Furnizor A", documentNumber: "D1", day: "2026-01-10", nirNumber: "NIR 1", nirDay: "2026-01-10", product: "Produs",
   unit: "kg", avizQty: 100, nirQty: 100, invoicedQty: null, invoiceNumber: null, invoiceDay: null, missing: false, note: "", ...o,
 });
 
@@ -112,7 +112,7 @@ describe("aviz / NIR / facturat", () => {
     expect(uninvoicedValue(line({ invoicedQty: 100, price: 5 }))).toBe(0);
     expect(uninvoicedValue(line({ invoicedQty: 0 }))).toBeNull();
     const over = line({ nirQty: 100, invoicedQty: 104, price: 2.5, invoicedValue: 260 });
-    expect(moneyTotals([partial, over, line({ invoicedQty: 0 })])).toEqual({ aviz: 750, invoiced: 572, uninvoiced: 180, receptionDiff: 20, overInvoiced: 10, unpriced: 1 });
+    expect(moneyTotals([partial, over, line({ invoicedQty: 0 })])).toEqual({ aviz: 750, invoiced: 572, uninvoiced: 180, receptionDiff: 20, overInvoiced: 10, priceUp: 0, priceDown: 0, unpriced: 1 });
   });
 
   it("explains what to check: no NIR, invoiced on the note quantity, invoiced above NIR, old partial or missing invoices", () => {
@@ -170,6 +170,46 @@ describe("aviz / NIR / facturat", () => {
     );
     expect(a).toMatchObject({ docKey: "h-77", price: 4.8099, invoicedValue: 470 });
     expect(b).toBeUndefined();
+  });
+
+  it("compares the invoice price with the note price in the documents' currency, not through the exchange rate", () => {
+    // EUR: 1,60 on the note, 2,60 on the invoice, 99 kg at 5,3482 lei/EUR → +1 EUR/kg, +529,47 lei.
+    const eur = comparePrices({ p: 8.5571, pv: 1.6, cur: "EUR" }, [{ q: 99, p: 13.9053, pv: 2.6, cur: "EUR" }]);
+    expect(eur).toMatchObject({ currency: "EUR", priceCur: 1.6, invoicePriceCur: 2.6, invoicePrice: 13.9053 });
+    expect(eur.priceDiffValue).toBeCloseTo(529.47, 1);
+    // Same EUR price at another rate is not a price change.
+    const rate = comparePrices({ p: 16.5794, pv: 3.1, cur: "EUR" }, [{ q: 450, p: 16.5779, pv: 3.1, cur: "EUR" }]);
+    expect(rate).toMatchObject({ priceCur: 3.1, invoicePriceCur: 3.1, priceDiffValue: 0 });
+    // RON documents repeat the lei price in the currency column; two invoices are averaged by quantity.
+    const ron = comparePrices({ p: 5, pv: 5, cur: "RON" }, [{ q: 60, p: 4.5, pv: 4.5, cur: "RON" }, { q: 40, p: 5, pv: 5, cur: "RON" }]);
+    expect(ron).toMatchObject({ currency: "RON", invoicePriceCur: 4.7, priceDiffValue: -30 });
+    // Nothing to compare: no invoice price, no note price, or another currency.
+    expect(comparePrices({ p: 5 }, [])).toMatchObject({ priceCur: 5, invoicePriceCur: null, priceDiffValue: null });
+    expect(comparePrices({ p: null }, [{ q: 10, p: 4 }])).toMatchObject({ invoicePrice: 4, invoicePriceCur: null, priceDiffValue: null });
+    expect(comparePrices({ p: 5, pv: 5, cur: "RON" }, [{ q: 10, p: 10.7, pv: 2, cur: "EUR" }])).toMatchObject({ invoicePriceCur: null, priceDiffValue: null });
+  });
+
+  it("says whether the invoice is dearer or cheaper than the note and how many lei that means", () => {
+    const dearer = line({ invoicedQty: 100, price: 5, priceCur: 5, invoicePrice: 5.5, invoicePriceCur: 5.5, priceDiffValue: 50 });
+    const cheaper = line({ invoicedQty: 100, price: 5, priceCur: 5, invoicePrice: 4, invoicePriceCur: 4, priceDiffValue: -100 });
+    const rounding = line({ invoicedQty: 52, price: 88.52, priceCur: 88.52, invoicePrice: 88.536, invoicePriceCur: 88.536, priceDiffValue: 0.83 });
+    expect([dearer, cheaper, rounding, line({ invoicedQty: 0, price: 5, priceCur: 5 })].map(priceStatus)).toEqual(["mai_scump", "mai_ieftin", "egal", null]);
+    expect([priceDiff(dearer), priceDiffPct(dearer), priceDiffValue(dearer)]).toEqual([0.5, 10, 50]);
+    expect([priceDiff(cheaper), priceDiffPct(cheaper), priceDiffValue(cheaper)]).toEqual([-1, -20, -100]);
+    expect(priceDiffValue(rounding)).toBe(0);
+    expect(moneyTotals([dearer, cheaper, rounding])).toMatchObject({ priceUp: 50, priceDown: -100 });
+    const today = "2026-01-12";
+    expect(lineIssues(dearer, today)).toMatchObject([{ code: "pret_mai_mare" }]);
+    expect(lineIssues(dearer, today)[0].text).toContain("mai scump");
+    expect(lineIssues(cheaper, today)).toMatchObject([{ code: "pret_mai_mic", good: true }]);
+    expect(lineIssues(rounding, today)).toEqual([]);
+    // Only the dearer invoice is something to clarify with the supplier.
+    expect([dearer, cheaper, rounding].map(isDispute)).toEqual([true, false, false]);
+    expect(filterLines([dearer, cheaper, rounding], { quick: "pret", today })).toHaveLength(2);
+    expect(filterLines([dearer, cheaper, rounding], { price: "mai_ieftin" })).toEqual([cheaper]);
+    const k = kpis([dearer, cheaper, rounding], today);
+    expect(k.pret).toMatchObject({ lines: 2, value: 50 });
+    expect(k.pretDown).toMatchObject({ lines: 1, value: -100 });
   });
 
   it("excludes explicit zero-price lines before cards, groups, totals and exports, but retains unknown and paid packaging", () => {
