@@ -113,7 +113,10 @@ export default function OrderCheck({ inventoryType }: { inventoryType: DecisionI
         </td>
         <td className={cn(cell, short && 'text-destructive font-medium')}>{Why(l, 'received', 'recepționat', fmt(d.received), d.day)}</td>
         <td className={cn(cell, 'text-muted-foreground')}>{Why(l, 'estimated', 'consum estimat', fmt(d.estimated), d.day)}</td>
-        <td className={cn(cell, off === 'plus' && 'text-destructive font-medium', off === 'minus' && 'text-amber-600 dark:text-amber-400 font-medium')}>{Why(l, 'actual', 'consum real', fmt(d.actual), d.day)}</td>
+        <td className={cn(cell, off === 'plus' && 'text-destructive font-medium', off === 'minus' && 'text-amber-600 dark:text-amber-400 font-medium')}>
+          {Why(l, 'actual', 'consum real', fmt(d.actual), d.day)}
+          {d.destruction > 0 && <span className="block text-[10px] text-destructive whitespace-nowrap">{Why(l, 'actual', 'distrugere', `Distrugere ${fmt(d.destruction)}`, d.day)}</span>}
+        </td>
         <td className={cn(cell, 'border-r')}>
           {Why(l, 'closing', 'stoc final', fmt(d.closing), d.day)}
           {loose && <button type="button" className="block text-[10px] text-destructive whitespace-nowrap underline decoration-dotted hover:decoration-solid" aria-label={`Mișcări ${row.name} ${d.day}`} title="Vezi recepțiile, transferurile și corecțiile din această zi" onClick={() => openStockDay(l, d)}>{signed(d.unexplained!)} neexplicat</button>}
@@ -275,7 +278,10 @@ export default function OrderCheck({ inventoryType }: { inventoryType: DecisionI
                             {Math.abs(t.receiptDiff) > 0.5 && <span className="block text-[10px] font-normal whitespace-nowrap">{signed(t.receiptDiff)} față de comandă</span>}
                           </td>
                           <td className={cn(cell, 'bg-muted/40 text-muted-foreground')}>{Why(l, 't-estimated', 'consum estimat', fmt(t.estimated))}</td>
-                          <td className={cn(cell, 'bg-muted/40')}>{Why(l, 't-actual', 'consum real', fmt(t.actual))}</td>
+                          <td className={cn(cell, 'bg-muted/40')}>
+                            {Why(l, 't-actual', 'consum real', fmt(t.actual))}
+                            {t.destruction > 0 && <span className="block text-[10px] text-destructive whitespace-nowrap">{Why(l, 't-actual', 'distrugere', `Distrugere ${fmt(t.destruction)}`)}</span>}
+                          </td>
                           <td className={cn(cell, 'bg-muted/40 font-medium whitespace-nowrap', t.flags.includes('consum-plus') && 'text-destructive', t.flags.includes('consum-minus') && 'text-amber-600 dark:text-amber-400')}>
                             {Why(l, 't-diff', 'real minus estimat', t.closedDays ? signed(t.consumptionDiff) : '—')}
                             {t.consumptionPct != null && t.closedDays > 0 && <span className="block text-[10px] font-normal">{signed(Math.round(t.consumptionPct))}%</span>}
@@ -295,7 +301,7 @@ export default function OrderCheck({ inventoryType }: { inventoryType: DecisionI
         <Info className="h-4 w-4 shrink-0 mt-0.5" />
         <div className="space-y-1">
           <p><b className="text-foreground">Stoc înc.</b> și <b className="text-foreground">Stoc final</b> sunt stocurile reale din dimineața zilei și din dimineața următoare. <b className="text-foreground">Comandat</b> = comenzile către furnizori cu livrare în ziua aceea (apasă pe cifră pentru furnizori); <b className="text-foreground">Recepționat</b> = ce a intrat de fapt.</p>
-          <p><b className="text-foreground">Consum estimat</b> = media pe aceeași zi a săptămânii din cele 4 săptămâni dinaintea perioadei, calculată în prima ei dimineață. <b className="text-foreground">Consum real</b> = ce a plecat din depozit spre producție și picking.</p>
+          <p><b className="text-foreground">Consum estimat</b> = media pe aceeași zi a săptămânii din cele 4 săptămâni dinaintea perioadei, calculată în prima ei dimineață. <b className="text-foreground">Consum real</b> = ce a plecat din depozit spre producție și picking. Sub el apare separat <b className="text-foreground">Distrugere</b>, când există, pe zi și pe total; apasă pentru detalii. Nu este inclusă în consumul pentru producție.</p>
           <p><b className="text-foreground">Sugerat</b> = cât trebuia să sosească în săptămână, recalculat din stocul real din prima dimineață a perioadei și consumul estimat; sugestia reținută la lansarea comenzii apare dedesubt, doar la comenzile lansate de când există fila. <b className="text-foreground">Apasă pe orice cifră</b> ca să vezi din ce se compune. Roșu = a venit mai puțin decât s-a comandat sau s-a consumat mai mult decât se estima; galben = invers. Marchez de la o abatere de {pct}%.</p>
         </div>
       </div>

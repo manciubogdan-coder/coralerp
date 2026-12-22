@@ -1,17 +1,19 @@
 // Order check: warns when a supplier order still on its way is larger than today's consumption needs,
 // and keeps what the forecast believed when an order was launched (read back by the week review).
 // Pure rules (no React); stock and consumption follow the same projection as the Achiziții forecast.
-import { netPendingDeliveries, reconcileProjection } from '@/lib/forecastReconciliation';
+import { materialKey, netPendingDeliveries, reconcileProjection } from '@/lib/forecastReconciliation';
 import { projectionDemand } from '../../../supabase/functions/_shared/forecastProjectionRules';
 import { addDays } from './truckRadar';
 
 export const SURPLUS_CHOICES = [20, 25, 30];
 export const DEFAULT_SURPLUS_PCT = 25;
+export const isDestructionDestination = (destination?: string | null) => materialKey(destination || '').includes('distrug');
 
 export interface CheckRow {
   key: string; name: string; unit: string; productId: string | null; group?: string;
   snapshots: Record<string, number>; received: Record<string, number>; returned: Record<string, number>;
   stockOutbound?: Record<string, number>;
+  destruction?: Record<string, number>;
   outbound: Record<string, number>; commitments: Record<string, number>; orderedPerDate: Record<string, number>;
   transferAvg: number[]; actualConsumption: Record<string, number>;
   buffer?: number; minOrder?: number; stock?: number;

@@ -56,15 +56,18 @@ export function explainCell(row: ExplainRow, review: WeekReview, kind: CellKind,
           'O zi fără consum intră în medie cu 0. Estimarea nu știe nimic din ce s-a aflat în timpul săptămânii (comenzi noi de la clienți, promoții, sărbători).'] };
     }
     case 'actual': {
-      const diff = (d.actual || 0) - d.estimated, other = d.outbound - (d.actual || 0);
+      const diff = (d.actual || 0) - d.estimated, other = d.outbound - (d.actual || 0) - d.destruction;
       return { title: title('Consum real'), day: d.day,
         lines: [{ label: 'Plecat spre producție și picking', value: q(d.actual), strong: true },
+          { label: 'Plecat spre Distrugere (separat de consum)', value: q(d.destruction), tone: d.destruction > 0 ? 'bad' : undefined },
           ...(other > 0.5 ? [{ label: 'Alte ieșiri pe bonuri (nu sunt consum)', value: q(other) }] : []),
+          { label: 'Retururi în depozit', value: q(d.returned) },
           { label: 'Estimat pentru această zi', value: q(d.estimated) },
           ...(d.actual != null ? [{ label: 'Real − estimat', value: `${signed(diff)} ${u}${d.estimated > 0 ? ` (${signed(Math.round(diff / d.estimated * 100))}%)` : ''}`, tone: diff > 0.5 ? 'bad' as const : diff < -0.5 ? 'warn' as const : undefined }] : [])],
         notes: [...notYet, ...(d.state === 'azi' ? ['Ziua este în curs: cifra este consumul înregistrat până acum.'] : []),
           'Consumul real = cantitățile scoase din depozit pe bonuri de transfer către producție și picking.',
-          'Ieșirile către alte destinații (de exemplu distrugere) scad stocul, dar nu se numără la consum; le vezi în documentele zilei.'] };
+          'Distrugerea și celelalte destinații scad stocul, dar nu intră în comparația consum real − estimat. Cantitățile pe bonuri sunt cele nete, după eventualele retururi.',
+          'Pentru bonurile către Distrugere, apasă „Vezi recepțiile, bonurile și corecțiile zilei”.'] };
     }
     case 'closing': {
       const calc = d.opening == null ? null : d.opening + (d.received || 0) + d.returned - d.stockOutbound;
@@ -106,9 +109,14 @@ export function explainCell(row: ExplainRow, review: WeekReview, kind: CellKind,
     default: return { title: title(kind === 't-estimated' ? 'Consum estimat' : kind === 't-actual' ? 'Consum real' : 'Real − estimat'),
       lines: [...closed.map((x) => ({ label: `${dl(x.day)} · estimat ${num(x.estimated)} · real ${num(x.actual)}`, value: `${signed((x.actual || 0) - x.estimated)} ${u}` })),
         { label: 'Total estimat', value: q(t.estimated), strong: kind === 't-estimated' }, { label: 'Total real', value: q(t.actual), strong: kind === 't-actual' },
+        ...closed.filter((x) => x.destruction > 0).map((x) => ({ label: `${dl(x.day)} · Distrugere`, value: q(x.destruction) })),
+        { label: 'Total plecat spre Distrugere (separat de consum)', value: q(t.destruction), tone: t.destruction > 0 ? 'bad' as const : undefined },
+        { label: 'Alte ieșiri pe bonuri (nu sunt consum)', value: q(t.otherOutbound) },
+        { label: 'Total retururi în depozit', value: q(t.returned) },
         { label: 'Real − estimat', value: `${signed(t.consumptionDiff)} ${u}${t.consumptionPct != null ? ` (${signed(Math.round(t.consumptionPct))}%)` : ''}`, strong: kind === 't-diff',
           tone: t.consumptionDiff > 0.5 ? 'bad' : t.consumptionDiff < -0.5 ? 'warn' : undefined }],
       notes: ['Estimatul fiecărei zile = media aceleiași zile a săptămânii din cele 4 săptămâni dinainte. Realul = ce a plecat spre producție și picking.',
+        'Distrugerea este afișată separat și scade stocul, fără să intre în consum real − estimat. Pentru bonuri, deschide explicația consumului real din ziua respectivă și apoi documentele zilei.',
         t.consumptionDiff > 0.5 ? 'S-a consumat mai mult decât se estima: stocul a scăzut mai repede, iar comenzile făcute după estimare au fost prea mici.'
           : t.consumptionDiff < -0.5 ? 'S-a consumat mai puțin decât se estima: din marfa comandată după estimare a rămas mai mult pe stoc.'
           : 'Consumul a fost cel estimat.', ...partial] };

@@ -25,7 +25,7 @@ import ConsumptionSourcesDialog, { type ConsumptionSource } from './ConsumptionS
 import StockGapDialog from './StockGapDialog';
 import TruckComposer from './TruckComposer';
 import SurplusBadge from './SurplusBadge';
-import { decisionContext, surplusAlerts, type SurplusAlert } from '@/lib/achizitii/orderCheck';
+import { decisionContext, isDestructionDestination, surplusAlerts, type SurplusAlert } from '@/lib/achizitii/orderCheck';
 import { useSurplusPct } from '@/hooks/achizitii/useSurplusPct';
 import { rememberProjectionOrder, sortBySavedOrder } from '@/lib/purchaseDocumentOrder';
 import { useProductOrder } from '@/hooks/useProductOrder';
@@ -69,6 +69,7 @@ interface Row {
   returned: Record<string, number>;
   outbound: Record<string, number>;
   stockOutbound?: Record<string, number>;
+  destruction: Record<string, number>;
   actualConsumption: Record<string, number>;
   transferAvg: number[];
   consumptionSources: ConsumptionSource[];
@@ -396,6 +397,7 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
       const transferHeaders = new Map(transfers.map(t => [t.id, t]));
       const outboundByProduct: Record<string, Record<string, number>> = {};
       const actualByProduct: Record<string, Record<string, number>> = {};
+      const destructionByProduct: Record<string, Record<string, number>> = {};
       const sourcesByProduct: Record<string, ConsumptionSource[]> = {};
       // Read transfer lines and their lots in parallel batches (sequential reads made the page very slow).
       const chunks = <T,>(list: T[], size = 50) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, i * size + size));
@@ -421,6 +423,10 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
           const quantity = transferStockQuantity(t, inv.unit);
           m[d] = (m[d] || 0) + quantity;
           const header = transferHeaders.get(t.transfer_id);
+          if (isDestructionDestination(header?.destination)) {
+            const destroyed = destructionByProduct[id] ||= {};
+            destroyed[d] = (destroyed[d] || 0) + quantity;
+          }
           if (isConsumptionDestination(header?.destination)) {
             const actual = actualByProduct[id] ||= {};
             actual[d] = (actual[d] || 0) + quantity;
@@ -549,6 +555,7 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
           qualityLoss: qualityByProduct[p?.id] || {},
           commitments: commitments[p?.id] || {}, orderLines: orderLinesByProduct[p?.id] || [], snapshots: snapshotsByProduct[p?.id] || {},
           received: receivedByProduct[p?.id] || {}, outbound: outboundByProduct[p?.id] || {},
+          destruction: destructionByProduct[p?.id] || {},
           stockOutbound: { ...(outboundByProduct[p?.id] || {}), ...(stockOutboundByProduct[p?.id] || {}) },
           actualConsumption: actualByProduct[p?.id] || {}, consumptionSources: sourcesByProduct[p?.id] || [],
           transferAvg: weekdayAverages(actualByProduct[p?.id] || {}, transferRefDays),

@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { mondayOf, weekDays, historyStartFor, reviewWeek, decisionsByDay, hasActivity } from "../../src/lib/achizitii/weekReview";
 import { explainCell } from "../../src/lib/achizitii/weekExplain";
-import type { CheckRow, OrderDecision } from "../../src/lib/achizitii/orderCheck";
+import { isDestructionDestination, type CheckRow, type OrderDecision } from "../../src/lib/achizitii/orderCheck";
 
 const monday = "2026-12-14";
 const row = (o: Partial<CheckRow> = {}): CheckRow => ({
@@ -106,7 +106,21 @@ describe("week review", () => {
     const est = explainCell(r, review, "estimated", monday);
     expect(est.lines).toHaveLength(5);
     expect(est.lines[4]).toMatchObject({ value: "100 kg", strong: true });
-    expect(explainCell(r, review, "actual", monday).lines[1]).toMatchObject({ label: expect.stringContaining("Alte ieșiri"), value: "10 kg" });
+    expect(explainCell(r, review, "actual", monday).lines.find(l => l.label.includes("Alte ieșiri"))).toMatchObject({ value: "10 kg" });
     expect(explainCell(r, review, "t-suggested").lines[3]).toMatchObject({ value: "0 kg", strong: true });
+  });
+  it("shows destruction separately by day and closed-period total without inflating production consumption", () => {
+    expect(isDestructionDestination(' Distrugere ')).toBe(true);
+    expect(isDestructionDestination('Producție')).toBe(false);
+    expect(isDestructionDestination(null)).toBe(false);
+    const r = row({ outbound: { [monday]: 110, '2026-12-15': 90 }, destruction: { [monday]: 30, '2026-12-15': 90 },
+      returned: { [monday]: 5 }, actualConsumption: { [monday]: 70 } });
+    const review = reviewWeek(r, monday, '2026-12-15', 25);
+    expect(review.totals).toMatchObject({ actual: 70, destruction: 30, otherOutbound: 10, returned: 5 });
+    const daily = explainCell(r, review, 'actual', monday);
+    expect(daily.lines.find(l => l.label.startsWith('Plecat spre Distrugere'))?.value).toBe('30 kg');
+    expect(daily.lines.find(l => l.label.startsWith('Alte ieșiri'))?.value).toBe('10 kg');
+    expect(explainCell(r, review, 't-actual').lines.find(l => l.label.startsWith('Total plecat spre Distrugere'))?.value).toBe('30 kg');
+    expect(hasActivity(reviewWeek(row({ destruction: { [monday]: 10 }, outbound: { [monday]: 10 } }), monday, '2026-12-22', 25))).toBe(true);
   });
 });

@@ -12,6 +12,7 @@ export interface ReviewDay {
   ordered: number; received: number | null;
   /** Returns into the warehouse and everything issued on transfer notes (all destinations). */
   returned: number; outbound: number;
+  destruction: number;
   /** Original journal issues before returns; net transfer items remain the consumption basis. */
   stockOutbound: number;
   /** Weekday average of the 4 weeks before the week's Monday: what the projection showed that Monday morning. */
@@ -26,6 +27,7 @@ export interface WeekTotals {
   /** Days already over; totals compare only these, so a running week is never judged on days still to come. */
   closedDays: number;
   ordered: number; received: number; estimated: number; actual: number; suggested: number | null;
+  destruction: number; otherOutbound: number; returned: number;
   receiptDiff: number; consumptionDiff: number; consumptionPct: number | null;
   flags: WeekFlag[];
   /**
@@ -74,6 +76,7 @@ export function reviewWeek(row: CheckRow, monday: string, today: string, thresho
     return {
       day, state, opening, closing, ordered: row.commitments?.[day] || 0, received,
       returned: row.returned?.[day] || 0, outbound: row.outbound?.[day] || 0,
+      destruction: row.destruction?.[day] || 0,
       stockOutbound: row.stockOutbound?.[day] ?? row.outbound?.[day] ?? 0,
       estimated: average[(noon(day).getUTCDay() + 6) % 7] || 0, actual: state === 'viitor' ? null : row.actualConsumption?.[day] || 0,
       suggested: kept?.suggested ?? null, launched: kept?.launched ?? null,
@@ -97,6 +100,9 @@ export function reviewWeek(row: CheckRow, monday: string, today: string, thresho
     days,
     totals: {
       closedDays: closed.length, ordered, received, estimated, actual,
+      destruction: sum(closed.map((d) => d.destruction)),
+      otherOutbound: sum(closed.map((d) => d.outbound - (d.actual || 0) - d.destruction)),
+      returned: sum(closed.map((d) => d.returned)),
       suggested: kept.length ? sum(kept.map((d) => d.suggested as number)) : null,
       receiptDiff, consumptionDiff, consumptionPct: estimated > 0 ? (consumptionDiff / estimated) * 100 : null, flags, need, needWhy,
     },
@@ -104,4 +110,4 @@ export function reviewWeek(row: CheckRow, monday: string, today: string, thresho
 }
 
 /** A product belongs in the week when anything happened to it: stock, an order, a receipt or consumption. */
-export const hasActivity = (r: WeekReview) => r.days.some((d) => (d.opening || 0) > 0 || d.ordered > 0 || (d.received || 0) > 0 || (d.actual || 0) > 0 || d.estimated > 0);
+export const hasActivity = (r: WeekReview) => r.days.some((d) => (d.opening || 0) > 0 || d.ordered > 0 || (d.received || 0) > 0 || (d.actual || 0) > 0 || d.estimated > 0 || d.outbound > 0 || d.destruction > 0);
