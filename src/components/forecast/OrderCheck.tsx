@@ -7,13 +7,14 @@ import { ChevronDown, ChevronLeft, ChevronRight, Info, Loader2, RefreshCw, Searc
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
 import { businessDay } from '@/lib/forecastReconciliation';
 import { FORECAST_GROUP_ORDER } from '@/lib/forecastGroups';
 import { addDays } from '@/lib/achizitii/truckRadar';
 import { SURPLUS_CHOICES, type CheckRow } from '@/lib/achizitii/orderCheck';
 import { decisionsByDay, hasActivity, historyStartFor, mondayOf, reviewWeek, weekDays, type ReviewDay, type WeekFlag, type WeekReview } from '@/lib/achizitii/weekReview';
+import { explainCell, type CellKind } from '@/lib/achizitii/weekExplain';
 import { loadOrderDecisions, type DecisionInventoryType } from '@/lib/achizitii/orderDecisions';
 import { useSurplusPct } from '@/hooks/achizitii/useSurplusPct';
 import ClientOrdersForecast from './ClientOrdersForecast';
@@ -36,6 +37,7 @@ const FLAGS: Record<WeekFlag, { label: string; tone: string }> = {
   'consum-plus': { label: 'Consum peste estimare', tone: 'text-destructive' },
 };
 type Line = { row: any; review: WeekReview };
+const why = 'tabular-nums cursor-help underline decoration-dotted decoration-muted-foreground/50 underline-offset-2 hover:decoration-solid hover:decoration-foreground';
 
 /** Achiziții → Verificare comenzi: a past week day by day — ordered, received, estimated and real consumption, real stock. */
 export default function OrderCheck({ inventoryType }: { inventoryType: DecisionInventoryType }) {
@@ -48,6 +50,7 @@ export default function OrderCheck({ inventoryType }: { inventoryType: DecisionI
   const days = useMemo(() => weekDays(monday), [monday]);
   const setWeek = (day: string) => setParams((prev) => { const next = new URLSearchParams(prev); next.set('sapt', mondayOf(day)); return next; }, { replace: true });
 
+  const [question, setAsked] = useState<{ line: Line; kind: CellKind; day?: string } | null>(null);
   const [stockDay, setStockDay] = useState<StockDaySelection | null>(null);
   const [pct, setPct] = useSurplusPct();
   const [tick, setTick] = useState(0);
@@ -67,7 +70,7 @@ export default function OrderCheck({ inventoryType }: { inventoryType: DecisionI
   });
   const kept = useMemo(() => decisionsByDay(decisions.data || []), [decisions.data]);
   const lines = useMemo<Line[]>(() => (rows || [])
-    .map((row) => ({ row, review: reviewWeek(row as CheckRow, monday, today, pct, kept) }))
+    .map((row) => ({ row, review: reviewWeek(row as CheckRow, monday, today, pct, kept, inventoryType !== 'materii-prime') }))
     .filter((l) => hasActivity(l.review)), [rows, monday, today, pct, kept]);
   const counts = useMemo(() => {
     const c = { 'receptie-minus': 0, 'receptie-plus': 0, 'consum-minus': 0, 'consum-plus': 0 } as Record<WeekFlag, number>;
@@ -87,8 +90,15 @@ export default function OrderCheck({ inventoryType }: { inventoryType: DecisionI
   const noMorningStock = !!rows && closedDays > 0 && !rows.some((r) => days.some((d) => r.snapshots?.[d] != null));
   const toggle = (g: string) => setCollapsed((prev) => { const next = new Set(prev); if (next.has(g)) next.delete(g); else next.add(g); return next; });
 
+  const explained = useMemo(() => question ? explainCell(question.line.row, question.line.review, question.kind, question.day) : null, [question]);
+  const explainedDay = question?.day ? question.line.review.days.find((x) => x.day === question.day) : undefined;
+  const openStockDay = (l: Line, d: ReviewDay) => setStockDay({ name: l.row.name, productId: l.row.productId, unit: l.row.unit, review: d, returned: d.returned, outbound: d.outbound });
+  /** Every figure is a button that opens what it is made of. */
+  const Why = (l: Line, kind: CellKind, label: string, value: React.ReactNode, day?: string) => (
+    <button type="button" className={why} aria-label={`Explică ${label} ${l.row.name}${day ? ` ${day}` : ' total'}`} onClick={() => setAsked({ line: l, kind, day })}>{value}</button>
+  );
   const dayCells = (l: Line, d: ReviewDay) => {
-    const { row } = l, unit = row.unit;
+    const { row } = l;
     const orders = ((row.orderLines || []) as any[]).filter((o) => o.day === d.day);
     const short = d.state === 'trecut' && (d.received || 0) < d.ordered - 0.5;
     const off = d.state === 'trecut' && d.actual != null && Math.abs(d.actual - d.estimated) > 0.5
@@ -96,30 +106,17 @@ export default function OrderCheck({ inventoryType }: { inventoryType: DecisionI
     const loose = d.unexplained != null && Math.abs(d.unexplained) >= Math.max(10, Math.abs(d.opening || 0) * 0.05);
     return (
       <React.Fragment key={d.day}>
-        <td className={cell} title={d.opening == null ? 'Stocul de dimineață al acestei zile nu a fost păstrat' : 'Stocul din dimineața zilei'}>{fmt(d.opening)}</td>
+        <td className={cell}>{Why(l, 'opening', 'stoc început', fmt(d.opening), d.day)}</td>
         <td className={cell}>
-          {orders.length ? (
-            <Popover>
-              <PopoverTrigger asChild><button type="button" className="text-primary hover:underline tabular-nums" aria-label={`Comenzi ${row.name} ${d.day}`}>{fmt(d.ordered)}</button></PopoverTrigger>
-              <PopoverContent className="w-72 max-w-[calc(100vw-2rem)] text-xs space-y-1">
-                <div className="font-semibold">Comandat pentru {dLabel(d.day)} — {row.name}</div>
-                {orders.map((o) => (
-                  <div key={o.id} className="flex justify-between gap-3"><span>{o.supplier}{o.orderDate ? <span className="text-muted-foreground"> · comandat {format(at(o.orderDate), 'dd.MM')}</span> : null}</span>
-                    <span className="tabular-nums whitespace-nowrap">{fmt(o.qty)} {unit}</span></div>
-                ))}
-                {d.launched != null && <div className="border-t pt-1 text-muted-foreground">La lansare: sugerat {d.suggested == null ? 'nimic (adăugat de tine)' : `${fmt(d.suggested)} ${unit}`}, comandat {fmt(d.launched)} {unit}.</div>}
-              </PopoverContent>
-            </Popover>
-          ) : fmt(d.ordered)}
+          {Why(l, 'ordered', 'comandat', <span className={orders.length ? 'text-primary' : undefined}>{fmt(d.ordered)}</span>, d.day)}
           {d.suggested != null && <span className="block text-[10px] text-muted-foreground whitespace-nowrap">sugerat {fmt(d.suggested)}</span>}
         </td>
-        <td className={cn(cell, short && 'text-destructive font-medium')} title={short ? `Cu ${fmt(d.ordered - (d.received || 0))} ${unit} mai puțin decât s-a comandat pentru această zi` : undefined}>{fmt(d.received)}</td>
-        <td className={cn(cell, 'text-muted-foreground')}>{fmt(d.estimated)}</td>
-        <td className={cn(cell, off === 'plus' && 'text-destructive font-medium', off === 'minus' && 'text-amber-600 dark:text-amber-400 font-medium')}
-          title={off ? `${signed(d.actual! - d.estimated)} ${unit} față de estimare` : d.state === 'azi' ? 'Consumul înregistrat până acum azi' : undefined}>{fmt(d.actual)}</td>
-        <td className={cn(cell, 'border-r')} title={d.closing == null ? 'Stocul din dimineața următoare nu există încă sau nu a fost păstrat' : 'Stocul din dimineața următoare'}>
-          {fmt(d.closing)}
-          {loose && <button type="button" className="block text-[10px] text-destructive whitespace-nowrap underline decoration-dotted hover:decoration-solid" aria-label={`Mișcări ${row.name} ${d.day}`} title="Vezi recepțiile, transferurile și corecțiile din această zi" onClick={() => setStockDay({ name: row.name, productId: row.productId, unit, review: d, returned: row.returned?.[d.day] || 0, outbound: row.outbound?.[d.day] || 0 })}>{signed(d.unexplained!)} neexplicat</button>}
+        <td className={cn(cell, short && 'text-destructive font-medium')}>{Why(l, 'received', 'recepționat', fmt(d.received), d.day)}</td>
+        <td className={cn(cell, 'text-muted-foreground')}>{Why(l, 'estimated', 'consum estimat', fmt(d.estimated), d.day)}</td>
+        <td className={cn(cell, off === 'plus' && 'text-destructive font-medium', off === 'minus' && 'text-amber-600 dark:text-amber-400 font-medium')}>{Why(l, 'actual', 'consum real', fmt(d.actual), d.day)}</td>
+        <td className={cn(cell, 'border-r')}>
+          {Why(l, 'closing', 'stoc final', fmt(d.closing), d.day)}
+          {loose && <button type="button" className="block text-[10px] text-destructive whitespace-nowrap underline decoration-dotted hover:decoration-solid" aria-label={`Mișcări ${row.name} ${d.day}`} title="Vezi recepțiile, transferurile și corecțiile din această zi" onClick={() => openStockDay(l, d)}>{signed(d.unexplained!)} neexplicat</button>}
         </td>
       </React.Fragment>
     );
@@ -127,6 +124,30 @@ export default function OrderCheck({ inventoryType }: { inventoryType: DecisionI
 
   return (
     <div className="space-y-4">
+      <Dialog open={!!explained} onOpenChange={(open) => !open && setAsked(null)}>
+        <DialogContent className="max-w-xl max-h-[90vh] flex flex-col overflow-hidden">
+          <DialogHeader>
+            <DialogTitle>{explained?.title}</DialogTitle>
+            <DialogDescription>Din ce se compune cifra și de ce arată așa.</DialogDescription>
+          </DialogHeader>
+          <div className="overflow-y-auto space-y-3 pr-1 text-sm">
+            {!!explained?.lines.length && (
+              <dl className="rounded-lg border divide-y">
+                {explained.lines.map((x, i) => (
+                  <div key={i} className={cn('flex justify-between gap-4 px-3 py-1.5', x.strong && 'bg-muted/50 font-semibold')}>
+                    <dt>{x.label}</dt>
+                    <dd className={cn('tabular-nums whitespace-nowrap text-right', x.tone === 'bad' && 'text-destructive', x.tone === 'warn' && 'text-amber-600 dark:text-amber-400')}>{x.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+            <ul className="space-y-1.5 text-muted-foreground list-disc pl-5">{explained?.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>
+            {question && explainedDay && explained?.day && explainedDay.state !== 'viitor' && (
+              <Button size="sm" variant="outline" onClick={() => { openStockDay(question.line, explainedDay); setAsked(null); }}>Vezi recepțiile, bonurile și corecțiile zilei</Button>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
       <StockDayDetailDialog selected={stockDay} inventoryType={inventoryType} onClose={() => setStockDay(null)} />
       <div className="hidden" aria-hidden><HiddenForecast key={loadKey} inventoryType={inventoryType} onRows={onRows} historyFrom={historyStartFor(monday)} /></div>
 
@@ -243,16 +264,20 @@ export default function OrderCheck({ inventoryType }: { inventoryType: DecisionI
                           </td>
                           <td className="sticky left-[190px] z-10 bg-background border-r p-2 text-muted-foreground uppercase align-top">{l.row.unit}</td>
                           {l.review.days.map((d) => dayCells(l, d))}
-                          <td className={cn(cell, 'bg-muted/40 text-primary')}>{fmt(t.suggested)}</td>
-                          <td className={cn(cell, 'bg-muted/40')}>{fmt(t.ordered)}</td>
+                          <td className={cn(cell, 'bg-muted/40 text-primary')}>
+                            {Why(l, 't-suggested', 'sugerat', fmt(t.need?.value))}
+                            {t.need && <span className="block text-[10px] font-normal text-muted-foreground whitespace-nowrap">recalculat</span>}
+                            {t.suggested != null && <span className="block text-[10px] font-normal text-muted-foreground whitespace-nowrap">la lansare {fmt(t.suggested)}</span>}
+                          </td>
+                          <td className={cn(cell, 'bg-muted/40')}>{Why(l, 't-ordered', 'comandat', fmt(t.ordered))}</td>
                           <td className={cn(cell, 'bg-muted/40', t.flags.includes('receptie-minus') && 'text-destructive font-medium', t.flags.includes('receptie-plus') && 'text-amber-600 dark:text-amber-400 font-medium')}>
-                            {fmt(t.received)}
+                            {Why(l, 't-received', 'recepționat', fmt(t.received))}
                             {Math.abs(t.receiptDiff) > 0.5 && <span className="block text-[10px] font-normal whitespace-nowrap">{signed(t.receiptDiff)} față de comandă</span>}
                           </td>
-                          <td className={cn(cell, 'bg-muted/40 text-muted-foreground')}>{fmt(t.estimated)}</td>
-                          <td className={cn(cell, 'bg-muted/40')}>{fmt(t.actual)}</td>
+                          <td className={cn(cell, 'bg-muted/40 text-muted-foreground')}>{Why(l, 't-estimated', 'consum estimat', fmt(t.estimated))}</td>
+                          <td className={cn(cell, 'bg-muted/40')}>{Why(l, 't-actual', 'consum real', fmt(t.actual))}</td>
                           <td className={cn(cell, 'bg-muted/40 font-medium whitespace-nowrap', t.flags.includes('consum-plus') && 'text-destructive', t.flags.includes('consum-minus') && 'text-amber-600 dark:text-amber-400')}>
-                            {t.closedDays ? signed(t.consumptionDiff) : '—'}
+                            {Why(l, 't-diff', 'real minus estimat', t.closedDays ? signed(t.consumptionDiff) : '—')}
                             {t.consumptionPct != null && t.closedDays > 0 && <span className="block text-[10px] font-normal">{signed(Math.round(t.consumptionPct))}%</span>}
                           </td>
                         </tr>
@@ -271,7 +296,7 @@ export default function OrderCheck({ inventoryType }: { inventoryType: DecisionI
         <div className="space-y-1">
           <p><b className="text-foreground">Stoc înc.</b> și <b className="text-foreground">Stoc final</b> sunt stocurile reale din dimineața zilei și din dimineața următoare. <b className="text-foreground">Comandat</b> = comenzile către furnizori cu livrare în ziua aceea (apasă pe cifră pentru furnizori); <b className="text-foreground">Recepționat</b> = ce a intrat de fapt.</p>
           <p><b className="text-foreground">Consum estimat</b> = media pe aceeași zi a săptămânii din cele 4 săptămâni de dinaintea acestei săptămâni, adică ce arăta proiecția luni dimineață. <b className="text-foreground">Consum real</b> = ce a plecat din depozit spre producție și picking.</p>
-          <p><b className="text-foreground">Sugerat</b> apare doar la comenzile lansate după ce aplicația a început să rețină sugestia din ziua lansării; la cele mai vechi rămâne „—”. Roșu = a venit mai puțin decât s-a comandat sau s-a consumat mai mult decât se estima; galben = invers. Marchez de la o abatere de {pct}%.</p>
+          <p><b className="text-foreground">Sugerat</b> = cât trebuia să sosească în săptămână, recalculat din stocul real de luni dimineața și consumul estimat; sugestia reținută la lansarea comenzii apare dedesubt, doar la comenzile lansate de când există fila. <b className="text-foreground">Apasă pe orice cifră</b> ca să vezi din ce se compune. Roșu = a venit mai puțin decât s-a comandat sau s-a consumat mai mult decât se estima; galben = invers. Marchez de la o abatere de {pct}%.</p>
         </div>
       </div>
     </div>

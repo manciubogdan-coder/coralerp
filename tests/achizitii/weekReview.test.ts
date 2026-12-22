@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { mondayOf, weekDays, historyStartFor, reviewWeek, decisionsByDay, hasActivity } from "../../src/lib/achizitii/weekReview";
+import { explainCell } from "../../src/lib/achizitii/weekExplain";
 import type { CheckRow, OrderDecision } from "../../src/lib/achizitii/orderCheck";
 
 const monday = "2026-12-14";
@@ -61,5 +62,27 @@ describe("week review", () => {
   it("leaves out products with nothing in the week", () => {
     expect(hasActivity(reviewWeek(row(), monday, "2026-12-21", 25))).toBe(false);
     expect(hasActivity(reviewWeek(row({ snapshots: { "2026-12-18": 5 } }), monday, "2026-12-21", 25))).toBe(true);
+  });
+
+  it("rebuilds what had to arrive from Monday morning only: estimate + 7-day reserve − Monday stock", () => {
+    // 7 days before Monday: 100 (Mon 7 Dec) + 40 (Tue 8 Dec) = 140 → reserve 20 kg/day
+    const base = { actualConsumption: { ...history, [monday]: 500 }, commitments: { [monday]: 90 } };
+    const t = reviewWeek(row({ ...base, snapshots: { [monday]: 60 } }), monday, "2026-12-21", 25).totals;
+    expect(t.need).toEqual({ value: 100, estimated: 140, buffer: 20, opening: 60 }); // real 500 that week is ignored
+    expect(reviewWeek(row({ ...base, snapshots: { [monday]: 900 } }), monday, "2026-12-21", 25).totals.need?.value).toBe(0);
+    expect(reviewWeek(row(base), monday, "2026-12-21", 25).totals).toMatchObject({ need: null, needWhy: expect.stringContaining("luni") });
+    expect(reviewWeek(row({ ...base, snapshots: { [monday]: 60 } }), monday, "2026-12-21", 25, new Map(), true).totals.need).toBeNull();
+  });
+
+  it("explains a figure with the parts that add up to it", () => {
+    const r = row({ snapshots: { [monday]: 200, "2026-12-15": 230 }, received: { [monday]: 120 }, outbound: { [monday]: 80 }, actualConsumption: { ...history, [monday]: 70 } });
+    const review = reviewWeek(r, monday, "2026-12-21", 25);
+    const closing = explainCell(r, review, "closing", monday);
+    expect(closing.lines.map((l) => l.value)).toEqual(["200 kg", "120 kg", "0 kg", "80 kg", "240 kg", "230 kg", "−10 kg"]);
+    const est = explainCell(r, review, "estimated", monday);
+    expect(est.lines).toHaveLength(5);
+    expect(est.lines[4]).toMatchObject({ value: "100 kg", strong: true });
+    expect(explainCell(r, review, "actual", monday).lines[1]).toMatchObject({ label: expect.stringContaining("Alte ieșiri"), value: "10 kg" });
+    expect(explainCell(r, review, "t-suggested").lines[3]).toMatchObject({ value: "0 kg", strong: true });
   });
 });

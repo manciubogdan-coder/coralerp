@@ -1,6 +1,6 @@
 // Week review (tab „Verificare comenzi”): what really happened in a past week, day by day, next to what the
 // forecast expected. Pure rules (no React); every figure comes from the same rows as the daily projection.
-import { stockVariance, weekdayAverages } from '@/lib/forecastReconciliation';
+import { sevenDayBuffer, stockVariance, weekdayAverages } from '@/lib/forecastReconciliation';
 import { addDays } from './truckRadar';
 import type { CheckRow, OrderDecision } from './orderCheck';
 
@@ -10,6 +10,8 @@ export interface ReviewDay {
   /** Morning stock of the day and of the next morning; null when that snapshot is missing. */
   opening: number | null; closing: number | null;
   ordered: number; received: number | null;
+  /** Returns into the warehouse and everything issued on transfer notes (all destinations). */
+  returned: number; outbound: number;
   /** Weekday average of the 4 weeks before the week's Monday: what the projection showed that Monday morning. */
   estimated: number; actual: number | null;
   /** Suggested and launched quantities kept when the order for this delivery day was placed. */
@@ -24,6 +26,12 @@ export interface WeekTotals {
   ordered: number; received: number; estimated: number; actual: number; suggested: number | null;
   receiptDiff: number; consumptionDiff: number; consumptionPct: number | null;
   flags: WeekFlag[];
+  /**
+   * What had to arrive in the closed days, rebuilt from Monday morning only: estimated consumption + reserve
+   * (average day of the 7 days before Monday) − Monday's real stock. Null when it cannot be rebuilt (see needWhy).
+   */
+  need: { value: number; estimated: number; buffer: number; opening: number } | null;
+  needWhy: string | null;
 }
 export interface WeekReview { days: ReviewDay[]; totals: WeekTotals }
 
@@ -53,7 +61,7 @@ const beyond = (diff: number, reference: number, thresholdPct: number) =>
   Math.abs(diff) > 0.5 && (reference <= 0 || Math.abs(diff) >= reference * thresholdPct / 100 - 1e-9);
 
 export function reviewWeek(row: CheckRow, monday: string, today: string, thresholdPct: number,
-  decisions: Map<string, { suggested: number | null; launched: number }> = new Map()): WeekReview {
+  decisions: Map<string, { suggested: number | null; launched: number }> = new Map(), weekly = false): WeekReview {
   const reference = Array.from({ length: 28 }, (_, i) => addDays(monday, i - 28));
   const average = weekdayAverages(row.actualConsumption || {}, reference);
   const days: ReviewDay[] = weekDays(monday).map((day, i) => {
@@ -63,6 +71,7 @@ export function reviewWeek(row: CheckRow, monday: string, today: string, thresho
     const kept = row.productId ? decisions.get(decisionKey(row.productId, day)) : undefined;
     return {
       day, state, opening, closing, ordered: row.commitments?.[day] || 0, received,
+      returned: row.returned?.[day] || 0, outbound: row.outbound?.[day] || 0,
       estimated: average[i] || 0, actual: state === 'viitor' ? null : row.actualConsumption?.[day] || 0,
       suggested: kept?.suggested ?? null, launched: kept?.launched ?? null,
       unexplained: state === 'trecut' ? stockVariance(opening, closing, (received || 0) + (row.returned?.[day] || 0), row.outbound?.[day] || 0) : null,
@@ -73,6 +82,11 @@ export function reviewWeek(row: CheckRow, monday: string, today: string, thresho
   const estimated = sum(closed.map((d) => d.estimated)), actual = sum(closed.map((d) => d.actual || 0));
   const kept = closed.filter((d) => d.suggested != null);
   const receiptDiff = received - ordered, consumptionDiff = actual - estimated;
+  const openingMonday = days[0].opening, buffer = sevenDayBuffer(row.actualConsumption || {}, monday).average;
+  const needWhy = weekly ? 'La ambalaje și etichete sugestia ține de acoperirea pe 4 săptămâni și de comanda minimă a furnizorului, nu de o singură săptămână, așa că nu o recalculez aici.'
+    : !closed.length ? 'Nicio zi din săptămână nu s-a încheiat încă.'
+    : openingMonday == null ? 'Stocul de luni dimineața nu a fost păstrat, deci necesarul săptămânii nu se poate recalcula.' : null;
+  const need = needWhy ? null : { value: Math.max(0, estimated + buffer - (openingMonday as number)), estimated, buffer, opening: openingMonday as number };
   const flags: WeekFlag[] = [];
   if (beyond(receiptDiff, ordered, thresholdPct)) flags.push(receiptDiff < 0 ? 'receptie-minus' : 'receptie-plus');
   if (beyond(consumptionDiff, estimated, thresholdPct)) flags.push(consumptionDiff < 0 ? 'consum-minus' : 'consum-plus');
@@ -81,7 +95,7 @@ export function reviewWeek(row: CheckRow, monday: string, today: string, thresho
     totals: {
       closedDays: closed.length, ordered, received, estimated, actual,
       suggested: kept.length ? sum(kept.map((d) => d.suggested as number)) : null,
-      receiptDiff, consumptionDiff, consumptionPct: estimated > 0 ? (consumptionDiff / estimated) * 100 : null, flags,
+      receiptDiff, consumptionDiff, consumptionPct: estimated > 0 ? (consumptionDiff / estimated) * 100 : null, flags, need, needWhy,
     },
   };
 }
