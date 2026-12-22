@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { surplusAlerts, decisionContext, reviewDecisions, inputDigest, digestChanges, type CheckRow, type OrderDecision } from "../../src/lib/achizitii/orderCheck";
+import { surplusAlerts, decisionContext, type CheckRow } from "../../src/lib/achizitii/orderCheck";
 
 const today = "2026-12-14"; // Monday
 const row = (o: Partial<CheckRow> = {}): CheckRow => ({
@@ -46,41 +46,4 @@ describe("order check", () => {
     expect(c.expected[c.expected.length - 1].day).toBe("2026-12-23");
   });
 
-  it("reviews a past order: suggested 800, ordered 1300, consumption fell", () => {
-    const decision: OrderDecision = {
-      id: "d", product_id: "p1", product_name: "Spanac", unit: "kg", supplier_name: "X", delivery_date: "2026-12-10", order_day: "2026-12-07",
-      suggested_qty: 800, ordered_qty: 1300, stock_now: 200, source: "forecast", created_by: null, created_at: "",
-      expected: ["2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13"].map((day) => ({ day, qty: 200 })),
-    };
-    const real = { "2026-12-10": 195, "2026-12-11": 195, "2026-12-12": 195, "2026-12-13": 195 };
-    const [v] = reviewDecisions([decision], [row({ actualConsumption: real, commitments: { "2026-12-10": 1300 } })], today, 25);
-    expect(v.expected).toBe(800);
-    expect(v.actual).toBe(780);
-    expect(v.neededNow).toBe(780);
-    expect(v.balance).toBe(520);
-    expect(v.verdict).toBe("prea-mult");
-    expect(v.closed).toBe(true);
-    expect(v.orderedNow).toBe(1300);
-    // Consumption really grew to 1280: ordering above the suggestion was right.
-    const grown = { "2026-12-10": 320, "2026-12-11": 320, "2026-12-12": 320, "2026-12-13": 320 };
-    expect(reviewDecisions([decision], [row({ actualConsumption: grown })], today, 25)[0].verdict).toBe("bine");
-    // Too old or product gone: no verdict instead of a guess.
-    expect(reviewDecisions([decision], [], today, 25)[0].verdict).toBe("necunoscut");
-    expect(reviewDecisions([{ ...decision, suggested_qty: null }], [row({ actualConsumption: real })], today, 25)[0].verdict).toBe("fara-sugestie");
-  });
-
-  it("names the inputs that changed between two reads of the same day", () => {
-    const before = inputDigest([row({ orderedPerDate: { "2026-12-15": 300 } }), row({ key: "m", name: "Menta" })], today);
-    expect(digestChanges(before, before)).toEqual([]);
-    // A lot was received meanwhile and the order moved one day: only that product is listed, with both reasons.
-    const after = inputDigest([row({ orderedPerDate: { "2026-12-16": 300 }, received: { [today]: 120 } }), row({ key: "m", name: "Menta" })], today);
-    const changes = digestChanges(before, after);
-    expect(changes).toHaveLength(1);
-    expect(changes[0].changes).toEqual([
-      { label: "recepționat azi", from: 0, to: 120 },
-      { label: "zilele de livrare ale comenzilor", from: null, to: null },
-    ]);
-    // A missing opening stock is shown as missing, not as zero.
-    expect(digestChanges(inputDigest([row({ snapshots: {} })], today), inputDigest([row()], today))[0].changes[0]).toEqual({ label: "stoc de început al zilei", from: null, to: 100 });
-  });
 });

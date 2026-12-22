@@ -42,6 +42,8 @@ interface Props {
   searchTerm?: string;
   /** Radar Achiziții: receives the computed rows (same rules as this forecast). */
   onRows?: (rows: any[]) => void;
+  /** Verificare comenzi: first day (yyyy-MM-dd) of stock, receipts and consumption to read, when older than the usual 4 weeks. */
+  historyFrom?: string;
 }
 
 interface Row {
@@ -123,7 +125,7 @@ const toKg = (q: number, u?: string) => {
   }
 };
 
-const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "", onRows }) => {
+const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "", onRows, historyFrom }) => {
   const [editingPurchaseOrder, setEditingPurchaseOrder] = useState<PurchaseOrderSelection | null>(null);
   const [mode, setMode] = useState<"live" | "istoric">("live");
   const [preset, setPreset] = useState<string>("7");
@@ -148,7 +150,7 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
   const weekly = inventoryType !== "materii-prime";
   const [view, setView] = useState<"total" | "weekday" | "proiectie">(weekly ? "proiectie" : "weekday");
   // Perioada de proiecție (viitor) — independentă de perioada de referință
-  const [projFrom, setProjFrom] = useState<Date>(startOfDay(new Date()));
+  const [projFrom, setProjFrom] = useState<Date>(() => startOfDay(historyFrom ? new Date(`${historyFrom}T12:00:00`) : new Date()));
   const [projTo, setProjTo] = useState<Date>(startOfDay(addDays(new Date(), weekly ? 27 : 6)));
   // Grupe minimizate în tabel
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());

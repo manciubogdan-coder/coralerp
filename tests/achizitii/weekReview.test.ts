@@ -1,0 +1,65 @@
+import { describe, it, expect } from "vitest";
+import { mondayOf, weekDays, historyStartFor, reviewWeek, decisionsByDay, hasActivity } from "../../src/lib/achizitii/weekReview";
+import type { CheckRow, OrderDecision } from "../../src/lib/achizitii/orderCheck";
+
+const monday = "2026-12-14";
+const row = (o: Partial<CheckRow> = {}): CheckRow => ({
+  key: "r", name: "Spanac", unit: "kg", productId: "p1", snapshots: {}, received: {}, returned: {}, outbound: {},
+  commitments: {}, orderedPerDate: {}, transferAvg: [], actualConsumption: {}, ...o,
+});
+// The four Mondays before the week consumed 100 kg each, the four Tuesdays 40 kg.
+const history = { "2026-11-16": 100, "2026-11-23": 100, "2026-11-30": 100, "2026-12-07": 100, "2026-11-17": 40, "2026-11-24": 40, "2026-12-01": 40, "2026-12-08": 40 };
+
+describe("week review", () => {
+  it("finds the Monday of any day and reads four weeks before it", () => {
+    expect(mondayOf("2026-12-20")).toBe(monday); // Sunday
+    expect(mondayOf(monday)).toBe(monday);
+    expect(weekDays(monday)[6]).toBe("2026-12-20");
+    expect(historyStartFor(monday)).toBe("2026-11-16");
+  });
+
+  it("shows each day's real stock, receipt and consumption next to the estimate of that Monday", () => {
+    const r = reviewWeek(row({
+      snapshots: { [monday]: 200, "2026-12-15": 250 }, commitments: { [monday]: 150 }, received: { [monday]: 120 },
+      outbound: { [monday]: 70 }, actualConsumption: { ...history, [monday]: 70, "2026-12-15": 40 },
+    }), monday, "2026-12-21", 25);
+    const [mon, tue] = r.days;
+    expect(mon).toMatchObject({ opening: 200, closing: 250, ordered: 150, received: 120, estimated: 100, actual: 70, unexplained: 0 });
+    expect(tue).toMatchObject({ opening: 250, closing: null, estimated: 40, actual: 40, unexplained: null });
+    expect(r.totals).toMatchObject({ closedDays: 7, ordered: 150, received: 120, estimated: 140, actual: 110, receiptDiff: -30, consumptionDiff: -30 });
+  });
+
+  it("flags receipts and consumption only from the chosen threshold", () => {
+    const r = (pct: number) => reviewWeek(row({ commitments: { [monday]: 150 }, received: { [monday]: 120 },
+      actualConsumption: { ...history, [monday]: 70, "2026-12-15": 40 } }), monday, "2026-12-21", pct).totals.flags;
+    expect(r(20)).toEqual(["receptie-minus", "consum-minus"]); // 30 of 150 = 20%, 30 of 140 = 21%
+    expect(r(25)).toEqual([]);
+    const over = reviewWeek(row({ actualConsumption: { ...history, [monday]: 180 } }), monday, "2026-12-21", 25).totals;
+    expect(over.flags).toEqual(["consum-plus"]); // 180 against 140 estimated
+    expect(Math.round(over.consumptionPct as number)).toBe(29);
+  });
+
+  it("never judges a running week on days that are not over", () => {
+    const r = reviewWeek(row({ commitments: { [monday]: 100, "2026-12-16": 500 }, received: { [monday]: 100 },
+      actualConsumption: { ...history, [monday]: 100 } }), monday, "2026-12-15", 25);
+    expect(r.days.map((d) => d.state)).toEqual(["trecut", "azi", "viitor", "viitor", "viitor", "viitor", "viitor"]);
+    expect(r.days[2]).toMatchObject({ ordered: 500, received: null, actual: null });
+    expect(r.totals).toMatchObject({ closedDays: 1, ordered: 100, received: 100, estimated: 100, actual: 100, flags: [] });
+  });
+
+  it("puts the launch snapshot on its delivery day and keeps a missing suggestion apart from zero", () => {
+    const d = (o: Partial<OrderDecision>): OrderDecision => ({ id: "1", product_id: "p1", product_name: "Spanac", unit: "kg", supplier_name: null,
+      delivery_date: monday, order_day: "2026-12-10", suggested_qty: 80, ordered_qty: 100, stock_now: 0, expected: [], source: "forecast", created_by: null, created_at: "", ...o });
+    const map = decisionsByDay([d({}), d({ id: "2", suggested_qty: 20, ordered_qty: 50 }), d({ id: "3", delivery_date: "2026-12-15", suggested_qty: null, ordered_qty: 30 })]);
+    const r = reviewWeek(row({ commitments: { [monday]: 150 } }), monday, "2026-12-21", 25, map);
+    expect(r.days[0]).toMatchObject({ suggested: 100, launched: 150 });
+    expect(r.days[1]).toMatchObject({ suggested: null, launched: 30 });
+    expect(r.days[2]).toMatchObject({ suggested: null, launched: null });
+    expect(r.totals.suggested).toBe(100);
+  });
+
+  it("leaves out products with nothing in the week", () => {
+    expect(hasActivity(reviewWeek(row(), monday, "2026-12-21", 25))).toBe(false);
+    expect(hasActivity(reviewWeek(row({ snapshots: { "2026-12-18": 5 } }), monday, "2026-12-21", 25))).toBe(true);
+  });
+});
