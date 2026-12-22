@@ -17,6 +17,7 @@ import { decisionsByDay, hasActivity, historyStartFor, mondayOf, reviewWeek, wee
 import { loadOrderDecisions, type DecisionInventoryType } from '@/lib/achizitii/orderDecisions';
 import { useSurplusPct } from '@/hooks/achizitii/useSurplusPct';
 import ClientOrdersForecast from './ClientOrdersForecast';
+import StockDayDetailDialog, { type StockDaySelection } from './StockDayDetailDialog';
 
 const HiddenForecast = React.memo(ClientOrdersForecast);
 /** Older weeks need every stock movement since then re-read, which gets slow. */
@@ -47,6 +48,7 @@ export default function OrderCheck({ inventoryType }: { inventoryType: DecisionI
   const days = useMemo(() => weekDays(monday), [monday]);
   const setWeek = (day: string) => setParams((prev) => { const next = new URLSearchParams(prev); next.set('sapt', mondayOf(day)); return next; }, { replace: true });
 
+  const [stockDay, setStockDay] = useState<StockDaySelection | null>(null);
   const [pct, setPct] = useSurplusPct();
   const [tick, setTick] = useState(0);
   const [search, setSearch] = useState('');
@@ -117,7 +119,7 @@ export default function OrderCheck({ inventoryType }: { inventoryType: DecisionI
           title={off ? `${signed(d.actual! - d.estimated)} ${unit} față de estimare` : d.state === 'azi' ? 'Consumul înregistrat până acum azi' : undefined}>{fmt(d.actual)}</td>
         <td className={cn(cell, 'border-r')} title={d.closing == null ? 'Stocul din dimineața următoare nu există încă sau nu a fost păstrat' : 'Stocul din dimineața următoare'}>
           {fmt(d.closing)}
-          {loose && <span className="block text-[10px] text-destructive whitespace-nowrap" title="Diferența dintre stocul de a doua zi și stoc + recepții + retururi − tot ce a ieșit din depozit">{signed(d.unexplained!)} neexplicat</span>}
+          {loose && <button type="button" className="block text-[10px] text-destructive whitespace-nowrap underline decoration-dotted hover:decoration-solid" aria-label={`Mișcări ${row.name} ${d.day}`} title="Vezi recepțiile, transferurile și corecțiile din această zi" onClick={() => setStockDay({ name: row.name, productId: row.productId, unit, review: d, returned: row.returned?.[d.day] || 0, outbound: row.outbound?.[d.day] || 0 })}>{signed(d.unexplained!)} neexplicat</button>}
         </td>
       </React.Fragment>
     );
@@ -125,6 +127,7 @@ export default function OrderCheck({ inventoryType }: { inventoryType: DecisionI
 
   return (
     <div className="space-y-4">
+      <StockDayDetailDialog selected={stockDay} inventoryType={inventoryType} onClose={() => setStockDay(null)} />
       <div className="hidden" aria-hidden><HiddenForecast key={loadKey} inventoryType={inventoryType} onRows={onRows} historyFrom={historyStartFor(monday)} /></div>
 
       <div className="flex flex-wrap items-end justify-between gap-3">
