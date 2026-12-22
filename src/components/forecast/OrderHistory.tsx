@@ -26,6 +26,7 @@ import type { PdfLanguage, PreparedPurchaseOrderDownload } from "@/lib/purchaseO
 import TruckManifestDialog from "./TruckManifestDialog";
 import TruckOriginSettings from "./TruckOriginSettings";
 import { readPages } from "@/lib/forecastReconciliation";
+import { palletQuantityFor, summarizePallets } from "@/lib/forecastGroups";
 import PdfLanguageMenu, { PDF_LANGUAGE_LABELS } from "./PdfLanguageMenu";
 
 interface OrderHistoryProps {
@@ -649,6 +650,9 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ inventoryType }) => {
             const isExpanded = expandedSuppliers.has(key);
             const groupIds = group.orders.map(o => o.id);
             const allSelected = groupIds.every(id => selected.has(id));
+            const palletRows = group.orders.map(o => ({ name: o.product_name, unit: o.unit, qty: o.quantity_ordered }));
+            const palletTotal = summarizePallets(palletRows).pallets;
+            const unknownPallets = palletRows.filter(r => r.qty > 0 && palletQuantityFor(r.name, r.unit) == null).length;
 
             return (
               <Collapsible key={key} open={isExpanded} onOpenChange={() => toggleSupplier(key)}>
@@ -672,6 +676,12 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ inventoryType }) => {
                           <div className="font-semibold">{group.supplier_name}</div>
                           <div className="text-sm text-muted-foreground">
                             {group.total_products} produse comandate
+                            {inventoryType === "materii-prime" && (
+                              <span className="ml-2 font-medium tabular-nums text-foreground" title={unknownPallets ? `${unknownPallets} produse fără normă de paletizare; totalul include doar produsele cu normă cunoscută.` : "Total paleți după aceleași norme ca în camioane."}>
+                                · {unknownPallets === palletRows.filter(r => r.qty > 0).length && unknownPallets > 0 ? "—" : palletTotal.toLocaleString("ro-RO", { maximumFractionDigits: 2 })} paleți
+                                {unknownPallets > 0 && <span className="ml-1 text-xs text-muted-foreground">({unknownPallets} fără normă)</span>}
+                              </span>
+                            )}
                           </div>
                         </div>
                       </div>
