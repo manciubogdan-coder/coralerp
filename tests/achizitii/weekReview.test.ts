@@ -70,8 +70,32 @@ describe("week review", () => {
     const t = reviewWeek(row({ ...base, snapshots: { [monday]: 60 } }), monday, "2026-12-21", 25).totals;
     expect(t.need).toEqual({ value: 100, estimated: 140, buffer: 20, opening: 60 }); // real 500 that week is ignored
     expect(reviewWeek(row({ ...base, snapshots: { [monday]: 900 } }), monday, "2026-12-21", 25).totals.need?.value).toBe(0);
-    expect(reviewWeek(row(base), monday, "2026-12-21", 25).totals).toMatchObject({ need: null, needWhy: expect.stringContaining("luni") });
+    expect(reviewWeek(row(base), monday, "2026-12-21", 25).totals).toMatchObject({ need: null, needWhy: expect.stringContaining("prima dimineață") });
     expect(reviewWeek(row({ ...base, snapshots: { [monday]: 60 } }), monday, "2026-12-21", 25, new Map(), true).totals.need).toBeNull();
+  });
+
+  it("accepts Thursday–Wednesday and matches estimates to the actual weekday", () => {
+    const start = "2026-12-17";
+    const r = row({ actualConsumption: { "2026-11-19": 80, "2026-11-26": 80, "2026-12-03": 80, "2026-12-10": 80,
+      "2026-11-20": 20, "2026-11-27": 20, "2026-12-04": 20, "2026-12-11": 20 } });
+    const review = reviewWeek(r, start, "2026-12-22", 25);
+    expect(review.days.map(d => d.day)).toEqual(["2026-12-17", "2026-12-18", "2026-12-19", "2026-12-20", "2026-12-21", "2026-12-22", "2026-12-23"]);
+    expect(review.days.slice(0, 2).map(d => d.estimated)).toEqual([80, 20]);
+    expect(review.totals.closedDays).toBe(5);
+    expect(explainCell(r, review, "estimated", start).lines[4].value).toBe("80 kg");
+  });
+
+  it("does not report Rucola returns as 271 kg missing", () => {
+    const day = "2026-12-15";
+    const r = reviewWeek(row({ snapshots: { [day]: 3832.5, "2026-12-16": 4001.5 }, received: { [day]: 1468 },
+      outbound: { [day]: 1299 }, stockOutbound: { [day]: 1570 }, returned: { [day]: 271 } }), monday, "2026-12-22", 25);
+    expect(r.days[1]).toMatchObject({ unexplained: 0, stockOutbound: 1570, outbound: 1299, returned: 271 });
+  });
+
+  it("keeps an original issue on its day and a later return on its own day", () => {
+    const r = reviewWeek(row({ snapshots: { [monday]: 200, "2026-12-15": 100, "2026-12-16": 130 },
+      outbound: { [monday]: 70 }, stockOutbound: { [monday]: 100 }, returned: { "2026-12-15": 30 } }), monday, "2026-12-22", 25);
+    expect(r.days.slice(0, 2).map(d => d.unexplained)).toEqual([0, 0]);
   });
 
   it("explains a figure with the parts that add up to it", () => {

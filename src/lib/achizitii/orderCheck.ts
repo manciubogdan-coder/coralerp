@@ -11,6 +11,7 @@ export const DEFAULT_SURPLUS_PCT = 25;
 export interface CheckRow {
   key: string; name: string; unit: string; productId: string | null; group?: string;
   snapshots: Record<string, number>; received: Record<string, number>; returned: Record<string, number>;
+  stockOutbound?: Record<string, number>;
   outbound: Record<string, number>; commitments: Record<string, number>; orderedPerDate: Record<string, number>;
   transferAvg: number[]; actualConsumption: Record<string, number>;
   buffer?: number; minOrder?: number; stock?: number;

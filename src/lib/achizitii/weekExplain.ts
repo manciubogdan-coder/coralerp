@@ -52,7 +52,7 @@ export function explainCell(row: ExplainRow, review: WeekReview, kind: CellKind,
       return { title: title('Consum estimat'),
         lines: [...refs.map((r) => ({ label: `Consum real ${dl(r)}`, value: q(row.actualConsumption?.[r] || 0) })),
           { label: 'Media celor 4 zile = estimarea', value: q(d.estimated), strong: true }],
-        notes: ['Este ce arăta proiecția luni dimineață pentru această zi: media consumului din aceeași zi a săptămânii, în cele 4 săptămâni dinainte.',
+        notes: ['Este ce arăta proiecția în prima dimineață a perioadei pentru această zi: media consumului din aceeași zi a săptămânii, în cele 4 săptămâni dinainte.',
           'O zi fără consum intră în medie cu 0. Estimarea nu știe nimic din ce s-a aflat în timpul săptămânii (comenzi noi de la clienți, promoții, sărbători).'] };
     }
     case 'actual': {
@@ -67,29 +67,30 @@ export function explainCell(row: ExplainRow, review: WeekReview, kind: CellKind,
           'Ieșirile către alte destinații (de exemplu distrugere) scad stocul, dar nu se numără la consum; le vezi în documentele zilei.'] };
     }
     case 'closing': {
-      const calc = d.opening == null ? null : d.opening + (d.received || 0) + d.returned - d.outbound;
+      const calc = d.opening == null ? null : d.opening + (d.received || 0) + d.returned - d.stockOutbound;
       return { title: title('Stoc final'), day: d.day,
         lines: [{ label: 'Stoc în dimineața zilei', value: q(d.opening) }, { label: '+ Recepționat', value: q(d.received) }, { label: '+ Retururi în depozit', value: q(d.returned) },
-          { label: '− Toate ieșirile pe bonuri', value: q(d.outbound) }, { label: '= Stoc calculat din documente', value: q(calc) },
+          { label: '− Ieșiri inițiale (înainte de retur)', value: q(d.stockOutbound) }, { label: '= Stoc calculat din documente', value: q(calc) },
           { label: 'Stoc real salvat în dimineața următoare', value: q(d.closing), strong: true },
           ...(d.unexplained != null ? [{ label: 'Diferență neexplicată de documente', value: `${signed(d.unexplained)} ${u}`, tone: Math.abs(d.unexplained) > 0.5 ? 'bad' as const : undefined }] : [])],
         notes: [...notYet, 'Cifra din tabel este stocul real din dimineața următoare, nu un calcul. Sub el pun ce ar fi trebuit să rămână după documentele zilei.',
+          'Retururile sunt adăugate o singură dată: din jurnal luăm ieșirea inițială, înainte de reducerea bonului după retur.',
           '„Neexplicat” = diferența dintre cele două: corecții de stoc, inventar, bonuri operate cu altă dată sau după salvarea de dimineață. Nu dovedește singură o pierdere.'] };
     }
     case 't-suggested': {
       const n = t.need;
       const lines: ExplainLine[] = n ? [
         { label: `Consum estimat în cele ${t.closedDays} zile`, value: q(n.estimated) },
-        { label: '+ Rezervă (consumul mediu pe zi din cele 7 zile dinainte de luni)', value: q(n.buffer) },
-        { label: '− Stoc real luni dimineața', value: q(n.opening) },
+        { label: '+ Rezervă (consumul mediu pe zi din cele 7 zile dinaintea perioadei)', value: q(n.buffer) },
+        { label: '− Stoc real la începutul perioadei', value: q(n.opening) },
         { label: '= Trebuia să sosească în săptămână', value: q(n.value), strong: true },
         { label: 'Comandat cu livrare în săptămână', value: q(t.ordered) },
         { label: 'Comandat − necesar', value: `${signed(t.ordered - n.value)} ${u}`, tone: t.ordered - n.value > 0.5 ? 'warn' : t.ordered - n.value < -0.5 ? 'bad' : undefined },
       ] : [];
       if (t.suggested != null) lines.push({ label: 'Sugerat reținut la lansarea comenzilor', value: q(t.suggested) });
       return { title: title('Sugerat'), lines, notes: [
-        ...(n ? ['Este recalculat acum, doar din ce se știa luni dimineață: stocul real de atunci și consumul estimat. Nu folosește nimic aflat după.',
-          n.value === 0 ? 'Stocul de luni acoperea deja consumul estimat și rezerva, deci nu era nevoie să sosească nimic.' : 'Dacă ai comandat mai mult decât atât, marfa în plus a rămas pe stoc; dacă ai comandat mai puțin, ai consumat din rezervă.',
+        ...(n ? ['Este recalculat acum, doar din ce se știa în prima dimineață a perioadei: stocul real de atunci și consumul estimat. Nu folosește nimic aflat după.',
+          n.value === 0 ? 'Stocul de la început acoperea deja consumul estimat și rezerva, deci nu era nevoie să sosească nimic.' : 'Dacă ai comandat mai mult decât atât, marfa în plus a rămas pe stoc; dacă ai comandat mai puțin, ai consumat din rezervă.',
           'Nu este cifra exactă de pe ecran din ziua în care ai comandat. Aceea se reține doar la comenzile lansate de când există această filă și apare separat, ca „la lansare”.']
           : [t.needWhy || 'Nu se poate recalcula pentru această săptămână.']),
         ...partial] };

@@ -45,10 +45,10 @@ export default function OrderCheck({ inventoryType }: { inventoryType: DecisionI
   const thisWeek = mondayOf(today), oldest = addDays(thisWeek, -7 * MAX_WEEKS_BACK);
   const [params, setParams] = useSearchParams();
   const asked = params.get('sapt') || '';
-  const picked = /^\d{4}-\d{2}-\d{2}$/.test(asked) && !Number.isNaN(at(asked).getTime()) ? mondayOf(asked) : addDays(thisWeek, -7);
-  const monday = picked > thisWeek ? thisWeek : picked < oldest ? oldest : picked;
+  const picked = /^\d{4}-\d{2}-\d{2}$/.test(asked) && !Number.isNaN(at(asked).getTime()) ? asked : addDays(thisWeek, -7);
+  const monday = picked > today ? today : picked < oldest ? oldest : picked;
   const days = useMemo(() => weekDays(monday), [monday]);
-  const setWeek = (day: string) => setParams((prev) => { const next = new URLSearchParams(prev); next.set('sapt', mondayOf(day)); return next; }, { replace: true });
+  const setWeek = (day: string) => setParams((prev) => { const next = new URLSearchParams(prev); next.set('sapt', day); return next; }, { replace: true });
 
   const [question, setAsked] = useState<{ line: Line; kind: CellKind; day?: string } | null>(null);
   const [stockDay, setStockDay] = useState<StockDaySelection | null>(null);
@@ -155,7 +155,7 @@ export default function OrderCheck({ inventoryType }: { inventoryType: DecisionI
         <div className="max-w-3xl">
           <h2 className="text-lg font-semibold">Verificare comenzi — ce s-a întâmplat de fapt</h2>
           <p className="text-sm text-muted-foreground">
-            Aceeași listă ca în proiecția zi cu zi, dar pentru o săptămână trecută: cât ai comandat, cât a venit, cât se estima că se consumă și cât s-a consumat, cu stocul real din fiecare dimineață.
+            Aceeași listă ca în proiecția zi cu zi, dar pentru 7 zile începând cu orice dată aleasă: cât ai comandat, cât a venit, cât se estima că se consumă și cât s-a consumat, cu stocul real din fiecare dimineață.
           </p>
         </div>
         <div className="space-y-1">
@@ -170,12 +170,12 @@ export default function OrderCheck({ inventoryType }: { inventoryType: DecisionI
         <Button size="icon" variant="outline" className="h-9 w-9" aria-label="Săptămâna dinainte" disabled={monday <= oldest} onClick={() => setWeek(addDays(monday, -7))}><ChevronLeft className="h-4 w-4" /></Button>
         <div className="min-w-[190px] text-center text-sm font-semibold" aria-live="polite">
           {format(at(monday), 'd MMM', { locale: ro })} – {format(at(days[6]), 'd MMM yyyy', { locale: ro })}
-          <span className="block text-xs font-normal text-muted-foreground">{monday === thisWeek ? `săptămâna aceasta · ${closedDays} din 7 zile încheiate` : monday === addDays(thisWeek, -7) ? 'săptămâna trecută' : 'săptămână încheiată'}</span>
+          <span className="block text-xs font-normal text-muted-foreground">{monday === thisWeek ? `săptămâna aceasta · ${closedDays} din 7 zile încheiate` : monday === addDays(thisWeek, -7) ? 'săptămâna trecută' : `${closedDays} din 7 zile încheiate`}</span>
         </div>
-        <Button size="icon" variant="outline" className="h-9 w-9" aria-label="Săptămâna următoare" disabled={monday >= thisWeek} onClick={() => setWeek(addDays(monday, 7))}><ChevronRight className="h-4 w-4" /></Button>
+        <Button size="icon" variant="outline" className="h-9 w-9" aria-label="Săptămâna următoare" disabled={addDays(monday, 7) > today} onClick={() => setWeek(addDays(monday, 7))}><ChevronRight className="h-4 w-4" /></Button>
         <Button size="sm" variant={monday === addDays(thisWeek, -7) ? 'default' : 'outline'} onClick={() => setWeek(addDays(thisWeek, -7))}>Săptămâna trecută</Button>
         <Button size="sm" variant={monday === thisWeek ? 'default' : 'outline'} onClick={() => setWeek(thisWeek)}>Săptămâna aceasta</Button>
-        <label className="flex items-center gap-2 text-xs font-medium">Altă săptămână
+        <label className="flex items-center gap-2 text-xs font-medium">Început perioadă
           <Input type="date" className="h-9 w-[150px]" value={monday} min={oldest} max={today} onChange={(e) => e.target.value && setWeek(e.target.value)} />
         </label>
         <div className="relative ml-auto">
@@ -295,8 +295,8 @@ export default function OrderCheck({ inventoryType }: { inventoryType: DecisionI
         <Info className="h-4 w-4 shrink-0 mt-0.5" />
         <div className="space-y-1">
           <p><b className="text-foreground">Stoc înc.</b> și <b className="text-foreground">Stoc final</b> sunt stocurile reale din dimineața zilei și din dimineața următoare. <b className="text-foreground">Comandat</b> = comenzile către furnizori cu livrare în ziua aceea (apasă pe cifră pentru furnizori); <b className="text-foreground">Recepționat</b> = ce a intrat de fapt.</p>
-          <p><b className="text-foreground">Consum estimat</b> = media pe aceeași zi a săptămânii din cele 4 săptămâni de dinaintea acestei săptămâni, adică ce arăta proiecția luni dimineață. <b className="text-foreground">Consum real</b> = ce a plecat din depozit spre producție și picking.</p>
-          <p><b className="text-foreground">Sugerat</b> = cât trebuia să sosească în săptămână, recalculat din stocul real de luni dimineața și consumul estimat; sugestia reținută la lansarea comenzii apare dedesubt, doar la comenzile lansate de când există fila. <b className="text-foreground">Apasă pe orice cifră</b> ca să vezi din ce se compune. Roșu = a venit mai puțin decât s-a comandat sau s-a consumat mai mult decât se estima; galben = invers. Marchez de la o abatere de {pct}%.</p>
+          <p><b className="text-foreground">Consum estimat</b> = media pe aceeași zi a săptămânii din cele 4 săptămâni dinaintea perioadei, calculată în prima ei dimineață. <b className="text-foreground">Consum real</b> = ce a plecat din depozit spre producție și picking.</p>
+          <p><b className="text-foreground">Sugerat</b> = cât trebuia să sosească în săptămână, recalculat din stocul real din prima dimineață a perioadei și consumul estimat; sugestia reținută la lansarea comenzii apare dedesubt, doar la comenzile lansate de când există fila. <b className="text-foreground">Apasă pe orice cifră</b> ca să vezi din ce se compune. Roșu = a venit mai puțin decât s-a comandat sau s-a consumat mai mult decât se estima; galben = invers. Marchez de la o abatere de {pct}%.</p>
         </div>
       </div>
     </div>

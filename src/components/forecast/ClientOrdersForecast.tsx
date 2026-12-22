@@ -68,6 +68,7 @@ interface Row {
   received: Record<string, number>;
   returned: Record<string, number>;
   outbound: Record<string, number>;
+  stockOutbound?: Record<string, number>;
   actualConsumption: Record<string, number>;
   transferAvg: number[];
   consumptionSources: ConsumptionSource[];
@@ -433,13 +434,16 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
       const historyTable = `${prefix}inventory_history`;
       // These entries belong to the warehouse ledger, not production consumption.
       const returns = await readPages(() => supabase.from(historyTable)
-        .select('id, product_id, name, quantity, unit, operation_date')
-        .in('action', ['transfer_in', 'return', 'return_from_production'])
+        .select('id, product_id, name, quantity, unit, operation_date, action')
+        .in('action', ['transfer_out', 'transfer_in', 'return', 'return_from_production'])
         .gte('operation_date', inventoryType === 'etichete' ? dayBounds(historyFrom).start : historyFrom)
-        .lte('operation_date', inventoryType === 'etichete' ? dayBounds(historyTo).end : historyTo).order('id'));
+        .lte('operation_date', inventoryType === 'etichete' ? dayBounds(historyTo).end : `${historyTo}T23:59:59.999`).order('id'));
+      // The journal retains the original issue, whereas transfer items are reduced on return.
+      // Use original issues + dated returns for stock; retain net transfer items for consumption.
+      const stockOutboundByProduct: Record<string, Record<string, number>> = {};
       returns.forEach(r => {
         const id = resolveProduct(r); if (!id || !r.operation_date) return;
-        const d = businessDay(r.operation_date), m = returnedByProduct[id] ||= {};
+        const d = businessDay(r.operation_date), target = r.action === 'transfer_out' ? stockOutboundByProduct : returnedByProduct, m = target[id] ||= {};
         m[d] = (m[d] || 0) + materialQuantity(r.quantity, r.unit);
       });
       const usage = inventoryType === 'materii-prime' ? await loadProductionUsage(historyFrom, historyTo) : [];
@@ -545,6 +549,7 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
           qualityLoss: qualityByProduct[p?.id] || {},
           commitments: commitments[p?.id] || {}, orderLines: orderLinesByProduct[p?.id] || [], snapshots: snapshotsByProduct[p?.id] || {},
           received: receivedByProduct[p?.id] || {}, outbound: outboundByProduct[p?.id] || {},
+          stockOutbound: { ...(outboundByProduct[p?.id] || {}), ...(stockOutboundByProduct[p?.id] || {}) },
           actualConsumption: actualByProduct[p?.id] || {}, consumptionSources: sourcesByProduct[p?.id] || [],
           transferAvg: weekdayAverages(actualByProduct[p?.id] || {}, transferRefDays),
           plannedSources: (plannedByName[key] || []).map(s => ({ ...s, quantity: s.quantity * factor,
@@ -693,7 +698,7 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
       const demand = dates.map(d => dayDemand(r, d));
       const ordered = netPendingDeliveries({ ordered: r.orderedPerDate, received: r.received, commitments: r.commitments, today: todayKey });
       const result = reconcileProjection({ dates, today: todayKey, anchor: r.snapshots[todayKey] ?? null,
-        snapshots: r.snapshots, ordered, received: r.received, returned: r.returned, outbound: r.outbound, demand, allowNegative: weekly });
+        snapshots: r.snapshots, ordered, received: r.received, returned: r.returned, outbound: r.stockOutbound || r.outbound, demand, allowNegative: weekly });
       const offset = dates.indexOf(format(first, 'yyyy-MM-dd'));
       map.set(r.key, result.slice(offset, offset + projDays.length));
     });
@@ -754,7 +759,7 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
     const planned: Record<string, number> = {};
     dates.forEach((day) => { planned[day] = dayDemand(row, day); });
     return explainStockGap({ dates, today: todayKey, snapshots: row.snapshots, ordered: row.commitments,
-      received: row.received, returned: row.returned, outbound: row.outbound, planned,
+      received: row.received, returned: row.returned, outbound: row.stockOutbound || row.outbound, planned,
       advances: row.advances, otherDays: row.otherDays, qualityLoss: row.qualityLoss });
   }, [projDays, todayKey, dayDemand]);
   const issuesByKey = useMemo(() => {

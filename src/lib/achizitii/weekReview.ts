@@ -12,6 +12,8 @@ export interface ReviewDay {
   ordered: number; received: number | null;
   /** Returns into the warehouse and everything issued on transfer notes (all destinations). */
   returned: number; outbound: number;
+  /** Original journal issues before returns; net transfer items remain the consumption basis. */
+  stockOutbound: number;
   /** Weekday average of the 4 weeks before the week's Monday: what the projection showed that Monday morning. */
   estimated: number; actual: number | null;
   /** Suggested and launched quantities kept when the order for this delivery day was placed. */
@@ -72,9 +74,10 @@ export function reviewWeek(row: CheckRow, monday: string, today: string, thresho
     return {
       day, state, opening, closing, ordered: row.commitments?.[day] || 0, received,
       returned: row.returned?.[day] || 0, outbound: row.outbound?.[day] || 0,
-      estimated: average[i] || 0, actual: state === 'viitor' ? null : row.actualConsumption?.[day] || 0,
+      stockOutbound: row.stockOutbound?.[day] ?? row.outbound?.[day] ?? 0,
+      estimated: average[(noon(day).getUTCDay() + 6) % 7] || 0, actual: state === 'viitor' ? null : row.actualConsumption?.[day] || 0,
       suggested: kept?.suggested ?? null, launched: kept?.launched ?? null,
-      unexplained: state === 'trecut' ? stockVariance(opening, closing, (received || 0) + (row.returned?.[day] || 0), row.outbound?.[day] || 0) : null,
+      unexplained: state === 'trecut' ? stockVariance(opening, closing, (received || 0) + (row.returned?.[day] || 0), row.stockOutbound?.[day] ?? row.outbound?.[day] ?? 0) : null,
     };
   });
   const closed = days.filter((d) => d.state === 'trecut');
@@ -85,7 +88,7 @@ export function reviewWeek(row: CheckRow, monday: string, today: string, thresho
   const openingMonday = days[0].opening, buffer = sevenDayBuffer(row.actualConsumption || {}, monday).average;
   const needWhy = weekly ? 'La ambalaje și etichete sugestia ține de acoperirea pe 4 săptămâni și de comanda minimă a furnizorului, nu de o singură săptămână, așa că nu o recalculez aici.'
     : !closed.length ? 'Nicio zi din săptămână nu s-a încheiat încă.'
-    : openingMonday == null ? 'Stocul de luni dimineața nu a fost păstrat, deci necesarul săptămânii nu se poate recalcula.' : null;
+    : openingMonday == null ? 'Stocul din prima dimineață a perioadei nu a fost păstrat, deci necesarul săptămânii nu se poate recalcula.' : null;
   const need = needWhy ? null : { value: Math.max(0, estimated + buffer - (openingMonday as number)), estimated, buffer, opening: openingMonday as number };
   const flags: WeekFlag[] = [];
   if (beyond(receiptDiff, ordered, thresholdPct)) flags.push(receiptDiff < 0 ? 'receptie-minus' : 'receptie-plus');
