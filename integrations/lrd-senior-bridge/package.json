@@ -1,6 +1,6 @@
 {
   "name": "lrd-senior-bridge",
-  "version": "7.2.0",
+  "version": "7.2.1",
   "private": true,
   "description": "Legatura locala Senior ERP -> LRD Command",
   "main": "src/index.js",

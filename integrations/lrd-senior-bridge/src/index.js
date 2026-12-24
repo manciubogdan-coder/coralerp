@@ -7,7 +7,8 @@ const ROOT = path.join(__dirname, "..");
 require("dotenv").config({ path: path.join(ROOT, ".env") });
 const { signedHeaders } = require("./report");
 const { catalog, execute } = require("./demand");
-const VERSION = "7.2.0";
+const VERSION = "7.2.1";
+const { LRD_COMMAND_PROTOCOL } = require("./protocol");
 const { runCoral } = require("./coral");
 
 const LOG_DIR = path.join(ROOT, "logs");
@@ -149,7 +150,7 @@ async function main() {
       let refreshed = Date.now();
       for (;;) {
         if (Date.now() - refreshed > 300000) { tables = await catalog(db); await sendCatalog(); refreshed = Date.now(); }
-        const answer = await send({ type: "poll", host: os.hostname(), version: VERSION });
+        const answer = await send({ type: "poll", host: os.hostname(), version: LRD_COMMAND_PROTOCOL });
         await Promise.all((answer.jobs || []).map(async (job) => {
           let result;
           try { result = await execute(db, tables, job.request); }

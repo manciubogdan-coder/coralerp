@@ -5,7 +5,7 @@ Datele rămân în Senior. Programul nu mai copiază baza: transmite doar lista 
 ## Activarea Cash flow Coral
 1. Oprește puntea LRD existentă. Înlocuiește doar folderul `src` și `package.json` cu cele din această arhivă. Păstrează `.env` și datele SQL existente.
 2. Adaugă în `.env` cele două câmpuri din `coral.env.example`: `CORAL_BRIDGE_URL` și `CORAL_BRIDGE_TOKEN`. Cheia este cea copiată din formularul securizat Coral, nu `BRIDGE_TOKEN` al LRD Command.
-3. Pornește din nou `Porneste.bat`; trebuie să apară versiunea 7.2.0 și „Coral Cash flow: legatura LRD pornita”.
+3. Pornește din nou `Porneste.bat`; trebuie să apară versiunea 7.2.1 și „Coral Cash flow: legatura LRD pornita”.
 4. În Coral → Administrativ → Cash flow → Long Road Distribution apasă „Actualizează din Senior”.
 
 Nu schimba `LRD_SYNC_URL`, `BRIDGE_TOKEN` sau câmpurile `ERP_DB_*`. Nu trebuie actualizat programul `senior-erp-mirror` Coral pentru LRD. Puntea folosește aceeași bază și același cont LRD; cele două aplicații au cozi și chei separate. O întrerupere a uneia nu blochează cealaltă. Coral primește doar rezultatele citirilor solicitate, nu o copie integrală. Legătura Coral execută numai SELECT verificate, folosind contul SQL de citire existent.
