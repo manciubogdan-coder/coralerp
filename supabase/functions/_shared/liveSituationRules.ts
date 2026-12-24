@@ -1,7 +1,7 @@
 export const remainingDelivery = (accepted: unknown, dispatched: unknown) => Math.max(0, (Number(accepted) || 0) - (Number(dispatched) || 0));
 /** Presentation-only threshold in lei, applied before totals and exports. */
 export function visibleInvoiceBalances<T extends { balance: number }>(rows: T[]): T[] {
-  return rows.filter(r => Math.round(Math.abs(Number(r.balance)) * 100) > 2);
+  return rows.filter(r => Math.round(Math.abs(Number(r.balance)) * 100) > 5);
 }
 export function receivableTotals(rows: { balance: number; due: string | null }[], today: string) {
   return rows.reduce((a, r) => {
