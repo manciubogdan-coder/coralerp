@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { CCYS, critOf, diso, dnum, docKind, fold, invoiceItems, markOf, monday, normName, planDays, reconList, weekCount, type Item } from '../../../supabase/functions/_shared/cashflowRules';
-import { type CashflowData, type SaveOp, cell0, dayMon, dayRo, fmtSums, isoWeek, lei, money, sumsByCcy, UNMARK, weekday } from '@/lib/cashflow';
+import { type CashflowData, type SaveOp, cell0, dayMon, dayRo, fmtSums, cashflowWeekLabel, lei, money, sumsByCcy, UNMARK, weekday } from '@/lib/cashflow';
 import { autoPairs, compOps, compPlan, EXCLUDE_REASONS, markPatch, payAlloc } from '@/lib/cashflowSelection';
 import PaidJournal, { Compensations } from './PaidJournal';
 import ReconTab from './ReconTab';
@@ -33,7 +33,7 @@ export default function InvoicesTab({ data, save, saving }: { data: CashflowData
   const view = get('vedere'), dir = get('tip'), kind = get('fel'), q = fold(get('cautare')), partner = fold(get('partener')), mode = get('mod');
   const sort = get('sort') || 'due', asc = get('asc') !== '0';
   const crit = (i: Item) => i.dir === 'out' ? critOf(data.part, i.partener) : '';
-  const weekLabel = (c: any) => c === 'R' ? 'Restanțe' : c === 'U' ? 'Ulterior' : `S${isoWeek(m0 + 7 * c)} · ${dayMon(m0 + 7 * c)}`;
+  const weekLabel = (c: any) => c === 'R' ? 'Restanțe' : c === 'U' ? 'Ulterior' : cashflowWeekLabel(m0 + 7 * c);
   const plan: Record<string, any> = data.plan?.main?.items || {};
 
   const base0 = useMemo(() => all.filter(i => (!dir || i.dir === dir) && (!get('moneda') || i.ccy === get('moneda')) && (!get('sapt') || String(i.col) === get('sapt'))), [all, dir, get('moneda'), get('sapt')]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -136,7 +136,7 @@ export default function InvoicesTab({ data, save, saving }: { data: CashflowData
       <div className="flex flex-wrap items-end gap-3 px-4 py-3">
         <Pick label="Tip" value={dir} onChange={v => set({ tip: v })} all="Plăți și încasări" options={[['out', 'Plăți la furnizori'], ['in', 'Încasări de la clienți']]} />
         <Field label={`Partener (${partners.length})`}><Input aria-label="Partener" list="cf-parteneri" className="h-9 w-56 text-foreground" placeholder="Caută (orice parte din nume)" value={get('partener')} onChange={e => set({ partener: e.target.value })} /><datalist id="cf-parteneri">{partners.map(p => <option key={p} value={p} />)}</datalist></Field>
-        <Pick label="Săptămâna" value={get('sapt')} onChange={v => set({ sapt: v })} all="Toate săptămânile" options={[['R', 'Restanțe'], ...Array.from({ length: n }, (_, i) => [String(i), `S${isoWeek(m0 + 7 * i)} · ${dayMon(m0 + 7 * i)} – ${dayMon(m0 + 7 * i + 6)}`]), ['U', 'Ulterior']]} />
+        <Pick label="Săptămâna" value={get('sapt')} onChange={v => set({ sapt: v })} all="Toate săptămânile" options={[['R', 'Restanțe'], ...Array.from({ length: n }, (_, i) => [String(i), cashflowWeekLabel(m0 + 7 * i)]), ['U', 'Ulterior']]} />
         <Pick label="Fel document" value={kind} onChange={v => set({ fel: v })} all="Toate" options={[['factura', 'Facturi'], ['avans', 'Avansuri (plăți / încasări nealocate)'], ['storno', 'Storno']]} />
         <Pick label="Tip document (Senior)" value={get('tipdoc')} onChange={v => set({ tipdoc: v })} all="Toate" options={tipds.map(t => [t, t])} />
         <Pick label="An emitere" value={get('an')} onChange={v => set({ an: v })} all="Toți" options={years.map(y => [y, y])} />
@@ -164,7 +164,7 @@ export default function InvoicesTab({ data, save, saving }: { data: CashflowData
       {mode !== 'parteneri' && !picked.length && <div className="px-4 pb-3 text-sm text-muted-foreground">Bifează facturile ca să le muți, să le excluzi din cash flow (de ex. plătite cu cardul), să le marchezi achitate sau să compensezi storno-urile cu facturile unui partener.</div>}
       {picked.length > 0 && mode !== 'parteneri' && <div role="region" aria-label="Facturi selectate" className="flex flex-wrap items-center gap-x-3 gap-y-2 border-y bg-primary/10 px-4 py-3 text-sm">
         <span>{picked.length} selectate · <strong className="font-mono text-base">{fmtSums(sumsByCcy(picked, i => i.ccy, i => i.rem))}</strong>{picked.some(i => i.ccy !== 'RON') && <span className="text-muted-foreground"> (≈ {lei(picked.reduce((a, i) => a + i.ron, 0))} RON)</span>}</span>
-        <span className="flex items-center gap-1"><select aria-label="Mută selectatele în" className={nativeSelect} value={bulkMove} onChange={e => setBulkMove(e.target.value)}><option value="">Mută în săptămâna…</option><option value="__orig">scadența inițială</option><option value="R">Restanțe</option>{Array.from({ length: n }, (_, w) => <option key={w} value={diso(m0 + 7 * w + 4)}>S{isoWeek(m0 + 7 * w)} ({dayMon(m0 + 7 * w)} – {dayMon(m0 + 7 * w + 6)})</option>)}</select>
+        <span className="flex items-center gap-1"><select aria-label="Mută selectatele în" className={nativeSelect} value={bulkMove} onChange={e => setBulkMove(e.target.value)}><option value="">Mută în săptămâna…</option><option value="__orig">scadența inițială</option><option value="R">Restanțe</option>{Array.from({ length: n }, (_, w) => <option key={w} value={diso(m0 + 7 * w + 4)}>{cashflowWeekLabel(m0 + 7 * w)}</option>)}</select>
           <Button size="sm" variant="outline" disabled={saving || !bulkMove} onClick={bulkMoveDo}>Mută</Button></span>
         <span className="flex items-center gap-1"><select aria-label="Motiv excludere" className={nativeSelect} value={bulkReason} onChange={e => setBulkReason(e.target.value)}>{EXCLUDE_REASONS.map(r => <option key={r}>{r}</option>)}</select>
           <Button size="sm" disabled={saving} onClick={bulkExclude}>Exclude din cash flow</Button></span>
@@ -203,7 +203,7 @@ export default function InvoicesTab({ data, save, saving }: { data: CashflowData
           <td className={cn(TD, NUM)}>{money(i.val)}</td><td className={cn(TD, NUM, 'text-muted-foreground')}>{money(i.val - i.rem)}</td>
           <td className={cn(TD, NUM, i.rem < 0 && 'text-destructive')}>{money(i.rem)} {i.ccy}{i.rem < 0 && <div className="font-sans"><Chip>{docKind(i) === 'avans' ? (i.dir === 'in' ? 'avans încasat, nealocat' : 'avans plătit, nealocat') : 'storno'}{i.tipd ? ` · ${i.tipd}` : ''}</Chip></div>}</td>
           <td className={TD}><div className="flex flex-nowrap gap-1">
-            <select aria-label={`Mută ${i.doc}`} className={nativeSelect} value="" disabled={saving} onChange={e => move(i, e.target.value)}><option value="">mută în…</option><option value="__orig">scadența inițială</option><option value="R">Restanțe</option>{Array.from({ length: n }, (_, w) => <option key={w} value={diso(m0 + 7 * w + 4)}>S{isoWeek(m0 + 7 * w)} ({dayMon(m0 + 7 * w)})</option>)}</select>
+            <select aria-label={`Mută ${i.doc}`} className={nativeSelect} value="" disabled={saving} onChange={e => move(i, e.target.value)}><option value="">mută în…</option><option value="__orig">scadența inițială</option><option value="R">Restanțe</option>{Array.from({ length: n }, (_, w) => <option key={w} value={diso(m0 + 7 * w + 4)}>{cashflowWeekLabel(m0 + 7 * w)}</option>)}</select>
             {i.paid ? <Button size="sm" variant="outline" disabled={saving} aria-label={`Nu e plătită ${i.doc}`} onClick={() => patch(i, UNMARK)}>Nu e plătită</Button>
               : <Button size="sm" variant="outline" disabled={saving} title="Plătită direct din bancă / cu cardul, fără fișier de plată: apare la achitat azi" aria-label={`Achitat ${i.doc}`} onClick={() => mark(i)}>Achitat</Button>}
             <Button size="sm" variant="outline" disabled={saving} title="Scoate din cash flow (ex. factură în litigiu)" aria-label={`Exclude ${i.doc}`} onClick={() => { setReason(''); setExcl([i]); }}>Exclude</Button>

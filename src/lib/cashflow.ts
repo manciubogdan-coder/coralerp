@@ -64,10 +64,7 @@ export const dayRo = (d: number | null | string | undefined) => {
   return n == null ? '—' : new Date(n * 86400000).toLocaleDateString('ro-RO', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' });
 };
 export const dayShort = (d: number) => new Date(d * 86400000).toLocaleDateString('ro-RO', { day: '2-digit', month: '2-digit', timeZone: 'UTC' });
-export function isoWeek(d: number) {
-  const t = new Date(d * 86400000); t.setUTCDate(t.getUTCDate() + 4 - (t.getUTCDay() || 7));
-  return Math.ceil(((t.getTime() - Date.UTC(t.getUTCFullYear(), 0, 1)) / 86400000 + 1) / 7);
-}
+export { isoWeek, cashflowWeekLabel } from './cashflowWeek';
 export const SRC_LABEL: Record<string, string> = { incRON: 'Încasări RON', incEUR: 'Încasări EUR', incUSD: 'Încasări USD', incHUF: 'Încasări HUF', fRON: 'Furnizori RON', fEUR: 'Furnizori EUR', fUSD: 'Furnizori USD', fHUF: 'Furnizori HUF', es: 'Eșalonări și credite', div: 'Plăți diverse' };
 export const rowLabel = (k: string) => SRC_LABEL[k] || (k.startsWith('fx:') ? k.slice(3) : k);
 /** Remove every trace of a payment mark from an invoice (it returns to the cash flow). */
