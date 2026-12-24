@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'bun:test';
-import { balanceSchedule, balanceStatus, receivableTotals, remainingDelivery, unitTotals } from '../../supabase/functions/_shared/liveSituationRules';
+import { balanceSchedule, balanceStatus, receivableTotals, remainingDelivery, unitTotals, visibleInvoiceBalances } from '../../supabase/functions/_shared/liveSituationRules';
 describe('Situație live',()=>{
+  it('ascunde cel mult doi bani în ambele sensuri înainte de totaluri, fără modificarea soldurilor',()=>{
+    const input = [0,0.01,0.02,-0.02,0.02000000001,0.03,-0.03,100].map(balance=>({balance,due:'2026-12-23'}));
+    const rows = visibleInvoiceBalances(input);
+    expect(rows.map(r=>r.balance)).toEqual([0.03,-0.03,100]);
+    expect(balanceSchedule(rows,'2026-12-24').unpaid).toBe(100.03);
+    expect(balanceSchedule(rows,'2026-12-24').credits).toBe(-0.03);
+    expect(input[2].balance).toBe(0.02);
+  });
   it('împarte soldurile fără să dubleze azi în următoarele șapte zile și ține creditele separat',()=>{
     expect(balanceSchedule([{balance:100,due:'2026-12-23'},{balance:20,due:'2026-12-24'},{balance:30,due:'2026-12-31'},{balance:40,due:'2027-01-01'},{balance:50,due:null},{balance:-10,due:'2026-12-20'}],'2026-12-24')).toEqual({unpaid:240,overdue:100,today:20,next7:30,later:40,unknown:50,credits:-10});
   });

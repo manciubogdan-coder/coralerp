@@ -1,7 +1,7 @@
 import { z } from 'npm:zod@3.25.76';
 import { bucharestDay, fetchAll } from '../_shared/appData.ts';
 import { seniorSqlAll } from '../_shared/senior.ts';
-import { balanceSchedule, balanceStatus, remainingDelivery, unitTotals } from '../_shared/liveSituationRules.ts';
+import { balanceSchedule, balanceStatus, remainingDelivery, unitTotals, visibleInvoiceBalances } from '../_shared/liveSituationRules.ts';
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(v => !isNaN(Date.parse(v)) && new Date(v).toISOString().slice(0, 10) === v);
 const schema = z.object({ section: z.enum(['orders', 'invoices', 'payables', 'stock', 'deliveries']), from: date, to: date }).refine(v => v.from <= v.to && Date.parse(v.to) - Date.parse(v.from) <= 370 * 86400000, 'Alege o perioadă de cel mult un an.');
@@ -40,7 +40,7 @@ export async function liveSituation(c: any, input: unknown) {
     const payable = section === 'payables';
     // Senior supplier own balances have the opposite sign to client balances.
     const sign = payable ? '-1 *' : '';
-    const rows = await seniorSqlAll(c.cloud, `SELECT s.C_H_Note_Contabile_Scadentar_ID id, ${doc} doc, p.name partner,
+    const balances = await seniorSqlAll(c.cloud, `SELECT s.C_H_Note_Contabile_Scadentar_ID id, ${doc} doc, p.name partner,
       CONVERT(char(10),h.Data,120) day, CONVERT(char(10),s.Data,120) due,
       ${sign} CAST(s.ValoareNerepartizataROL AS float) balance, ${sign} CAST(s.ValoareNerepartizataValuta AS float) currencyBalance, v.Simbol currency
       FROM dbo.C_H_Note_Contabile_Scadentar s WITH (NOLOCK)
@@ -49,9 +49,10 @@ export async function liveSituation(c: any, input: unknown) {
       LEFT JOIN ${payable ? partner.replace('TipPartener=1', 'TipPartener=2') : partner} p ON p.H_ID=h.H_ID LEFT JOIN dbo.D_Valuta v WITH (NOLOCK) ON v.Valuta_ID=h.Valuta_ID
       WHERE s.IsScadentaProprie=1 AND s.TipSoldId IN (${payable ? '121101,121102' : '111101,111102'}) AND t.Cod IN (${payable ? "'FF','FFI','FFIC'" : "'FC','FCE','FCEC'"})
       AND ISNULL(h.Anulat,0)=0 AND h.Data<DATEADD(day,1,'${today}') AND ABS(s.ValoareNerepartizataROL)>0.01`, 's.C_H_Note_Contabile_Scadentar_ID');
+    const rows = visibleInvoiceBalances(balances);
     const totals = balanceSchedule(rows, today);
     rows.sort((a,b) => (a.due || '9999').localeCompare(b.due || '9999') || Number(a.id)-Number(b.id));
-    return { ...base, columns: [payable ? 'Furnizor' : 'Client','Factură','Data facturii','Scadență','Sold rămas (lei)','Sold în monedă','Monedă','Situație','Zile întârziere'], rows: rows.map(r => [r.partner,r.doc,r.day,r.due,Number(r.balance),Number(r.currencyBalance),r.currency,balanceStatus(Number(r.balance),r.due,today),r.balance > 0 && r.due ? Math.max(0,Math.round((Date.parse(today)-Date.parse(r.due))/86400000)) : null]), totals: [{ unit:payable ? 'lei de plătit' : 'lei de încasat',quantity:totals.unpaid },{unit:'lei restanți',quantity:totals.overdue},{unit:'lei scadenți azi',quantity:totals.today},{unit:'lei în următoarele 7 zile (fără azi)',quantity:totals.next7},{unit:'lei cu scadență ulterioară',quantity:totals.later},{unit:'lei fără scadență',quantity:totals.unknown},{unit:'lei credite nealocate',quantity:totals.credits}], note: `Soldurile rămase acum din scadențele proprii Senior, toate datele de emitere până azi, inclusiv facturi vechi. Nu sunt facturile emise în perioada selectată. ${payable ? 'Soldul pozitiv înseamnă de plătit furnizorului; semnul soldului Senior este inversat pentru această afișare. Nu include taxe, salarii sau alte obligații fără factură furnizor.' : 'Soldul pozitiv înseamnă de încasat de la client.'} Creditele nealocate sunt separate, nu sunt compensate automat. Restante, azi, următoarele 7 zile, ulterior și fără scadență sunt categorii distincte ale soldului pozitiv. Nu reprezintă profit sau bani disponibili în bancă.` };
+    return { ...base, columns: [payable ? 'Furnizor' : 'Client','Factură','Data facturii','Scadență','Sold rămas (lei)','Sold în monedă','Monedă','Situație','Zile întârziere'], rows: rows.map(r => [r.partner,r.doc,r.day,r.due,Number(r.balance),Number(r.currencyBalance),r.currency,balanceStatus(Number(r.balance),r.due,today),r.balance > 0 && r.due ? Math.max(0,Math.round((Date.parse(today)-Date.parse(r.due))/86400000)) : null]), totals: [{ unit:payable ? 'lei de plătit' : 'lei de încasat',quantity:totals.unpaid },{unit:'lei restanți',quantity:totals.overdue},{unit:'lei scadenți azi',quantity:totals.today},{unit:'lei în următoarele 7 zile (fără azi)',quantity:totals.next7},{unit:'lei cu scadență ulterioară',quantity:totals.later},{unit:'lei fără scadență',quantity:totals.unknown},{unit:'lei credite nealocate',quantity:totals.credits}], note: `Soldurile rămase acum din scadențele proprii Senior, toate datele de emitere până azi, inclusiv facturi vechi. Nu sunt facturile emise în perioada selectată. ${payable ? 'Soldul pozitiv înseamnă de plătit furnizorului; semnul soldului Senior este inversat pentru această afișare. Nu include taxe, salarii sau alte obligații fără factură furnizor.' : 'Soldul pozitiv înseamnă de încasat de la client.'} Soldurile de până la 0,02 lei inclusiv (pozitive sau negative) sunt ascunse din listă, totaluri și Excel; evidența contabilă nu este modificată. Creditele nealocate sunt separate, nu sunt compensate automat. Restante, azi, următoarele 7 zile, ulterior și fără scadență sunt categorii distincte ale soldului pozitiv. Nu reprezintă profit sau bani disponibili în bancă.` };
   }
   const lines = await seniorSqlAll(c.cloud, `SELECT d.D_ID id, ${doc} doc, p.name partner, d.Denumire product,
     CONVERT(char(10),COALESCE(h.DataLivrarii,h.Data),120) day, CAST(d.Cantitate_Disponibila AS float) accepted,
