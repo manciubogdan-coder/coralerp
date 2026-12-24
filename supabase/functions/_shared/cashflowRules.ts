@@ -346,7 +346,7 @@ export const EST_CORAL = { on: true, rInc: false, luni: { 1: 1100000, 2: 1250000
 export function lrdDatabaseProblem(lrdDb: string, coralDb: string): string | null {
   const a = lrdDb.trim().toLowerCase(), b = coralDb.trim().toLowerCase();
   if (!a) return 'Serverul Senior nu a spus din ce bază citește pentru LRD.';
-  if (a === b) return 'Programul de pe serverul Senior citește tot baza Coral: trebuie actualizat la versiunea 2.2 și completat cu datele bazei LRD (LRD_DB_NAME, LRD_DB_USER, LRD_DB_PASSWORD).';
+  if (a === b) return 'Puntea LRD a răspuns din baza Coral. Verifică ERP_DB_NAME în configurația punții LRD Command; trebuie să indice baza LongRoadDistribution, nu Coral.';
   return null;
 }
 

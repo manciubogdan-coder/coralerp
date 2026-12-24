@@ -99,7 +99,7 @@ describe('Cash flow · tabelul pe săptămâni', () => {
 import { lrdDatabaseProblem } from '../../supabase/functions/_shared/cashflowRules';
 describe('LRD database proof', () => {
   it('refuses an answer that comes from the Coral database', () => {
-    expect(lrdDatabaseProblem('CoralBiogreens', 'coralbiogreens')).toMatch(/citește tot baza Coral/);
+    expect(lrdDatabaseProblem('CoralBiogreens', 'coralbiogreens')).not.toBeNull();
     expect(lrdDatabaseProblem('', 'coralbiogreens')).toMatch(/nu a spus/);
   });
   it('accepts a different database', () => {

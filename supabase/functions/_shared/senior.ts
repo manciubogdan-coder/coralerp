@@ -1,6 +1,7 @@
 // Live reads from Senior ERP through the queue served by the program on the Senior server.
 import { jsonSchema, tool } from "npm:ai@7.0.123";
 import { readByWindow } from "./seniorWindows.ts";
+import { seniorQueue } from "./seniorQueue.ts";
 
 type Rpc = { rpc: (fn: string, args?: Record<string, unknown>) => any };
 
@@ -19,15 +20,18 @@ export async function seniorLive(sb: Rpc, kind: string, payload: unknown, waitMs
     if (error) throw new Error(error.message);
     return data;
   };
-  const id = await call("erp_live_enqueue", { p_kind: kind, p_payload: payload });
+  const queue = seniorQueue(payload);
+  const id = await call(`${queue}_enqueue`, { p_kind: kind, p_payload: payload });
   const until = Date.now() + waitMs;
   while (Date.now() < until) {
     await new Promise((r) => setTimeout(r, 600));
-    const s = await call("erp_live_get", { p_id: id });
+    const s = await call(`${queue}_get`, { p_id: id });
     if (s?.status === "done") return s.result;
     if (s?.status === "error") throw new SeniorLiveError(s.error || "Eroare la citirea din Senior.");
   }
-  throw new SeniorLiveError("Serverul Senior nu a răspuns în timp util. Verifică dacă programul de citire rulează pe server.");
+  throw new SeniorLiveError(queue === 'lrd_cashflow'
+    ? "Puntea LRD nu a răspuns. Actualizează puntea LRD Command la versiunea 7.2, completează CORAL_BRIDGE_URL și CORAL_BRIDGE_TOKEN în configurația ei și repornește-o."
+    : "Serverul Senior nu a răspuns în timp util. Verifică dacă programul de citire rulează pe server.");
 }
 
 /** The Senior reader returns at most 500 rows per SQL request: read every page in a stable order. */

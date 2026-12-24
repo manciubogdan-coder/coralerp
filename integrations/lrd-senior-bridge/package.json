@@ -1,0 +1,13 @@
+{
+  "name": "lrd-senior-bridge",
+  "version": "7.2.0",
+  "private": true,
+  "description": "Legatura locala Senior ERP -> LRD Command",
+  "main": "src/index.js",
+  "type": "commonjs",
+  "scripts": { "start": "node src/index.js" },
+  "dependencies": {
+    "dotenv": "^16.4.5",
+    "mssql": "^11.0.1"
+  }
+}
