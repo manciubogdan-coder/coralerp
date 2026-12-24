@@ -47,7 +47,12 @@ export default function InvoicesTab({ data, save, saving }: { data: CashflowData
   const planable = picked.filter(i => i.dir === 'out' && !i.paid && i.rem > 0);
 
   const patch = (i: Item, p: Record<string, any>) => save([{ colectie: 'ajustari', id: i.key, patch: p }]);
-  const mark = (i: Item) => patch(i, { marcat_la: '@now', sursa_marcaj: 'manual', suma: null, restM: i.rem });
+  /** A remainder marked after an earlier partial mark keeps that part, so each part is judged by its own moment against the typed balance. */
+  const mark = (i: Item) => {
+    const aj = data.aj[i.key] || {}, at = aj.marcat_la || aj.achitat;
+    const parts = at && aj.suma != null ? [{ amt: aj.suma, ts: at, ...(aj.lot ? { lot: aj.lot } : {}) }] : !at ? aj.achPart || [] : [];
+    patch(i, parts.length ? { achPart: [...parts, { amt: i.rem, ts: '@now' }], marcat_la: null, achitat: null, suma: null, sursa_marcaj: 'manual' } : { marcat_la: '@now', sursa_marcaj: 'manual', suma: null, restM: i.rem });
+  };
   const move = (i: Item, v: string) => v && patch(i, { to: v === '__orig' ? null : v });
   const addPlan = () => {
     const zi = diso(planDays(today)[0] ?? today), next = { ...plan };

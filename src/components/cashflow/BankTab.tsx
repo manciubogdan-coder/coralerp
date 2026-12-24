@@ -27,8 +27,11 @@ export default function BankTab({ data, save, saving }: { data: CashflowData; sa
     if (!window.confirm(`Anulezi lotul din ${dayRo(dayOf(l))} (${money(l.total)} ${l.ccy})? Plățile din el revin în cash flow.`)) return;
     const ops: SaveOp[] = [];
     if (l.tip === 'fixe') {
-      for (const it of l.items || []) { const f = data.fixe.find(x => x.id === it.fid); if (!f) continue;
-        ops.push({ colectie: 'fixe', id: f.id, patch: f.tip === 'unic' && !String(it.orig).startsWith('am:') ? { achitat: false, achitatTs: null } : { platiteOcc: Object.fromEntries(Object.entries(f.platiteOcc || {}).filter(([k]) => k !== it.orig)) } }); }
+      // One change per fixed payment: a lot can hold several dates of the same payment.
+      const by = new Map<string, string[]>();
+      for (const it of l.items || []) by.set(it.fid, [...(by.get(it.fid) || []), String(it.orig)]);
+      for (const [fid, origs] of by) { const f = data.fixe.find(x => x.id === fid); if (!f) continue;
+        ops.push({ colectie: 'fixe', id: f.id, patch: f.tip === 'unic' && !origs.some(o => o.startsWith('am:')) ? { achitat: false, achitatTs: null } : { platiteOcc: Object.fromEntries(Object.entries(f.platiteOcc || {}).filter(([k]) => !origs.includes(k))) } }); }
     } else if (l.tip === 'salarii') {
       const f = data.fixe.find(x => x.id === `st-${l.pm}-net`);
       if (f) { const rest = (f.platiteSal || []).filter((x: any) => x.lot !== l.id);

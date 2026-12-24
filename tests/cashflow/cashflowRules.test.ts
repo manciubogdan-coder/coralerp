@@ -149,3 +149,10 @@ describe('Cash flow · ecranele vechi', () => {
     expect(planItems(f, { main: { items: { p: { amt: 250, zi: '2026-12-24' }, s: { amt: 30 }, gone: { amt: 5 } } } }, today).map(i => [i.key, i.amt, i.zi])).toEqual([['p', 100, '2026-12-24']]);
   });
 });
+
+describe('Cash flow · restul achitat după o plată parțială', () => {
+  it('partea intrată deja în sold nu se mai scade; doar restul marcat după sold rămâne în săptămâna curentă', () => {
+    const f = computeFlow(state([row({ key: 'a', rest: 1000 })], { a: { achPart: [{ amt: 400, ts: '2026-12-22T09:00:00.000Z' }, { amt: 600, ts: '2026-12-23T12:00:00.000Z' }] } }), today);
+    expect(f.chain['0'].out).toBe(600); expect(f.rows.fRON.A.sum).toBe(1000);
+  });
+});
