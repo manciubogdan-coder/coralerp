@@ -11,6 +11,7 @@ import { ForceInventoryType, type InventoryType } from "@/context/inventory-type
 import { REPORTS, REPORT_THEMES, canOpen, matchesSearch } from "@/lib/reportsCatalog";
 import { REPORT_VIEWS } from "@/components/reports/reportViews";
 import { cn } from "@/lib/utils";
+import { reportPeriodNote } from "@/lib/argusDashboardPeriod";
 
 const DEPOTS: { id: InventoryType; label: string }[] = [
   { id: "materii-prime", label: "Materii prime" },
@@ -78,6 +79,7 @@ const ReportsCenterPage: React.FC = () => {
                     <h2 className="text-xl font-semibold">{current.name}</h2>
                     <p className="font-medium text-primary flex gap-1.5"><HelpCircle className="h-4 w-4 mt-1 shrink-0" />{current.question}</p>
                     <p className="text-sm">{current.shows}</p>
+                    <p className="text-sm rounded-md border p-2"><strong>Perioada acestui raport:</strong> {reportPeriodNote(current.id)}</p>
                     <p className="text-xs text-muted-foreground flex gap-1.5"><Database className="h-3.5 w-3.5 mt-0.5 shrink-0" />De unde vin datele: {current.source}</p>
                   </div>
                   <div className="text-sm rounded-md bg-muted/60 p-3">

@@ -28,18 +28,20 @@ export function briefBaseline(prev: any): BriefBaseline {
   };
 }
 
-export function morningBrief(d: any, base: BriefBaseline, extra: any = {}): BriefPoint[] {
+export function morningBrief(d: any, base: BriefBaseline, extra: any = {}, period?: { from: string; to: string; today: string }): BriefPoint[] {
   const R = BRIEF_RULES, out: BriefPoint[] = [];
-  const add = (zona: string, ton: BriefTone, text: string, raport?: string) => out.push({ zona, ton, text, raport });
+  const multi = !!period && period.from !== period.to;
+  const add = (zona: string, ton: BriefTone, text: string, raport?: string) => out.push({ zona, ton, text: period ? text.replace(/Ieri/g, "În perioada aleasă").replace(/ieri/g, "în perioada aleasă").replace(/producția de în perioada aleasă/g, "producția din perioada aleasă") : text, raport });
   const p = d.productie ?? {};
+  const workedDays = multi ? Math.max(1, (p.zilnic ?? []).filter((z: any) => Number(z.cantitate) > 0).length) : 1;
 
   // ----- production -----
   const q = Number(p.cantitate_produsa) || 0;
   if (!q) add("Producție", "info", "Ieri nu s-a înregistrat producție.", "rapoarte-productie");
   else if (base.zile && base.cantitate > 0) {
-    const avg = base.cantitate / base.zile, pc = pctOf(q, avg);
+    const avg = base.cantitate / base.zile, pc = pctOf(q / workedDays, avg);
     add("Producție", pc <= -R.prodBadPct ? "rau" : pc <= -R.prodWarnPct ? "atentie" : pc >= R.prodWarnPct ? "bine" : "info",
-      `S-au produs ${f(q)} buc, cu ${side(pc)} media ultimelor ${base.zile} zile lucrate (${f(avg)} buc/zi).`, "rapoarte-productie");
+      `S-au produs ${f(q)} buc${multi ? ` în ${workedDays} zile lucrate (${f(q / workedDays)} buc/zi)` : ""}, cu ${side(pc)} media ultimelor ${base.zile} zile lucrate (${f(avg)} buc/zi).`, "rapoarte-productie");
   } else add("Producție", "info", `S-au produs ${f(q)} buc; nu există zile lucrate în săptămâna dinainte pentru comparație.`, "rapoarte-productie");
   const sp = Number(p.productivitate_buc_ora_om) || 0;
   if (sp && base.productivitate) {
@@ -59,8 +61,8 @@ export function morningBrief(d: any, base: BriefBaseline, extra: any = {}): Brie
     const why = top ? ` Motiv principal: ${top.motiv} (${f(top.kg, 1)} kg).` : "";
     if (!kg) add("Rebut", "info", "Nu s-a înregistrat rebut la producția de ieri.", "rapoarte-productie");
     else if (base.zile && base.rebut_kg > 0) {
-      const pc = pctOf(kg, base.rebut_kg / base.zile);
-      add("Rebut", pc >= R.rebutPct ? "rau" : pc <= -R.rebutPct ? "bine" : "info", `Rebut ${f(kg, 1)} kg, cu ${side(pc)} media zilelor dinainte.${why}`, "rapoarte-productie");
+      const pc = pctOf(kg / workedDays, base.rebut_kg / base.zile);
+      add("Rebut", pc >= R.rebutPct ? "rau" : pc <= -R.rebutPct ? "bine" : "info", `Rebut ${f(kg, 1)} kg${multi ? ` (${f(kg / workedDays, 1)} kg/zi lucrată)` : ""}, cu ${side(pc)} media zilelor dinainte.${why}`, "rapoarte-productie");
     } else add("Rebut", "info", `Rebut ${f(kg, 1)} kg.${why}`, "rapoarte-productie");
   }
 
@@ -85,8 +87,8 @@ export function morningBrief(d: any, base: BriefBaseline, extra: any = {}): Brie
   const destroyed = (dep.transferuri?.pe_destinatie ?? []).filter((x: any) => /distrug/i.test(x.destinatie)).reduce((a: number, x: any) => a + Number(x.cantitate || 0), 0);
   if (destroyed > 0) add("Depozite", "atentie", `${f(destroyed, 1)} (cantitate de pe bonuri) trimise la distrugere.`, "consumuri");
   const old = extra?.stoc_mp;
-  if (old?.error) add("Depozite", "info", `Vechimea stocului nu a putut fi citită: ${old.error}`);
-  else if (old && old.kg_peste_7 > 0) add("Depozite", "atentie", `${f(old.kg_peste_7)} kg de materie primă mai vechi de ${R.oldStockDays} zile sunt acum în stoc.`, "stoc-calitate");
+  if (old?.error) add("Acum · Stoc", "info", `Vechimea stocului nu a putut fi citită: ${old.error}`);
+  else if (old && old.kg_peste_7 > 0) add("Acum · Stoc", "atentie", `${f(old.kg_peste_7)} kg de materie primă mai vechi de ${R.oldStockDays} zile sunt acum în stoc.`, "stoc-calitate");
 
   // ----- mistakes -----
   const a = d.anomalii ?? {};
@@ -106,12 +108,15 @@ export function morningBrief(d: any, base: BriefBaseline, extra: any = {}): Brie
   else if (m) {
     if (m.defectiuni) add("Mentenanță", m.ore_oprire > 0 ? "atentie" : "info", `${m.defectiuni} ${m.defectiuni === 1 ? "defecțiune raportată" : "defecțiuni raportate"}, ${f(m.ore_oprire, 1)} ore de oprire${m.pe_linie?.[0] ? ` (cel mai mult pe ${m.pe_linie[0].linie})` : ""}.`);
     else add("Mentenanță", "bine", "Nicio defecțiune raportată ieri.");
-    if (m.nerezolvate) add("Mentenanță", "atentie", m.nerezolvate === 1 ? "1 defecțiune este încă nerezolvată." : `${m.nerezolvate} defecțiuni sunt încă nerezolvate.`);
+    if (m.nerezolvate) add("Acum · Mentenanță", "atentie", m.nerezolvate === 1 ? "1 defecțiune este încă nerezolvată." : `${m.nerezolvate} defecțiuni sunt încă nerezolvate.`);
   }
   const t = extra?.taskuri;
-  if (t?.error) add("Taskuri", "info", `Taskurile nu au putut fi citite: ${t.error}`);
-  else if (t) add("Taskuri", t.intarziate ? "atentie" : "bine", t.intarziate
+  if (t?.error) add("Acum · Taskuri", "info", `Taskurile nu au putut fi citite: ${t.error}`);
+  else if (t) {
+    add("Taskuri", "info", `${t.finalizate_in_perioada ?? 0} taskuri finalizate în perioada aleasă.`);
+    add("Acum · Taskuri", t.intarziate ? "atentie" : "bine", t.intarziate
     ? `${t.intarziate} taskuri întârziate din ${t.deschise} deschise${t.pe_departament?.[0]?.intarziate ? `; cele mai multe la ${t.pe_departament[0].departament}` : ""}.`
     : `${t.deschise} taskuri deschise, niciunul întârziat.`);
+  }
   return out;
 }

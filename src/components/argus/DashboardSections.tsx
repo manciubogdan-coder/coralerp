@@ -6,8 +6,12 @@ import { Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ReferenceLin
 import { ArrowUpRight, Calculator, Loader2, RefreshCw } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { argusFetch } from "@/lib/argusApi";
+import { argusFetch, argusEdgeFetch, ARGUS_URL } from "@/lib/argusApi";
 import { REPORTS, type ReportTheme } from "@/lib/reportsCatalog";
+import { periodLabel, reportPeriodNote } from "@/lib/argusDashboardPeriod";
+import CeoCommercialData from "@/components/CeoCommercialData";
+
+const readCommercial = (payload: Record<string, unknown>) => argusEdgeFetch(ARGUS_URL.replace(/\/argus$/, "/erp-mirror"), { method: "POST", body: payload });
 
 const fmt = (n: unknown, d = 0) => (Number(n) || 0).toLocaleString("ro-RO", { maximumFractionDigits: d });
 const shift = (d: string, n: number) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
@@ -26,8 +30,8 @@ const TONE: Record<Tone, { dot: string; label: string }> = {
 const reportLink = (id?: string) => id && REPORTS.some((r) => r.id === id) ? `/rapoarte?raport=${id}` : null;
 
 /** Yesterday in sentences, computed on the server by fixed rules — no AI credits. */
-export function MorningBrief() {
-  const q = useQuery({ queryKey: ["argus-brief"], queryFn: () => argusFetch<{ zi: string; puncte: Array<{ zona: string; ton: Tone; text: string; raport?: string }> }>("summary"), staleTime: 5 * 60_000 });
+export function MorningBrief({ from, to }: { from: string; to: string }) {
+  const q = useQuery({ queryKey: ["argus-brief", from, to], queryFn: () => argusFetch<{ zi: string; puncte: Array<{ zona: string; ton: Tone; text: string; raport?: string }> }>("summary", { from, to }), staleTime: 5 * 60_000 });
   const points = q.data?.puncte ?? [];
   const zones = [...new Set(points.map((p) => p.zona))];
   const count = (t: Tone) => points.filter((p) => p.ton === t).length;
@@ -35,7 +39,7 @@ export function MorningBrief() {
     <Card className="border-primary/30">
       <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 pb-2">
         <CardTitle className="flex flex-wrap items-center gap-2 text-base">
-          <Calculator className="h-5 w-5 text-primary" /> Sinteza de dimineață{q.data?.zi ? ` — ${ro(q.data.zi)}` : ""}
+          <Calculator className="h-5 w-5 text-primary" /> {from === to ? "Sinteza zilei" : "Sinteza perioadei"} — {periodLabel(from, to)}
           <span className="text-xs font-normal text-muted-foreground">calculată din formule, fără credite AI</span>
         </CardTitle>
         <div className="flex items-center gap-3 text-xs text-muted-foreground">
@@ -46,8 +50,9 @@ export function MorningBrief() {
         </div>
       </CardHeader>
       <CardContent className="text-sm">
+        <p className="mb-3 text-xs text-muted-foreground">Rezultate pentru intervalul de mai sus; comparația folosește media zilelor lucrate din cele 7 zile dinaintea începutului. La mai multe zile se compară mediile pe zi lucrată, nu totalul săptămânii cu o singură zi. Secțiunile „Acum” descriu situația la citire, nu trecutul.</p>
         {q.isLoading ? (
-          <div className="flex items-center gap-2 text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Se calculează cifrele de ieri…</div>
+          <div className="flex items-center gap-2 text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Se calculează cifrele perioadei…</div>
         ) : q.error ? (
           <p className="text-destructive">Sinteza nu a putut fi calculată: {(q.error as Error).message}</p>
         ) : (
@@ -127,10 +132,11 @@ function Section({ title, themes, note, children }: { title: string; themes: Rep
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <span className="text-muted-foreground">Rapoarte complete:</span>
           {reports.map((r) => (
-            <Link key={r.id} to={`/rapoarte?raport=${r.id}`} title={r.question} className="rounded-full border px-2.5 py-1 transition-colors hover:border-primary hover:text-primary">{r.name}</Link>
+            <Link key={r.id} to={`/rapoarte?raport=${r.id}`} title={`${r.question} ${reportPeriodNote(r.id)}`} className="rounded-full border px-2.5 py-1 transition-colors hover:border-primary hover:text-primary">{r.name}</Link>
           ))}
         </div>
       )}
+      {reports.length > 0 && <p className="text-xs text-muted-foreground">Rapoartele complete au propriile filtre: perioada din tablou nu se transmite automat. Cele „acum” arată starea curentă, iar forecasturile se referă la viitor; perioada este explicată la deschiderea fiecăruia.</p>}
     </section>
   );
 }
@@ -163,6 +169,7 @@ export function DepartmentSections({ d, from, to }: { d: any; from: string; to: 
 
   return (
     <div className="space-y-8">
+      <p className="text-sm font-medium">Grafice și rezultate · {periodLabel(from, to)}. Comparație: {prev ? periodLabel(prev.de_la, prev.pana_la) : "fără perioadă anterioară"}.</p>
       <Section title="Producție și performanță" themes={["productie"]}>
         <Chart title="Bucăți produse pe zile" note="Față de aceeași zi din perioada anterioară">
           <Days data={days} keys={[["cantitate", "Perioada aleasă", PRIMARY], ...(prev ? [["anterior", "Perioada anterioară", SOFT] as [string, string, string]] : [])]} unit=" buc" />
@@ -198,7 +205,7 @@ export function DepartmentSections({ d, from, to }: { d: any; from: string; to: 
           </BarChart>
         </Chart>
         {wait ?? extrasError ?? (x?.stoc_mp?.error ? <PartError what="Stocurile" error={x.stoc_mp.error} /> : (
-          <Chart title="Vechimea stocului de materii prime, acum (kg)" note={`Zile de la recepție. ${fmt(x.stoc_mp.kg_peste_7)} kg mai vechi de 7 zile${x.stoc_mp.loturi_alte_unitati ? `; ${x.stoc_mp.loturi_alte_unitati} loturi în alte unități nu sunt numărate` : ""}.`}>
+        <Chart title="Vechimea stocului de materii prime, acum (kg)" note={`Acum, la citire — nu stocul din perioada aleasă. Zile de la recepție. ${fmt(x?.stoc_mp?.kg_peste_7)} kg mai vechi de 7 zile${x?.stoc_mp?.loturi_alte_unitati ? `; ${x.stoc_mp.loturi_alte_unitati} loturi în alte unități nu sunt numărate` : ""}.`}>
             <BarChart data={x.stoc_mp.pe_vechime}>
               <CartesianGrid strokeDasharray="3 3" className="stroke-border" /><XAxis dataKey="interval" tick={tick} /><YAxis tick={tick} width={48} />
               <Tooltip {...tip} formatter={(v: any, _k: any, e: any) => [`${fmt(v)} kg în ${e.payload.loturi} loturi`, "Stoc"]} />
@@ -206,7 +213,7 @@ export function DepartmentSections({ d, from, to }: { d: any; from: string; to: 
             </BarChart>
           </Chart>
         ))}
-        {x?.stoc_mp?.produse_vechi?.length > 0 && <Chart title="Produse cu stoc mai vechi de 7 zile (kg)"><Rows data={x.stoc_mp.produse_vechi.slice(0, 8)} name="produs" value="kg" unit=" kg" color={(r) => r.zile > 14 ? BAD : WARN} /></Chart>}
+        {x?.stoc_mp?.produse_vechi?.length > 0 && <Chart title="Produse cu stoc mai vechi de 7 zile (kg)" note="Acum, la citire; nu situația istorică."><Rows data={x.stoc_mp.produse_vechi.slice(0, 8)} name="produs" value="kg" unit=" kg" color={(r) => r.zile > 14 ? BAD : WARN} /></Chart>}
       </Section>
 
       <Section title="Aprovizionare, stoc și furnizori" themes={["aprovizionare"]} note="Acoperirea în zile și prețurile furnizorilor se văd în rapoartele de mai jos.">
@@ -238,7 +245,7 @@ export function DepartmentSections({ d, from, to }: { d: any; from: string; to: 
             </Chart>
           )}
           {x.taskuri.error ? <PartError what="Taskurile" error={x.taskuri.error} /> : (
-            <Chart title="Taskuri deschise pe departamente" note={`${x.taskuri.deschise} deschise, ${x.taskuri.intarziate} întârziate; ${x.taskuri.finalizate_in_perioada} finalizate în perioadă.`} empty={!x.taskuri.pe_departament.length}>
+            <Chart title="Taskuri deschise pe departamente · Acum" note={`${x.taskuri.deschise} deschise, ${x.taskuri.intarziate} întârziate acum, la citire; separat: ${x.taskuri.finalizate_in_perioada} finalizate în perioada ${periodLabel(from, to)}.`} empty={!x.taskuri.pe_departament.length}>
               <BarChart data={x.taskuri.pe_departament.slice(0, 8).map((t: any) => ({ ...t, la_timp: t.deschise - t.intarziate }))} layout="vertical" margin={{ left: 4, right: 16 }}>
                 <XAxis type="number" tick={tick} allowDecimals={false} /><YAxis type="category" dataKey="departament" width={120} interval={0} tick={tick} tickFormatter={(v) => String(v).slice(0, 18)} />
                 <Tooltip {...tip} /><Legend wrapperStyle={{ fontSize: 11 }} />
@@ -249,7 +256,11 @@ export function DepartmentSections({ d, from, to }: { d: any; from: string; to: 
         </>)}
       </Section>
 
-      <Section title="Vânzări, retururi și financiar" themes={["vanzari", "conducere"]} note="Aceste cifre se citesc direct din Senior la deschiderea raportului, ca să nu încetinească tabloul." />
+      <Section title="Vânzări, retururi și financiar" themes={["vanzari", "conducere"]} note={`Activitate comercială · ${periodLabel(from, to)}. Retururile și profitul contabil au rapoarte distincte.`} />
+      <Card><CardContent className="p-4 space-y-3">
+        <p className="text-sm"><strong>Financiar pentru aceeași perioadă.</strong> Mai jos vezi facturile și comenzile din Senior. Sumele facturate nu sunt profit și nici încasări/plăți; nu scădem achizițiile din facturarea către clienți ca să inventăm un profit săptămânal. Profitul contabil din Panou CEO rămâne pe luni contabile întregi.</p>
+        <CeoCommercialData key={`${from}-${to}`} start={from} end={to} refresh={0} call={readCommercial} />
+      </CardContent></Card>
     </div>
   );
 }

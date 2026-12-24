@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from "react";
-import { useNavigate, useParams, useLocation } from "react-router-dom";
+import React, { useState } from "react";
+import { useNavigate, useParams, useLocation, useSearchParams } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
 import * as XLSX from "xlsx";
 import { AlertTriangle, Camera, ShieldAlert, ArrowDownRight, ArrowUpRight, Factory, FileSpreadsheet, Loader2, Users, Warehouse } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -14,6 +15,7 @@ import ArgusChat from "@/components/argus/ArgusChat";
 import ArgusAgentsDashboard from "@/components/argus/ArgusAgentsDashboard";
 import PriceCalculator from "@/components/argus/PriceCalculator";
 import { argusFetch } from "@/lib/argusApi";
+import { dashboardPeriod, periodLabel } from "@/lib/argusDashboardPeriod";
 import argusLogo from "@/assets/argus-logo.png";
 
 const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Bucharest" });
@@ -181,28 +183,24 @@ const DETAIL_TITLES: Record<string, string> = {
 };
 
 function Dashboard() {
-  const [from, setFrom] = useState(shift(today(), -6));
-  const [to, setTo] = useState(today());
-  const [d, setD] = useState<any>(null);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
+  const [params, setParams] = useSearchParams();
+  const defaultPeriod = dashboardPeriod(today(), "yesterday");
+  const from = params.get("de_la") || defaultPeriod.from;
+  const to = params.get("pana_la") || defaultPeriod.to;
+  const setPeriod = (start: string, end: string) => setParams((p) => {
+    const n = new URLSearchParams(p); n.set("de_la", start); n.set("pana_la", end); return n;
+  });
+  const emptyWeek = from > to;
+  const overview = useQuery({ queryKey: ["argus-overview", from, to], queryFn: () => argusFetch<any>("overview", { from, to }), enabled: !emptyWeek, staleTime: 5 * 60_000 });
+  const d = emptyWeek ? null : overview.data;
+  const busy = overview.isFetching;
+  const err = overview.error ? (overview.error as Error).message : null;
   const [detail, setDetail] = useState<DetailKey | null>(null);
   const [photo, setPhoto] = useState<string | null>(null);
 
-  const load = () => {
-    setBusy(true);
-    setErr(null);
-    argusFetch("overview", { from, to })
-      .then(setD)
-      .catch((e) => setErr(e.message))
-      .finally(() => setBusy(false));
-  };
-  useEffect(load, [from, to]);
-
   const preset = (days: number) => {
     const t = today();
-    setTo(days === -1 ? shift(t, -1) : t);
-    setFrom(days === -1 ? shift(t, -1) : shift(t, -(days - 1)));
+    setPeriod(days === -1 ? shift(t, -1) : shift(t, -(days - 1)), days === -1 ? shift(t, -1) : t);
   };
 
   const exportAll = () => {
@@ -231,13 +229,15 @@ function Dashboard() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end gap-2">
+        <Button variant="outline" size="sm" onClick={() => { const p = dashboardPeriod(today(), "week"); setPeriod(p.from, p.to); }}>Săptămâna în curs · până ieri</Button>
+        <Button variant="outline" size="sm" onClick={() => { const p = dashboardPeriod(today(), "week-live"); setPeriod(p.from, p.to); }}>Săptămâna în curs · inclusiv azi</Button>
         {[["Ieri", -1], ["Azi", 1], ["7 zile", 7], ["30 zile", 30], ["90 zile", 90]].map(([l, n]) => (
           <Button key={l as string} variant="outline" size="sm" onClick={() => preset(n as number)}>{l}</Button>
         ))}
         <div className="flex items-center gap-1 text-sm">
-          <Input type="date" value={from} max={to} onChange={(e) => e.target.value && setFrom(e.target.value)} className="h-9 w-40" />
+          <Input aria-label="Începutul perioadei Argus" type="date" value={from} max={emptyWeek ? today() : to} onChange={(e) => e.target.value && setPeriod(e.target.value, to)} className="h-9 w-40" />
           <span>—</span>
-          <Input type="date" value={to} min={from} onChange={(e) => e.target.value && setTo(e.target.value)} className="h-9 w-40" />
+          <Input aria-label="Sfârșitul perioadei Argus" type="date" value={to} min={from} max={today()} onChange={(e) => e.target.value && setPeriod(from, e.target.value)} className="h-9 w-40" />
         </div>
         <Button size="sm" variant="secondary" onClick={exportAll} disabled={!d}>
           <FileSpreadsheet className="mr-2 h-4 w-4" /> Export Excel
@@ -245,7 +245,8 @@ function Dashboard() {
         {busy && <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />}
       </div>
 
-      <MorningBrief />
+      <p className="rounded-md border bg-muted/40 p-3 text-sm">{emptyWeek ? "Săptămâna aceasta nu are încă zile încheiate. Alege Ieri sau varianta inclusiv azi." : <>Perioadă comună: <strong>{periodLabel(from, to)}</strong>. Sinteza, rezultatele și activitatea financiară de mai jos folosesc acest interval.{to >= today() && " Azi este în desfășurare: rezultatele sunt parțiale."} Stocul disponibil, taskurile deschise și defecțiunile nerezolvate sunt marcate separat „Acum”.</>}</p>
+      {!emptyWeek && <MorningBrief from={from} to={to} />}
 
       {err && <p className="text-sm text-destructive">{err}</p>}
       {d && (

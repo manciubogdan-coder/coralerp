@@ -48,7 +48,21 @@ describe("morning brief rules", () => {
       { mentenanta: { error: "permission denied" }, taskuri: { deschise: 7, intarziate: 2, pe_departament: [{ departament: "Calitate", deschise: 3, intarziate: 2 }] } });
     expect(points.find((p) => p.text.includes("distrugere"))!.text).toContain("42,5");
     expect(points.find((p) => p.zona === "Mentenanță")!.text).toContain("permission denied");
-    expect(points.find((p) => p.zona === "Taskuri")!.ton).toBe("atentie");
+    expect(points.find((p) => p.zona === "Acum · Taskuri")!.ton).toBe("atentie");
+  });
+
+  it("compares a period by worked-day averages and labels current-state figures separately", () => {
+    const points = morningBrief(day({ productie: { cantitate_produsa: 30000, rebut_kg: 300, zilnic: [
+      { cantitate: 10000 }, { cantitate: 0 }, { cantitate: 10000 }, { cantitate: 10000 },
+    ] } }), base, { stoc_mp: { kg_peste_7: 40 }, taskuri: { deschise: 4, intarziate: 2, finalizate_in_perioada: 3, pe_departament: [] }, mentenanta: { defectiuni: 0, nerezolvate: 2 } },
+    { from: "2026-12-21", to: "2026-12-23", today: "2026-12-24" });
+    expect(tone(points, "Producție")[0]).toBe("info");
+    expect(tone(points, "Rebut")[0]).toBe("info");
+    expect(points[0].text).toContain("în 3 zile lucrate");
+    expect(points.some(p => /ieri/i.test(p.text))).toBe(false);
+    expect(points.find(p => p.zona === "Acum · Stoc")!.text).toContain("40 kg");
+    expect(points.find(p => p.zona === "Taskuri")!.text).toContain("3 taskuri finalizate în perioada aleasă");
+    expect(points.find(p => p.zona === "Acum · Mentenanță")!.text).toContain("2 defecțiuni");
   });
 });
 

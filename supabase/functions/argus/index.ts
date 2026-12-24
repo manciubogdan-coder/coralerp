@@ -347,12 +347,13 @@ function keepAlive(res: Response, everyMs = 10_000): Response {
 }
 
 // Morning brief: fixed rules over yesterday's figures (see _shared/morningBrief.ts) — no AI call, nothing cached.
-async function handleSummary(c: ReturnType<typeof makeClients>) {
+async function handleSummary(c: ReturnType<typeof makeClients>, from?: string, to?: string) {
   const today = bucharestDay(), y = addDays(today, -1);
+  const start = from || y, end = to || y;
   const [ieri, inainte, extra] = await Promise.all([
-    overviewWithTrend(c, y, y), computeOverview(c, addDays(y, -7), addDays(y, -1), true), dashboardExtras(c, y, y),
+    overviewWithTrend(c, start, end), computeOverview(c, addDays(start, -7), addDays(start, -1), true), dashboardExtras(c, start, end),
   ]);
-  return json({ day: today, zi: y, puncte: morningBrief(ieri, briefBaseline(inainte), extra), reguli: BRIEF_RULES });
+  return json({ day: today, zi: start, perioada: { de_la: start, pana_la: end }, puncte: morningBrief(ieri, briefBaseline(inainte), extra, { from: start, to: end, today }), reguli: BRIEF_RULES });
 }
 
 async function latestReports(c: ReturnType<typeof makeClients>, ids: string[]) {
@@ -1011,8 +1012,11 @@ Deno.serve(async (req) => {
         const r = await runQuery(c, spec);
         return json(r);
       }
-      case "summary":
-        return await handleSummary(c);
+      case "summary": {
+        const from = url.searchParams.get("from"), to = url.searchParams.get("to");
+        if ((from || to) && (!from || !to || !DAY_RE.test(from) || !DAY_RE.test(to) || from > to)) return json({ error: "Perioadă invalidă" }, 400);
+        return await handleSummary(c, from ?? undefined, to ?? undefined);
+      }
       case "dashboard_extras": {
         const from = url.searchParams.get("from") ?? "", to = url.searchParams.get("to") ?? "";
         if (!DAY_RE.test(from) || !DAY_RE.test(to) || from > to) return json({ error: "Perioadă invalidă" }, 400);
