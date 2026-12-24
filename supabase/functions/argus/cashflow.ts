@@ -1,0 +1,103 @@
+// Cash flow module (admin only): Senior is read live, the app keeps only what Senior does not hold (Cloud `cashflow_docs`).
+import { z } from 'npm:zod@3.25.76';
+import { bucharestDay, fetchAll } from '../_shared/appData.ts';
+import { seniorSqlAll } from '../_shared/senior.ts';
+import { EST_CORAL, normName, seniorOpenRow, soldTotal, staleMarks, withKeys } from '../_shared/cashflowRules.ts';
+
+const firma = z.enum(['coral', 'lrd']);
+/** Each company has its own Senior database on the same server; the structure is the same. */
+const DB: Record<string, string> = { coral: 'dbo.', lrd: 'LongRoadDistribution.dbo.' };
+const READ = ['setari', 'ajustari', 'parteneri', 'fixe', 'esalonari', 'plan', 'loturi', 'compensari'];
+const WRITE = ['setari', 'ajustari', 'parteneri', 'fixe', 'esalonari', 'plan'];
+const stateSchema = z.object({ firma });
+const saveSchema = z.object({
+  firma,
+  ops: z.array(z.object({
+    colectie: z.enum(WRITE as [string, ...string[]]), id: z.string().min(1).max(400),
+    patch: z.record(z.any()).optional(), remove: z.boolean().optional(),
+  })).min(1).max(500),
+  /** Balances typed now: the server stamps the moment (4.2) and keeps the day's snapshot. */
+  sold: z.boolean().optional(),
+  prognoza: z.object({ sigur: z.number(), estimat: z.number(), sapt: z.string() }).optional(),
+});
+
+/** Open due lines, exactly as validated against the Senior export: own due lines, not cancelled, balance over 1 ban, client/supplier balances only. */
+const openSql = (db: string, kind: '11' | '12') => `SELECT s.C_H_Note_Contabile_Scadentar_Id sid, s.TipSoldId ts, h.Valuta_Id val,
+  LTRIM(RTRIM(COALESCE(NULLIF(x.Partener_Central,''),x.Partener_Denumire,dp.denumire))) pn, h.Serie_Document_Primar ser, h.Numar_Document_Primar nr,
+  CONVERT(char(10),h.Data_Document_Primar,120) dd, CONVERT(char(10),s.data,120) sc, CAST(s.Valoare_Valuta AS decimal(18,2)) tot,
+  CAST(s.ValoareNerepartizataValuta AS decimal(18,2)) rest, t.Cod td
+  FROM ${db}C_H_Note_Contabile_Scadentar s JOIN ${db}C_H_Note_Contabile h ON h.H_Id=s.h_id
+  LEFT JOIN ${db}C_Tipuri_Document t ON t.Tip_Document_Id=h.Tip_Document_Id LEFT JOIN ${db}D_Parteneri dp ON dp.partener_id=s.Partener_Id
+  OUTER APPLY (SELECT TOP 1 Partener_Central, Partener_Denumire FROM ${db}C_H_Note_Contabile_Parteneri x WHERE x.H_Id=h.H_Id AND x.Partener_Id=s.Partener_Id) x
+  WHERE s.IsScadentaProprie=1 AND ABS(ISNULL(s.ValoareNerepartizataValuta,0))>0.011 AND h.Anulat=0 AND s.TipSoldId LIKE '${kind}%'`;
+
+async function docs(cloud: any, f: string, collections: string[]) {
+  const rows = await fetchAll(cloud, 'cashflow_docs', 'colectie,id,data', (q: any) => q.eq('firma', f).in('colectie', collections).order('colectie').order('id'));
+  const by: Record<string, { id: string; data: any }[]> = {};
+  for (const r of rows) (by[r.colectie] ??= []).push({ id: r.id, data: r.data });
+  return by;
+}
+const asMap = (list: { id: string; data: any }[] = [], key = (s: string) => s) => Object.fromEntries(list.map(d => [key(d.id), d.data]));
+
+export async function cashflowState(c: any, input: unknown) {
+  const { firma: f } = stateSchema.parse(input);
+  const by = await docs(c.cloud, f, READ);
+  const saved = by.setari?.find(d => d.id === 'main')?.data;
+  const setari = { saptamani: 12, conturi: [], curs: 0, curs_usd: 0, curs_huf: 0, ...(saved || {}) };
+  if (!setari.estInc && f === 'coral') setari.estInc = EST_CORAL;
+  let aj = asMap(by.ajustari), rows: any[] = [], skipped = 0, seniorError: string | null = null, closed = 0;
+  try {
+    const raw = (await Promise.all((['11', '12'] as const).map(k => seniorSqlAll(c.cloud, openSql(DB[f], k), 's.C_H_Note_Contabile_Scadentar_Id')))).flat();
+    const mapped = raw.map(seniorOpenRow);
+    skipped = mapped.filter(r => !r).length;
+    rows = withKeys(mapped.filter(Boolean) as any[]);
+    // 4.3: a marked invoice that Senior no longer lists is closed there; its mark is finished.
+    const stale = staleMarks(aj, new Set(rows.map(r => r.key)));
+    for (const s of stale) {
+      const q = c.cloud.from('cashflow_docs');
+      const { error } = s.data ? await q.update({ data: s.data, updated_at: new Date().toISOString(), updated_by: 'închis în Senior' }).match({ firma: f, colectie: 'ajustari', id: s.key })
+        : await q.delete().match({ firma: f, colectie: 'ajustari', id: s.key });
+      if (error) throw new Error(error.message);
+      if (s.data) aj[s.key] = s.data; else delete aj[s.key];
+    }
+    closed = stale.length;
+  } catch (e) {
+    const m = e instanceof Error ? e.message : String(e);
+    seniorError = f === 'lrd' ? `Baza Senior a firmei Long Road Distribution nu poate fi citită: contul cu care aplicația citește din Senior nu are drept de citire pe ea. (${m})` : `Senior nu a putut fi citit: ${m}`;
+    rows = [];
+  }
+  return {
+    firma: f, readAt: new Date().toISOString(), today: bucharestDay(), seniorError, skipped, closed, rows, setari, aj,
+    part: asMap(by.parteneri, normName), fixe: (by.fixe || []).map(d => ({ ...d.data, id: d.id })), esal: (by.esalonari || []).map(d => ({ ...d.data, id: d.id })),
+    plan: asMap(by.plan), loturi: (by.loturi || []).map(d => ({ id: d.id, cont: d.data.cont, dataExec: d.data.dataExec, ccy: d.data.ccy })),
+  };
+}
+
+const stamp = (v: any, now: string): any => v === '@now' ? now : Array.isArray(v) ? v.map(x => stamp(x, now)) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, stamp(x, now)])) : v;
+
+export async function cashflowSave(c: any, input: unknown, email: string) {
+  const p = saveSchema.parse(input), now = new Date().toISOString(), table = () => c.cloud.from('cashflow_docs');
+  if (JSON.stringify(p.ops).length > 400000) throw new Error('Prea multe date într-o singură salvare.');
+  const out: any[] = [];
+  for (const op of p.ops) {
+    const match = { firma: p.firma, colectie: op.colectie, id: op.id };
+    if (op.remove) { const { error } = await table().delete().match(match); if (error) throw new Error(error.message); out.push({ ...match, data: null }); continue; }
+    const { data: cur, error: readError } = await table().select('data').match(match).maybeSingle();
+    if (readError) throw new Error(readError.message);
+    // A key set to null is removed; a document left empty disappears, so the invoice returns to its plain Senior state.
+    const next: Record<string, any> = { ...(cur?.data || {}) };
+    for (const [k, v] of Object.entries(stamp(op.patch || {}, now))) if (v === null) delete next[k]; else next[k] = v;
+    if (op.colectie === 'setari' && p.sold) { next.soldTs = now; next.dataSold = bucharestDay(); }
+    if (!Object.keys(next).length) { const { error } = await table().delete().match(match); if (error) throw new Error(error.message); out.push({ ...match, data: null }); continue; }
+    const { error } = await table().upsert({ ...match, data: next, updated_at: now, updated_by: email });
+    if (error) throw new Error(error.message);
+    out.push({ ...match, data: next });
+    if (op.colectie === 'setari' && p.sold) {
+      const day = bucharestDay(), conturi = (next.conturi || []).map((a: any) => ({ id: a.id, banca: a.banca, moneda: a.moneda, sold: a.sold === '' || a.sold == null ? null : Number(a.sold) }));
+      const { error: snapError } = await table().upsert({ firma: p.firma, colectie: 'solduri', id: day, updated_at: now, updated_by: email,
+        data: { data: day, ts: now, conturi, totalRon: Math.round(soldTotal(next)), curs: next.curs, prognoza: p.prognoza || null } });
+      if (snapError) throw new Error(snapError.message);
+    }
+  }
+  return { saved: out, at: now };
+}

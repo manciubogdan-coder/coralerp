@@ -11,6 +11,7 @@ import {
   Box,
   Truck,
   RotateCcw,
+  Wallet,
   type LucideIcon,
 } from 'lucide-react';
 import BackToHubButton from '@/components/BackToHubButton';
@@ -23,6 +24,7 @@ interface Tile {
 }
 
 const TILES: Tile[] = [
+  { label: 'Cash flow', desc: 'Ce intră și ce iese din bani pe săptămâni, la Coral și LRD: facturi din Senior, plăți fixe, solduri în bănci.', path: '/administrativ/cash-flow', icon: Wallet },
   { label: 'Situație live', desc: 'Comenzi deschise, facturi de încasat și de plătit, stoc pe loturi și livrări rămase — fără analiză AI.', path: '/administrativ/situatie-live', icon: LineChart },
   { label: 'CEO AI', desc: 'Briefing, alerte, îndrumări pentru oameni, cine a făcut ce și drepturile de chat/rapoarte.', path: '/administrativ/ceo-ai', icon: Eye },
   { label: 'Retururi clienți', desc: 'Ce marfă se întoarce, de la cine, ce produse și de ce — pe perioada aleasă, din avizele Senior.', path: '/administrativ/retururi', icon: RotateCcw },

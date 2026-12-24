@@ -857,6 +857,34 @@ export type Database = {
           },
         ]
       }
+      cashflow_docs: {
+        Row: {
+          colectie: string
+          data: NonNullable<Json>
+          firma: string
+          id: string
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          colectie: string
+          data?: NonNullable<Json>
+          firma: string
+          id: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          colectie?: string
+          data?: NonNullable<Json>
+          firma?: string
+          id?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
       ceo_ai_alerts: {
         Row: {
           body: string
