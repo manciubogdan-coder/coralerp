@@ -219,3 +219,11 @@ export function staleMarks(aj: Record<string, any>, openKeys: Set<string>) {
 
 /** Default estimated collections per month, as used until now for Coral; editable in settings. */
 export const EST_CORAL = { on: true, rInc: false, luni: { 1: 1100000, 2: 1250000, 3: 1250000, 4: 1250000, 5: 1250000, 6: 1000000, 7: 800000, 8: 800000, 9: 950000, 10: 950000, 11: 1000000, 12: 1000000 }, sapt: {} };
+
+/** LRD is read with its own account from its own database; an answer from the Coral database means the server program is not set up for LRD. */
+export function lrdDatabaseProblem(lrdDb: string, coralDb: string): string | null {
+  const a = lrdDb.trim().toLowerCase(), b = coralDb.trim().toLowerCase();
+  if (!a) return 'Serverul Senior nu a spus din ce bază citește pentru LRD.';
+  if (a === b) return 'Programul de pe serverul Senior citește tot baza Coral: trebuie actualizat la versiunea 2.2 și completat cu datele bazei LRD (LRD_DB_NAME, LRD_DB_USER, LRD_DB_PASSWORD).';
+  return null;
+}

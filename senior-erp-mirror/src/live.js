@@ -1,6 +1,7 @@
 // Citire directa: preia cererile de rapoarte din Coral ERP, le ruleaza read-only in Senior si trimite rezultatul.
 // Conexiunea este doar spre exterior (catre Coral ERP); nu trebuie deschise porturi in firma.
 const { buildAggregate, checkFreeSql } = require("./liveQuery");
+const { targetOf } = require("./targets");
 
 const MAX_ROWS = 5000;
 
@@ -46,7 +47,8 @@ function createLive({ select, api, log, tableName, pgName, pgType, skipTypes }) 
       return rows.slice(0, MAX_ROWS).map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, clean(v)])));
     }
     if (reqItem.kind === "sql") {
-      const rows = await select(checkFreeSql(reqItem.payload.sql));
+      // Firma din cerere alege baza; doar interogarile libere pot citi a doua firma.
+      const rows = await select(checkFreeSql(reqItem.payload.sql), {}, targetOf(reqItem.payload));
       return rows.slice(0, 500).map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, clean(v)])));
     }
     if (reqItem.kind === "pnl") {

@@ -95,3 +95,14 @@ describe('Cash flow · tabelul pe săptămâni', () => {
     expect(flow.chain['1'].inc).toBe(0);
   });
 });
+
+import { lrdDatabaseProblem } from '../../supabase/functions/_shared/cashflowRules';
+describe('LRD database proof', () => {
+  it('refuses an answer that comes from the Coral database', () => {
+    expect(lrdDatabaseProblem('CoralBiogreens', 'coralbiogreens')).toMatch(/citește tot baza Coral/);
+    expect(lrdDatabaseProblem('', 'coralbiogreens')).toMatch(/nu a spus/);
+  });
+  it('accepts a different database', () => {
+    expect(lrdDatabaseProblem('LongRoadDistribution', 'coralbiogreens')).toBeNull();
+  });
+});

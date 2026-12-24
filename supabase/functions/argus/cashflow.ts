@@ -1,12 +1,13 @@
 // Cash flow module (admin only): Senior is read live, the app keeps only what Senior does not hold (Cloud `cashflow_docs`).
 import { z } from 'npm:zod@3.25.76';
 import { bucharestDay, fetchAll } from '../_shared/appData.ts';
-import { seniorSqlAll } from '../_shared/senior.ts';
-import { EST_CORAL, normName, seniorOpenRow, soldTotal, staleMarks, withKeys } from '../_shared/cashflowRules.ts';
+import { seniorLive, seniorSqlAll } from '../_shared/senior.ts';
+import { EST_CORAL, lrdDatabaseProblem, normName, seniorOpenRow, soldTotal, staleMarks, withKeys } from '../_shared/cashflowRules.ts';
 
 const firma = z.enum(['coral', 'lrd']);
-/** Each company has its own Senior database on the same server; the structure is the same. */
-const DB: Record<string, string> = { coral: 'dbo.', lrd: 'LongRoadDistribution.dbo.' };
+/** Each company has its own Senior database on the same server, read with its own account: the request names the company and the program on the server picks the connection. */
+const DB = 'dbo.';
+const dbName = async (cloud: any, f?: string) => String((await seniorLive(cloud, 'sql', { sql: 'SELECT DB_NAME() db', ...(f ? { firma: f } : {}) }, 40000))?.[0]?.db ?? '');
 const READ = ['setari', 'ajustari', 'parteneri', 'fixe', 'esalonari', 'plan', 'loturi', 'compensari'];
 const WRITE = ['setari', 'ajustari', 'parteneri', 'fixe', 'esalonari', 'plan'];
 const stateSchema = z.object({ firma });
@@ -47,7 +48,13 @@ export async function cashflowState(c: any, input: unknown) {
   if (!setari.estInc && f === 'coral') setari.estInc = EST_CORAL;
   let aj = asMap(by.ajustari), rows: any[] = [], skipped = 0, seniorError: string | null = null, closed = 0;
   try {
-    const raw = (await Promise.all((['11', '12'] as const).map(k => seniorSqlAll(c.cloud, openSql(DB[f], k), 's.C_H_Note_Contabile_Scadentar_Id')))).flat();
+    if (f === 'lrd') {
+      // An older program on the server ignores the company and would answer from the Coral database: prove the database first.
+      const [own, coral] = await Promise.all([dbName(c.cloud, 'lrd'), dbName(c.cloud)]);
+      const problem = lrdDatabaseProblem(own, coral);
+      if (problem) throw new Error(problem);
+    }
+    const raw = (await Promise.all((['11', '12'] as const).map(k => seniorSqlAll(c.cloud, openSql(DB, k), 's.C_H_Note_Contabile_Scadentar_Id', 55000, f === 'lrd' ? 'lrd' : undefined)))).flat();
     const mapped = raw.map(seniorOpenRow);
     skipped = mapped.filter(r => !r).length;
     rows = withKeys(mapped.filter(Boolean) as any[]);
@@ -63,7 +70,7 @@ export async function cashflowState(c: any, input: unknown) {
     closed = stale.length;
   } catch (e) {
     const m = e instanceof Error ? e.message : String(e);
-    seniorError = f === 'lrd' ? `Baza Senior a firmei Long Road Distribution nu poate fi citită: contul cu care aplicația citește din Senior nu are drept de citire pe ea. (${m})` : `Senior nu a putut fi citit: ${m}`;
+    seniorError = f === 'lrd' ? `Baza Senior a firmei Long Road Distribution nu poate fi citită. ${m}` : `Senior nu a putut fi citit: ${m}`;
     rows = [];
   }
   return {

@@ -43,10 +43,13 @@ const loadState = () => { try { return JSON.parse(fs.readFileSync(STATE_FILE, "u
 const saveState = (s) => { try { fs.writeFileSync(STATE_FILE, JSON.stringify(s, null, 1)); } catch (_) {} };
 
 // ---------- conexiune READ-ONLY ----------
-let pool, livePool;
+let pool;
+const livePools = {};
+// A doua firma (LRD): aceeasi masina SQL, alta baza, alt user. Lipsa oricarei valori = neconfigurat.
+const { targetDb } = require("./targets");
 // Incearca mai multe variante de conectare (instanta numita, port fix, fara ReadOnlyIntent)
 // si reincearca, ca o problema de moment a retelei/SQL Browser sa nu opreasca oglindirea.
-function connectVariants(timeout = 0) {
+function connectVariants(timeout = 0, db = targetDb("coral", process.env)) {
   let host = process.env.ERP_DB_HOST || "";
   let instance = process.env.ERP_DB_INSTANCE || "";
   const m = host.match(/^([^/\\]+)[/\\](.+)$/);
@@ -57,9 +60,9 @@ function connectVariants(timeout = 0) {
     cfg: {
       server: host,
       port: p,
-      database: process.env.ERP_DB_NAME,
-      user: process.env.ERP_DB_USER,
-      password: process.env.ERP_DB_PASSWORD,
+      database: db.database,
+      user: db.user,
+      password: db.password,
       requestTimeout: timeout,
       connectionTimeout: 60000,
       options: {
@@ -76,8 +79,8 @@ function connectVariants(timeout = 0) {
   // 1) Exact ca bridge-ul existent (care merge): hostul din .env neschimbat, fara port, fara ReadOnlyIntent.
   const raw = process.env.ERP_DB_HOST || "";
   v.push({ label: `${raw} (ca bridge-ul)`, cfg: {
-    server: raw, database: process.env.ERP_DB_NAME, user: process.env.ERP_DB_USER,
-    password: process.env.ERP_DB_PASSWORD, requestTimeout: timeout,
+    server: raw, database: db.database, user: db.user,
+    password: db.password, requestTimeout: timeout,
     options: { encrypt: process.env.ERP_DB_SSL === "true", trustServerCertificate: true, enableArithAbort: true, connectTimeout: 30000 },
     pool: { max: 2, min: 0, idleTimeoutMillis: 60000 },
   } });
@@ -90,18 +93,18 @@ function connectVariants(timeout = 0) {
   if (!instance && !port) v.push(base({ readOnlyIntent: true }, 1433, `${host}:1433`));
   return v;
 }
-async function getPool(live = false) {
-  if (live ? livePool : pool) return live ? livePool : pool;
+async function getPool(live = false, target = "coral") {
+  if (live ? livePools[target] : pool) return live ? livePools[target] : pool;
   // Citirea directa are limita de 25s per interogare; oglindirea nu are limita.
-  const variants = connectVariants(live ? 25000 : 0);
+  const variants = connectVariants(live ? 25000 : 0, targetDb(target, process.env));
   let lastErr;
   for (let attempt = 1; attempt <= 3; attempt++) {
     for (const { label, cfg } of variants) {
       try {
         const p = new mssql.ConnectionPool(cfg);
         await p.connect();
-        log(`🔌 Conectat la ${label}`);
-        if (live) livePool = p; else pool = p;
+        log(`🔌 Conectat la ${label}${target === "coral" ? "" : " — baza " + target.toUpperCase()}`);
+        if (live) livePools[target] = p; else pool = p;
         return p;
       } catch (e) {
         lastErr = e;
@@ -119,9 +122,9 @@ function assertSelect(sql) {
     throw new Error("Interogare interzisa (doar SELECT): " + sql.slice(0, 80));
   }
 }
-async function select(sql, params = {}, live = false) {
+async function select(sql, params = {}, live = false, target = "coral") {
   assertSelect(sql);
-  const r = (await getPool(live)).request();
+  const r = (await getPool(live, target)).request();
   Object.entries(params).forEach(([k, v]) => r.input(k, v));
   return (await r.query(sql)).recordset;
 }
@@ -397,7 +400,7 @@ async function apiOnce(payload) {
   return body;
 }
 if (!ONCE) {
-  const live = createLive({ select: (sql, params) => select(sql, params, true), api: apiOnce, log, tableName, pgName, pgType, skipTypes: SKIP_TYPES });
+  const live = createLive({ select: (sql, params, target) => select(sql, params, true, target), api: apiOnce, log, tableName, pgName, pgType, skipTypes: SKIP_TYPES });
   live.loop();
 }
 if (!LIVE_ONLY) {

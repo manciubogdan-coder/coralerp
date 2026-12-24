@@ -9,6 +9,12 @@ Este separat complet de `senior-erp-bridge` (comenzile) — pot rula amândouă 
 - `npm start` / serviciul: citire directă + copia tabelelor esențiale. `npm run live`: doar citire directă.
 - Actualizare: oprește programul (sau serviciul), înlocuiește `src` și `package.json`, păstrează `.env` și `mirror-state.json`, apoi `npm install` și pornește serviciul din nou (sau `npm start`).
 
+## Versiunea 2.2 — a doua firmă (LRD)
+- Citirea directă poate folosi și baza Senior a firmei Long Road Distribution, pe același server, cu utilizator propriu doar de citire.
+- În `.env` adaugă `LRD_DB_NAME`, `LRD_DB_USER`, `LRD_DB_PASSWORD` (serverul și portul rămân cele de la Coral), apoi repornește serviciul.
+- Dacă cele trei valori lipsesc, cererile pentru LRD primesc un mesaj clar; programul nu citește niciodată baza Coral în locul LRD.
+- Oglindirea tabelelor esențiale rămâne doar pentru Coral.
+
 ## Cum funcționează (copia tabelelor esențiale)
 - Citește lista tabelelor din `INFORMATION_SCHEMA.TABLES` la fiecare ciclu (tabelele noi apar automat).
 - Pentru fiecare tabel: citește coloanele, creează/completează tabelul în Coral ERP (nume cu litere mici;

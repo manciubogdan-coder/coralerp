@@ -31,10 +31,11 @@ export async function seniorLive(sb: Rpc, kind: string, payload: unknown, waitMs
 }
 
 /** The Senior reader returns at most 500 rows per SQL request: read every page in a stable order. */
-export async function seniorSqlAll(sb: Rpc, sql: string, orderBy: string, waitMs = 55000): Promise<any[]> {
+/** `firma` picks the company database on the Senior server; omitted = Coral. */
+export async function seniorSqlAll(sb: Rpc, sql: string, orderBy: string, waitMs = 55000, firma?: string): Promise<any[]> {
   const all: any[] = [];
   for (let off = 0; ; off += 500) {
-    const r = await seniorLive(sb, "sql", { sql: `${sql} ORDER BY ${orderBy} OFFSET ${off} ROWS FETCH NEXT 500 ROWS ONLY` }, waitMs);
+    const r = await seniorLive(sb, "sql", { sql: `${sql} ORDER BY ${orderBy} OFFSET ${off} ROWS FETCH NEXT 500 ROWS ONLY`, ...(firma ? { firma } : {}) }, waitMs);
     const page = Array.isArray(r) ? r : [];
     all.push(...page);
     if (page.length < 500) return all;
