@@ -1789,6 +1789,43 @@ export type Database = {
         }
         Relationships: []
       }
+      lrd_cashflow_requests: {
+        Row: {
+          created_at: string
+          error: string | null
+          finished_at: string | null
+          id: string
+          kind: string
+          payload: NonNullable<Json>
+          picked_at: string | null
+          result: Json | null
+          status: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          error?: string | null
+          finished_at?: string | null
+          id?: string
+          kind: string
+          payload: NonNullable<Json>
+          picked_at?: string | null
+          result?: Json | null
+          status?: string
+        }
+        Update: {
+          created_at?: string
+          error?: string | null
+          finished_at?: string | null
+          id?: string
+          kind?: string
+          payload?: NonNullable<Json>
+          picked_at?: string | null
+          result?: Json | null
+          status?: string
+        }
+        Relationships: []
+      }
       mentenanta_utilaje: {
         Row: {
           created_at: string
@@ -3614,6 +3651,12 @@ export type Database = {
         Args: { _conv: string; _user: string }
         Returns: boolean
       }
+      lrd_cashflow_enqueue: {
+        Args: { p_kind: string; p_payload: Json }
+        Returns: string
+      }
+      lrd_cashflow_get: { Args: { p_id: string }; Returns: Json }
+      lrd_cashflow_pull: { Args: Record<PropertyKey, never>; Returns: Json }
       quality_email_claim: { Args: { p_id: string }; Returns: boolean }
       quality_email_schedule: {
         Args: {
