@@ -8,8 +8,8 @@ const firma = z.enum(['coral', 'lrd']);
 /** Each company has its own Senior database on the same server, read with its own account: the request names the company and the program on the server picks the connection. */
 const DB = 'dbo.';
 const dbName = async (cloud: any, f?: string) => String((await seniorLive(cloud, 'sql', { sql: 'SELECT DB_NAME() db', ...(f ? { firma: f } : {}) }, 40000))?.[0]?.db ?? '');
-const READ = ['setari', 'ajustari', 'parteneri', 'fixe', 'esalonari', 'plan', 'loturi', 'jurnal', 'stat'];
-const WRITE = ['setari', 'ajustari', 'parteneri', 'fixe', 'esalonari', 'plan', 'loturi'];
+const READ = ['setari', 'ajustari', 'parteneri', 'fixe', 'esalonari', 'plan', 'loturi', 'jurnal', 'stat', 'compensari'];
+const WRITE = ['setari', 'ajustari', 'parteneri', 'fixe', 'esalonari', 'plan', 'loturi', 'compensari'];
 const stateSchema = z.object({ firma });
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const statementsSchema = z.object({ firma, from: day, to: day }).refine(p => p.from <= p.to && (Date.parse(p.to) - Date.parse(p.from)) / 86400000 <= 92, 'Alege o perioadă de cel mult 3 luni.');
@@ -115,6 +115,7 @@ export async function cashflowState(c: any, input: unknown) {
     firma: f, readAt: new Date().toISOString(), today: bucharestDay(), seniorError, skipped, closed, rows, setari, aj,
     part: asMap(by.parteneri, normName), fixe: (by.fixe || []).map(d => ({ ...d.data, id: d.id })), esal: (by.esalonari || []).map(d => ({ ...d.data, id: d.id })),
     plan: asMap(by.plan), loturi: (by.loturi || []).map(d => ({ ...d.data, id: d.id })),
+    comp: (by.compensari || []).map(d => ({ ...d.data, id: d.id })),
     // Only what the weekly table needs: payments closed by Senior in the last two weeks.
     jurnal: (by.jurnal || []).map(d => d.data).filter(j => String(j.paid) >= new Date(Date.now() - 14 * 86400000).toISOString()),
     // Names for salary lots; the pay amounts of the payroll stay on the server.

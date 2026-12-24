@@ -1,10 +1,13 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { toast } from 'sonner';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { CCYS, critOf, diso, dnum, docKind, fold, invoiceItems, markOf, monday, normName, planDays, reconList, weekCount, type Item } from '../../../supabase/functions/_shared/cashflowRules';
 import { type CashflowData, type SaveOp, cell0, dayMon, dayRo, fmtSums, isoWeek, lei, money, sumsByCcy, UNMARK, weekday } from '@/lib/cashflow';
+import { autoPairs, compOps, compPlan, EXCLUDE_REASONS, markPatch, payAlloc } from '@/lib/cashflowSelection';
+import PaidJournal, { Compensations } from './PaidJournal';
 import ReconTab from './ReconTab';
 import { ALL, Chip, Field, NUM, Note, Panel, Pick, TD, TH, Tile, nativeSelect, useUrlState } from './ui';
 import { cn } from '@/lib/utils';
@@ -25,6 +28,8 @@ export default function InvoicesTab({ data, save, saving }: { data: CashflowData
   const [active, setActive] = useState<Row | null>(null);
   const [excl, setExcl] = useState<Row[] | null>(null);
   const [moveTo, setMoveTo] = useState(''), [reason, setReason] = useState(''), [amount, setAmount] = useState('');
+  const [bulkMove, setBulkMove] = useState(''), [bulkReason, setBulkReason] = useState(EXCLUDE_REASONS[0]), [payAmt, setPayAmt] = useState(''), [pairsOpen, setPairsOpen] = useState(false);
+  useEffect(() => setPayAmt(''), [sel]);
   const view = get('vedere'), dir = get('tip'), kind = get('fel'), q = fold(get('cautare')), partner = fold(get('partener')), mode = get('mod');
   const sort = get('sort') || 'due', asc = get('asc') !== '0';
   const crit = (i: Item) => i.dir === 'out' ? critOf(data.part, i.partener) : '';
@@ -45,13 +50,43 @@ export default function InvoicesTab({ data, save, saving }: { data: CashflowData
   const page = Math.min(Math.max(0, Number(get('pagina')) || 0), Math.max(0, Math.ceil(sorted.length / PAGE) - 1)), shown = sorted.slice(page * PAGE, page * PAGE + PAGE);
   const picked = all.filter(i => sel.has(i.id));
   const planable = picked.filter(i => i.dir === 'out' && !i.paid && i.rem > 0);
+  /** One change per document, even when a part of it paid earlier is ticked too. */
+  const pickedKeys = [...new Set(picked.map(i => i.key))];
+  const payable = picked.filter(i => !i.paid && i.rem > 0), payCcy = [...new Set(payable.map(i => i.ccy))], payTotal = payable.reduce((a, i) => a + i.rem, 0);
+  const typed = payAmt === '' ? payTotal : Number(payAmt.replace(/\s/g, '').replace(',', '.'));
+  const comp = compPlan(picked), pairs = useMemo(() => autoPairs(all), [all]);
+  const marked = pickedKeys.filter(k => markOf(data.aj[k]));
 
   const patch = (i: Item, p: Record<string, any>) => save([{ colectie: 'ajustari', id: i.key, patch: p }]);
   /** A remainder marked after an earlier partial mark keeps that part, so each part is judged by its own moment against the typed balance. */
-  const mark = (i: Item) => {
-    const aj = data.aj[i.key] || {}, at = aj.marcat_la || aj.achitat;
-    const parts = at && aj.suma != null ? [{ amt: aj.suma, ts: at, ...(aj.lot ? { lot: aj.lot } : {}) }] : !at ? aj.achPart || [] : [];
-    patch(i, parts.length ? { achPart: [...parts, { amt: i.rem, ts: '@now' }], marcat_la: null, achitat: null, suma: null, sursa_marcaj: 'manual' } : { marcat_la: '@now', sursa_marcaj: 'manual', suma: null, restM: i.rem });
+  const mark = (i: Item) => patch(i, markPatch(data.aj[i.key] || {}, i.rem, i.rem));
+  const clear = () => setSel(new Set());
+  const bulkMoveDo = () => { save(pickedKeys.map(k => ({ colectie: 'ajustari', id: k, patch: { to: bulkMove === '__orig' ? null : bulkMove } }))); toast.success(`${pickedKeys.length} facturi ${bulkMove === '__orig' ? 'readuse la scadența inițială' : bulkMove === 'R' ? 'mutate la restanțe' : 'mutate în săptămâna aleasă'}.`); setBulkMove(''); clear(); };
+  const bulkExclude = () => {
+    if (bulkReason === 'Altul') { setReason(''); setExcl(picked.filter((i, x) => picked.findIndex(o => o.key === i.key) === x)); return; }
+    save(pickedKeys.map(k => ({ colectie: 'ajustari', id: k, patch: { exclus: true, nota: bulkReason } }))); toast.success(`${pickedKeys.length} facturi excluse (${bulkReason}). Le găsești în „Scoase din cash flow”.`); clear();
+  };
+  /** Positive invoices take the typed amount, oldest first; ticked credit notes and advances are closed whole only when nothing else is ticked with an amount. */
+  const bulkMark = () => {
+    if (payable.length && payCcy.length === 1) {
+      if (!(typed > 0)) { toast.error('Introdu suma achitată.'); return; }
+      const al = payAlloc(payable, typed), part = al.find(a => !a.full), full = al.filter(a => a.full).length, skip = payable.length - al.length;
+      save(al.map(a => ({ colectie: 'ajustari', id: a.item.key, patch: markPatch(data.aj[a.item.key] || {}, a.amount, a.item.rem) })));
+      toast.success([full && `${full} facturi achitate integral`, part && `${part.item.doc} parțial ${money(part.amount)} (rămân ${money(part.item.rem - part.amount)} ${part.item.ccy})`, skip && `${skip} rămase neachitate`].filter(Boolean).join(', ') + '.');
+    } else {
+      const its = picked.filter(i => !i.paid && Math.abs(i.rem) > 0.005);
+      if (!its.length) { toast.error('Nicio factură neachitată bifată.'); return; }
+      save(its.map(i => ({ colectie: 'ajustari', id: i.key, patch: markPatch(data.aj[i.key] || {}, i.rem, i.rem) })));
+      toast.success(`${its.length} documente marcate achitate. Rămân în săptămâna curentă până actualizezi soldurile din bancă.`);
+    }
+    clear();
+  };
+  const bulkUnmark = () => { save(marked.map(k => ({ colectie: 'ajustari', id: k, patch: UNMARK }))); toast.success(`${marked.length} facturi readuse la neachitat.`); clear(); };
+  const compensate = () => { if (!comp) return; save(compOps(comp, picked[0], data.aj)); toast.success(`Compensat ${money(comp.total)} ${picked[0].ccy}: ${comp.items.length} documente.`); clear(); };
+  const compensatePairs = () => {
+    const aj = { ...data.aj }, ops: SaveOp[] = [];
+    for (const p of pairs) { const plan = compPlan(p); if (!plan) continue; const o = compOps(plan, p[0], aj, 'automat'); ops.push(...o); for (const x of o.slice(1)) aj[x.id] = { ...aj[x.id], ...x.patch }; }
+    if (ops.length) save(ops); setPairsOpen(false); clear();
   };
   const move = (i: Item, v: string) => v && patch(i, { to: v === '__orig' ? null : v });
   const addPlan = () => {
@@ -67,6 +102,7 @@ export default function InvoicesTab({ data, save, saving }: { data: CashflowData
   const header = (title: string) => <div className="flex flex-wrap items-center gap-2"><Button variant="outline" size="sm" onClick={() => set({ vedere: '' })}><ArrowLeft className="h-4 w-4 mr-1" />Înapoi la facturile neachitate</Button><span className="text-sm text-muted-foreground">{title}</span></div>;
 
   if (view === 'verificat') return <div className="space-y-4">{header('De verificat cu Senior')}<div className="rounded-lg border bg-card p-4"><ReconTab data={data} save={save} saving={saving} /></div></div>;
+  if (view === 'platite') return <div className="space-y-4">{header('Marcate plătite')}<PaidJournal data={data} save={save} saving={saving} /></div>;
   if (view === 'excluse') return <div className="space-y-4">{header('Scoase din cash flow')}
     <Panel title="Facturi scoase din cash flow" hint={`${excluded.length} facturi. Repune-le ca să intre din nou în calcule.`}>
       <div className="overflow-auto"><table className="w-full text-sm">
@@ -96,7 +132,7 @@ export default function InvoicesTab({ data, save, saving }: { data: CashflowData
 
   return <div className="space-y-4">
     <Panel title="Facturi neachitate" hint="Apasă pe capul de coloană ca să sortezi, pe partener ca să-i vezi doar facturile."
-      actions={<><Button variant="outline" size="sm" onClick={() => set({ vedere: 'verificat' })}>De verificat cu Senior ({toCheck})</Button><Button variant="outline" size="sm" onClick={() => set({ vedere: 'excluse' })}>Scoase din cash flow ({excluded.length})</Button></>}>
+      actions={<><Button variant="outline" size="sm" onClick={() => set({ vedere: 'verificat' })}>De verificat cu Senior ({toCheck})</Button><Button variant="outline" size="sm" onClick={() => set({ vedere: 'platite' })}>Marcate plătite</Button><Button variant="outline" size="sm" onClick={() => set({ vedere: 'excluse' })}>Scoase din cash flow ({excluded.length})</Button></>}>
       <div className="flex flex-wrap items-end gap-3 px-4 py-3">
         <Pick label="Tip" value={dir} onChange={v => set({ tip: v })} all="Plăți și încasări" options={[['out', 'Plăți la furnizori'], ['in', 'Încasări de la clienți']]} />
         <Field label={`Partener (${partners.length})`}><Input aria-label="Partener" list="cf-parteneri" className="h-9 w-56 text-foreground" placeholder="Caută (orice parte din nume)" value={get('partener')} onChange={e => set({ partener: e.target.value })} /><datalist id="cf-parteneri">{partners.map(p => <option key={p} value={p} />)}</datalist></Field>
@@ -116,6 +152,7 @@ export default function InvoicesTab({ data, save, saving }: { data: CashflowData
         {dir !== 'out' && <span>Încasări <strong className="font-mono">{lei(inc)} RON</strong></span>}
         {!dir && <span>Net <strong className={cn('font-mono', inc - pay < 0 && 'text-destructive')}>{lei(inc - pay)} RON</strong></span>}
       </div>
+      {pairs.length > 0 && <div className="mx-4 mb-3"><Note><strong>{pairs.length} perechi storno / încasare nealocată = factură</strong> cu aceeași sumă la același partener. <button className="text-primary underline underline-offset-2" onClick={() => setPairsOpen(true)}>Compensează-le automat</button></Note></div>}
       <div className="flex flex-wrap gap-2 px-4 pb-3">{KINDS.map(([d, k, label]) => { const its = items.filter(i => i.dir === d && docKind(i) === k); return its.length ? <button key={d + k} aria-pressed={dir === d && kind === k} onClick={() => set(dir === d && kind === k ? { tip: '', fel: '' } : { tip: d, fel: k })}
         className={cn('flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm', dir === d && kind === k && 'border-primary bg-primary/10')}><span>{label}</span><strong className="font-mono">{lei(its.reduce((a, i) => a + i.ron, 0))}</strong><span className="text-muted-foreground">{its.length}</span></button> : null; })}</div>
       {one && mode !== 'parteneri' && <div className="grid gap-3 px-4 pb-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -124,11 +161,21 @@ export default function InvoicesTab({ data, save, saving }: { data: CashflowData
         <Tile label="Din care restant" neg={items.some(i => i.col === 'R' && i.rem > 0.5)} value={<span className="text-base">{fmtSums(sumsByCcy(items.filter(i => i.col === 'R'), i => i.ccy, i => i.rem))}</span>} />
         <Tile label="Scadent în următoarele 4 săpt." value={<span className="text-base">{fmtSums(sumsByCcy(items.filter(i => typeof i.col === 'number' && i.col < 4), i => i.ccy, i => i.rem))}</span>} />
       </div>}
-      {mode !== 'parteneri' && <div className="px-4 pb-3 text-sm text-muted-foreground">Bifează facturile ca să le excluzi din cash flow (de ex. plătite cu cardul) sau să le adaugi în planul de plăți.</div>}
-      {picked.length > 0 && mode !== 'parteneri' && <div className="mx-4 mb-3"><Note><div className="flex flex-wrap items-center gap-3"><span><strong>{picked.length} bifate</strong> · {fmtSums(sumsByCcy(picked, i => i.ccy, i => i.rem))}</span>
-        <Button size="sm" disabled={saving || !planable.length} onClick={addPlan}>+ Adaugă în planul de plăți ({planable.length})</Button>
-        <Button size="sm" variant="outline" disabled={saving} onClick={() => { setReason(''); setExcl(picked); }}>Exclude din cash flow</Button>
-        <Button size="sm" variant="ghost" onClick={() => setSel(new Set())}>Debifează</Button></div></Note></div>}
+      {mode !== 'parteneri' && !picked.length && <div className="px-4 pb-3 text-sm text-muted-foreground">Bifează facturile ca să le muți, să le excluzi din cash flow (de ex. plătite cu cardul), să le marchezi achitate sau să compensezi storno-urile cu facturile unui partener.</div>}
+      {picked.length > 0 && mode !== 'parteneri' && <div role="region" aria-label="Facturi selectate" className="flex flex-wrap items-center gap-x-3 gap-y-2 border-y bg-primary/10 px-4 py-3 text-sm">
+        <span>{picked.length} selectate · <strong className="font-mono text-base">{fmtSums(sumsByCcy(picked, i => i.ccy, i => i.rem))}</strong>{picked.some(i => i.ccy !== 'RON') && <span className="text-muted-foreground"> (≈ {lei(picked.reduce((a, i) => a + i.ron, 0))} RON)</span>}</span>
+        <span className="flex items-center gap-1"><select aria-label="Mută selectatele în" className={nativeSelect} value={bulkMove} onChange={e => setBulkMove(e.target.value)}><option value="">Mută în săptămâna…</option><option value="__orig">scadența inițială</option><option value="R">Restanțe</option>{Array.from({ length: n }, (_, w) => <option key={w} value={diso(m0 + 7 * w + 4)}>S{isoWeek(m0 + 7 * w)} ({dayMon(m0 + 7 * w)} – {dayMon(m0 + 7 * w + 6)})</option>)}</select>
+          <Button size="sm" variant="outline" disabled={saving || !bulkMove} onClick={bulkMoveDo}>Mută</Button></span>
+        <span className="flex items-center gap-1"><select aria-label="Motiv excludere" className={nativeSelect} value={bulkReason} onChange={e => setBulkReason(e.target.value)}>{EXCLUDE_REASONS.map(r => <option key={r}>{r}</option>)}</select>
+          <Button size="sm" disabled={saving} onClick={bulkExclude}>Exclude din cash flow</Button></span>
+        {comp && <span className="flex items-center gap-2"><span className="text-muted-foreground">Compensare: se închid {money(comp.total)} {picked[0].ccy}</span><Button size="sm" variant="outline" disabled={saving} onClick={compensate}>Compensează</Button></span>}
+        {payable.length > 0 && payCcy.length === 1 && <label className="flex items-center gap-2" title={payable.length > 1 ? 'Dacă plătești mai puțin decât totalul, se închid întâi facturile cele mai vechi, iar ultima rămâne plătită parțial' : undefined}>{payable.length > 1 ? 'Sumă plătită (total)' : 'Sumă achitată'}
+          <Input aria-label="Sumă achitată" inputMode="decimal" className="h-8 w-32 text-right font-mono text-foreground" value={payAmt === '' ? payTotal.toFixed(2) : payAmt} onChange={e => setPayAmt(e.target.value)} /> {payCcy[0]}</label>}
+        {planable.length > 0 && <Button size="sm" variant="outline" disabled={saving} title="Pui facturile în planul de plăți al săptămânii" onClick={addPlan}>+ Adaugă în planul de plăți ({planable.length})</Button>}
+        <Button size="sm" disabled={saving} onClick={bulkMark}>Marchează achitat{picked.length > 1 ? 'e' : ''}</Button>
+        <Button size="sm" variant="outline" disabled={saving || !marked.length} onClick={bulkUnmark}>Anulează achitat</Button>
+        <Button size="sm" variant="outline" onClick={clear}>Golește selecția</Button>
+      </div>}
 
       {mode === 'parteneri' ? <div className="overflow-auto border-t"><table className="w-full text-sm">
         <thead><tr className="border-b"><th className={cn(TH, 'text-left')}>Tip</th>{gth('name', 'Partener')}{gth('n', 'Facturi', true)}<th className={cn(TH, 'text-right')}>Valoare inițială (RON)</th>{gth('ron', 'Rest (RON)', true)}{gth('r', 'Din care restant', true)}{gth('n4', 'Următoarele 4 săpt.', true)}{gth('old', 'Cea mai veche restanță')}{gth('next', 'Următoarea scadență')}</tr></thead>
@@ -172,7 +219,16 @@ export default function InvoicesTab({ data, save, saving }: { data: CashflowData
         <span className="flex items-center gap-3"><Button variant="outline" size="sm" aria-label="Pagina anterioară" disabled={!page} onClick={() => setUrl({ pagina: String(page - 1) })}><ArrowLeft className="h-4 w-4" /></Button>Pagina {page + 1} / {Math.max(1, Math.ceil(sorted.length / PAGE))}<Button variant="outline" size="sm" aria-label="Pagina următoare" disabled={(page + 1) * PAGE >= sorted.length} onClick={() => setUrl({ pagina: String(page + 1) })}><ArrowRight className="h-4 w-4" /></Button></span>
       </div></>}
     </Panel>
+    <Compensations data={data} save={save} saving={saving} />
 
+    <Dialog open={pairsOpen} onOpenChange={setPairsOpen}>
+      <DialogContent className="max-h-[85vh] overflow-y-auto"><DialogHeader><DialogTitle>Compensează {pairs.length} perechi cu aceeași sumă</DialogTitle></DialogHeader>
+        <p className="text-sm text-muted-foreground">Fiecare storno sau încasare nealocată se închide cu factura de aceeași sumă a aceluiași partener. Ambele ies din cash flow; le poți readuce din „Compensări efectuate”. În Senior nu se schimbă nimic.</p>
+        <table className="w-full text-sm"><thead><tr className="border-b"><th className={cn(TH, 'text-left')}>Partener</th><th className={cn(TH, 'text-left')}>Storno / avans</th><th className={cn(TH, 'text-left')}>Factură</th><th className={cn(TH, 'text-right')}>Sumă</th></tr></thead>
+          <tbody>{pairs.map(([a, b]) => <tr key={a.key} className="border-b"><td className={TD}>{a.partener}</td><td className={TD}>{a.doc}</td><td className={TD}>{b.doc}</td><td className={cn(TD, NUM)}>{money(b.rem)} {b.ccy}</td></tr>)}</tbody></table>
+        <div className="flex justify-end gap-2"><Button variant="outline" onClick={() => setPairsOpen(false)}>Renunță</Button><Button disabled={saving || !pairs.length} onClick={compensatePairs}>Compensează {pairs.length} perechi</Button></div>
+      </DialogContent>
+    </Dialog>
     <Dialog open={!!excl} onOpenChange={o => !o && setExcl(null)}>
       <DialogContent><DialogHeader><DialogTitle>Exclude din cash flow · {excl?.length === 1 ? `${excl[0].partener} ${excl[0].doc}` : `${excl?.length} facturi`}</DialogTitle></DialogHeader>
         <p className="text-sm text-muted-foreground">Factura rămâne în Senior, dar nu mai intră în cash flow până o repui din „Scoase din cash flow”.</p>

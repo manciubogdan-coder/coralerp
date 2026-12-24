@@ -6,7 +6,7 @@ import { dnum, normName, type Firma, type HistItem, type OpenRow, type Settings,
 
 export type CashflowData = State & {
   firma: Firma; readAt: string; today: string; seniorError: string | null; skipped: number; closed: number;
-  rows: OpenRow[]; setari: Settings & Record<string, any>; fixe: any[]; esal: any[]; plan: Record<string, any>; loturi: any[]; jurnal: any[]; angNume: Record<string, string>;
+  rows: OpenRow[]; setari: Settings & Record<string, any>; fixe: any[]; esal: any[]; plan: Record<string, any>; loturi: any[]; comp?: any[]; jurnal: any[]; angNume: Record<string, string>;
 };
 export type SaveOp = { colectie: string; id: string; patch?: Record<string, any>; remove?: boolean };
 
@@ -24,11 +24,12 @@ export function useCashflowSave(firma: Firma) {
       // Apply what the server stored, so the screen changes at once without asking Senior again.
       client.setQueryData<CashflowData>(['cashflow', firma], old => {
         if (!old) return old;
-        const next = { ...old, aj: { ...old.aj }, plan: { ...old.plan }, part: { ...old.part }, fixe: [...old.fixe], esal: [...old.esal], loturi: [...old.loturi] };
+        const next = { ...old, aj: { ...old.aj }, plan: { ...old.plan }, part: { ...old.part }, fixe: [...old.fixe], esal: [...old.esal], loturi: [...old.loturi], comp: [...(old.comp || [])] };
         for (const s of res.saved) {
           if (s.colectie === 'setari' && s.data) next.setari = { ...old.setari, ...s.data };
           else if (s.colectie === 'ajustari' || s.colectie === 'plan') { if (s.data) next[s.colectie === 'plan' ? 'plan' : 'aj'][s.id] = s.data; else delete next[s.colectie === 'plan' ? 'plan' : 'aj'][s.id]; }
           else if (s.colectie === 'parteneri') { if (s.data) next.part[normName(s.id)] = s.data; else delete next.part[normName(s.id)]; }
+          else if (s.colectie === 'compensari') { next.comp = next.comp!.filter(x => x.id !== s.id); if (s.data) next.comp.push({ ...s.data, id: s.id }); }
           else if (s.colectie === 'fixe' || s.colectie === 'esalonari' || s.colectie === 'loturi') {
             const k = s.colectie === 'fixe' ? 'fixe' : s.colectie === 'loturi' ? 'loturi' : 'esal', i = next[k].findIndex(x => x.id === s.id);
             if (!s.data) { if (i >= 0) next[k].splice(i, 1); } else if (i >= 0) next[k][i] = { ...s.data, id: s.id }; else next[k].push({ ...s.data, id: s.id });
