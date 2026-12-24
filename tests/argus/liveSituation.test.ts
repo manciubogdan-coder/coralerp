@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'bun:test';
-import { receivableTotals, remainingDelivery, unitTotals } from '../../supabase/functions/_shared/liveSituationRules';
+import { balanceSchedule, balanceStatus, receivableTotals, remainingDelivery, unitTotals } from '../../supabase/functions/_shared/liveSituationRules';
 describe('Situație live',()=>{
+  it('împarte soldurile fără să dubleze azi în următoarele șapte zile și ține creditele separat',()=>{
+    expect(balanceSchedule([{balance:100,due:'2026-12-23'},{balance:20,due:'2026-12-24'},{balance:30,due:'2026-12-31'},{balance:40,due:'2027-01-01'},{balance:50,due:null},{balance:-10,due:'2026-12-20'}],'2026-12-24')).toEqual({unpaid:240,overdue:100,today:20,next7:30,later:40,unknown:50,credits:-10});
+  });
+  it('explică scadența și nu atribuie întârziere creditelor sau scadențelor lipsă',()=>{
+    expect(balanceStatus(-10,'2026-12-01','2026-12-24')).toBe('Credit nealocat');
+    expect(balanceStatus(10,null,'2026-12-24')).toBe('Fără scadență');
+    expect(balanceStatus(10,'2026-12-23','2026-12-24')).toBe('Întârziată');
+    expect(balanceStatus(10,'2026-12-24','2026-12-24')).toBe('Scadentă azi');
+    expect(balanceStatus(10,'2026-12-31','2026-12-24')).toBe('În următoarele 7 zile');
+    expect(balanceStatus(10,'2027-01-01','2026-12-24')).toBe('În termen');
+  });
   it('scade doar expediția documentată și nu permite rest negativ',()=>{
     expect(remainingDelivery(100,40)).toBe(60);
     expect(remainingDelivery(100,120)).toBe(0);

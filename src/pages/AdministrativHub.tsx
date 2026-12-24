@@ -23,7 +23,7 @@ interface Tile {
 }
 
 const TILES: Tile[] = [
-  { label: 'Situație live', desc: 'Comenzi deschise, facturi neîncasate, stoc pe loturi și livrări rămase — fără analiză AI.', path: '/administrativ/situatie-live', icon: LineChart },
+  { label: 'Situație live', desc: 'Comenzi deschise, facturi de încasat și de plătit, stoc pe loturi și livrări rămase — fără analiză AI.', path: '/administrativ/situatie-live', icon: LineChart },
   { label: 'CEO AI', desc: 'Briefing, alerte, îndrumări pentru oameni, cine a făcut ce și drepturile de chat/rapoarte.', path: '/administrativ/ceo-ai', icon: Eye },
   { label: 'Retururi clienți', desc: 'Ce marfă se întoarce, de la cine, ce produse și de ce — pe perioada aleasă, din avizele Senior.', path: '/administrativ/retururi', icon: RotateCcw },
   { label: 'Radar achiziții', desc: 'Tirurile din Italia și comenzile de ambalaje/etichete: comandat vs necesar, termene și întârzieri.', path: '/administrativ/radar-achizitii', icon: Truck },
