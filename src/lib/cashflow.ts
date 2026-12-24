@@ -6,7 +6,7 @@ import { dnum, type Firma, type OpenRow, type Settings, type State } from '../..
 
 export type CashflowData = State & {
   firma: Firma; readAt: string; today: string; seniorError: string | null; skipped: number; closed: number;
-  rows: OpenRow[]; setari: Settings & Record<string, any>; fixe: any[]; esal: any[]; plan: Record<string, any>; loturi: any[];
+  rows: OpenRow[]; setari: Settings & Record<string, any>; fixe: any[]; esal: any[]; plan: Record<string, any>; loturi: any[]; jurnal: any[]; angNume: Record<string, string>;
 };
 export type SaveOp = { colectie: string; id: string; patch?: Record<string, any>; remove?: boolean };
 
@@ -24,12 +24,12 @@ export function useCashflowSave(firma: Firma) {
       // Apply what the server stored, so the screen changes at once without asking Senior again.
       client.setQueryData<CashflowData>(['cashflow', firma], old => {
         if (!old) return old;
-        const next = { ...old, aj: { ...old.aj }, plan: { ...old.plan }, part: { ...old.part }, fixe: [...old.fixe], esal: [...old.esal] };
+        const next = { ...old, aj: { ...old.aj }, plan: { ...old.plan }, part: { ...old.part }, fixe: [...old.fixe], esal: [...old.esal], loturi: [...old.loturi] };
         for (const s of res.saved) {
           if (s.colectie === 'setari' && s.data) next.setari = { ...old.setari, ...s.data };
           else if (s.colectie === 'ajustari' || s.colectie === 'plan') { if (s.data) next[s.colectie === 'plan' ? 'plan' : 'aj'][s.id] = s.data; else delete next[s.colectie === 'plan' ? 'plan' : 'aj'][s.id]; }
-          else if (s.colectie === 'fixe' || s.colectie === 'esalonari') {
-            const k = s.colectie === 'fixe' ? 'fixe' : 'esal', i = next[k].findIndex(x => x.id === s.id);
+          else if (s.colectie === 'fixe' || s.colectie === 'esalonari' || s.colectie === 'loturi') {
+            const k = s.colectie === 'fixe' ? 'fixe' : s.colectie === 'loturi' ? 'loturi' : 'esal', i = next[k].findIndex(x => x.id === s.id);
             if (!s.data) { if (i >= 0) next[k].splice(i, 1); } else if (i >= 0) next[k][i] = { ...s.data, id: s.id }; else next[k].push({ ...s.data, id: s.id });
           }
         }
@@ -39,6 +39,14 @@ export function useCashflowSave(firma: Firma) {
     onError: (e: Error) => toast.error(`Nu s-a salvat: ${e.message}`),
   });
 }
+
+export type Movement = { id: number; zi: string; tip: string; tipNume: string; intrare: boolean; contId: number; cont: string; contNume: string; banca: string; moneda: string; suma: number; ron: number; doc: string; detalii: string; comision: number; partener: string };
+/** Bank and cash movements booked in Senior for a period (nothing is uploaded: accounting records the statements there). */
+export const useCashflowStatements = (firma: Firma, from: string, to: string) => useQuery({
+  queryKey: ['cashflow-extrase', firma, from, to],
+  queryFn: () => argusFetch<{ from: string; to: string; readAt: string; rows: Movement[] }>('cashflow_statements', {}, { firma, from, to }),
+  staleTime: 5 * 60000, refetchOnWindowFocus: false,
+});
 
 export const lei = (v: number, digits = 0) => (Number(v) || 0).toLocaleString('ro-RO', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 export const money = (v: number) => lei(v, 2);
@@ -55,3 +63,16 @@ export const SRC_LABEL: Record<string, string> = { incRON: 'Încasări RON', inc
 export const rowLabel = (k: string) => SRC_LABEL[k] || (k.startsWith('fx:') ? k.slice(3) : k);
 /** Remove every trace of a payment mark from an invoice (it returns to the cash flow). */
 export const UNMARK = { marcat_la: null, achitat: null, achPart: null, sursa_marcaj: null, suma: null, lot: null, conf: null };
+
+const LUNI = ['ian', 'feb', 'mar', 'apr', 'mai', 'iun', 'iul', 'aug', 'sep', 'oct', 'noi', 'dec'];
+export const ZILE = ['Duminică', 'Luni', 'Marți', 'Miercuri', 'Joi', 'Vineri', 'Sâmbătă'];
+export const dayMon = (d: number) => { const x = new Date(d * 86400000); return `${x.getUTCDate()} ${LUNI[x.getUTCMonth()]}`; };
+export const weekday = (d: number) => ZILE[new Date(d * 86400000).getUTCDay()];
+/** Whole lei as the weekly table shows them: a dash for nothing. */
+export const cell0 = (n: number) => Math.abs(n) < 0.5 ? '–' : lei(n);
+export const sumsByCcy = <T,>(rows: T[], ccy: (r: T) => string, value: (r: T) => number | null | undefined) => {
+  const m: Record<string, number> = {};
+  for (const r of rows) { const v = value(r); if (v != null) m[ccy(r)] = (m[ccy(r)] || 0) + v; }
+  return m;
+};
+export const fmtSums = (m: Record<string, number>) => Object.entries(m).map(([c, v]) => `${money(v)} ${c}`).join(' + ') || '–';

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { computeFlow, dnum, dueOf, invoiceItems, reconColor, reconList, seniorOpenRow, staleMarks, withKeys } from '../../supabase/functions/_shared/cashflowRules';
 
 const today = dnum('2026-12-24')!; // Thursday; the week starts Monday 21.12
-const setari = { curs: 5, saptamani: 12, conturi: [{ moneda: 'RON', sold: 1000 }, { moneda: 'EUR', sold: 100 }], soldTs: '2026-12-23T08:00:00.000Z' };
+const setari = { curs: 5, marja: 0, saptamani: 12, conturi: [{ moneda: 'RON', sold: 1000 }, { moneda: 'EUR', sold: 100 }], soldTs: '2026-12-23T08:00:00.000Z' };
 const row = (o: any = {}) => ({ key: 'furnizori_ron|FF / 1|ACME', src: 'furnizori_ron', dir: 'out' as const, ccy: 'RON', partener: 'ACME', doc: 'FF / 1', data: '2026-12-01', scad: '2026-12-31', rest: 100, tipd: 'FF', val: 100, ...o });
 const state = (rows: any[], aj: any = {}, part: any = {}, extra: any = {}) => ({ rows, aj, part, setari: { ...setari, ...extra.setari }, fixe: extra.fixe || [], esal: extra.esal || [] });
 
@@ -104,5 +104,48 @@ describe('LRD database proof', () => {
   });
   it('accepts a different database', () => {
     expect(lrdDatabaseProblem('LongRoadDistribution', 'coralbiogreens')).toBeNull();
+  });
+});
+
+import { critOf, docKind, flowKpis, planCash, planItems, rateFor, soldTotal } from '../../supabase/functions/_shared/cashflowRules';
+describe('Cash flow · ecranele vechi', () => {
+  it('marja de schimb: plățile în valută mai scumpe, încasările și soldurile mai ieftine (2% dacă nu e setată)', () => {
+    expect(rateFor({ curs: 5 }, 'EUR', 'out')).toBeCloseTo(5.1); expect(rateFor({ curs: 5 }, 'EUR', 'in')).toBeCloseTo(4.9);
+    expect(rateFor({ curs: 5, marja: 0 }, 'EUR', 'out')).toBe(5); expect(rateFor({ curs: 5 }, 'RON', 'out')).toBe(1);
+    expect(soldTotal({ curs: 5, conturi: [{ moneda: 'RON', sold: 1000 }, { moneda: 'EUR', sold: 100 }] })).toBeCloseTo(1490);
+  });
+  it('coloana „achitat”: marcajele din săptămâna curentă, iar „de achitat” nu le mai numără', () => {
+    // mark after the balances → still pending in week 0; mark before the balances (this week) → paid, already in the balance
+    const f = computeFlow(state([row({ key: 'a', scad: '2026-12-23', rest: 100 }), row({ key: 'b', scad: '2026-12-23', rest: 40 }), row({ key: 'c', scad: '2026-12-23', rest: 7 })],
+      { a: { marcat_la: '2026-12-23T09:00:00.000Z' }, b: { marcat_la: '2026-12-22T09:00:00.000Z' } }), today);
+    expect(f.rows.fRON.A.sum).toBe(140); expect(f.rows.fRON.A.pend).toBe(100);
+    expect(f.rows.fRON['0'].sum - f.rows.fRON.A.pend!).toBe(7);
+    expect(f.chain['0'].out).toBe(107);
+  });
+  it('plata închisă între timp de Senior rămâne la achitat în săptămâna ei', () => {
+    const f = computeFlow({ ...state([]), jurnal: [{ key: 'x', dir: 'out', ccy: 'RON', partener: 'ACME', doc: 'FF / 9', amt: 55, paid: '2026-12-22T10:00:00.000Z' }, { key: 'y', dir: 'out', ccy: 'RON', amt: 9, paid: '2026-12-18T10:00:00.000Z' }] }, today);
+    expect(f.rows.fRON.A.sum).toBe(55); expect(f.chain['0'].out).toBe(0);
+  });
+  it('utilitățile și leasingul sunt recunoscute după nume sau după marcajul partenerului', () => {
+    expect(critOf({}, 'E.ON ENERGIE ROMANIA SA')).toBe('Utilități'); expect(critOf({}, 'BT LEASING TRANSILVANIA')).toBe('Leasing');
+    expect(critOf({ 'E.ON ENERGIE ROMANIA SA': { critic: 'nu' } }, 'E.ON ENERGIE ROMANIA SA')).toBe(''); expect(critOf({}, 'ACME')).toBe('');
+    const f = computeFlow(state([row({ key: 'u', partener: 'ENGIE ROMANIA', scad: '2026-12-10', rest: 300 }), row({ key: 'n', scad: '2026-12-10', rest: 50 })]), today);
+    expect(f.rows.crit.R.sum).toBe(300); expect(flowKpis(f, state([])).critR).toBe(300);
+  });
+  it('restanța unui client cu zi fixă de plată intră în săptămâna curentă', () => {
+    const r = row({ key: 'k', src: 'clienti_ron', dir: 'in', partener: 'METRO', scad: '2026-12-01', rest: 500 });
+    expect(invoiceItems(state([r], {}, { METRO: { plata: { baza: 'scadenta', zile: [] } } }), today)[0].col).toBe('R');
+    const it = invoiceItems(state([{ ...r, scad: '2026-12-11' }], {}, { METRO: { plata: { baza: 'scadenta', zile: [2] } } }), today)[0];
+    expect(it.how).toBe('regula'); expect(it.col).toBe('R'); // 15.12 is before this week: the rule date itself is overdue
+  });
+  it('avansul = rest negativ pe document de plată; altfel storno', () => {
+    expect(docKind({ rem: -5, tipd: 'ECP' })).toBe('avans'); expect(docKind({ rem: -5, tipd: 'FF' })).toBe('storno'); expect(docKind({ rem: 5, tipd: 'FF' })).toBe('factura');
+  });
+  it('planul de plăți: disponibil = sold + încasări − fixe și restanțe − deja trimise; suma planificată nu depășește restul', () => {
+    const st = state([row({ key: 'p', scad: '2026-12-23', rest: 100 }), row({ key: 's', scad: '2026-12-23', rest: 30 }), row({ key: 'i', src: 'clienti_ron', dir: 'in', scad: '2026-12-23', rest: 200 })],
+      { s: { marcat_la: '2026-12-23T09:00:00.000Z' } }, {}, { fixe: [{ id: 'f', nume: 'Chirie', categorie: 'Altele', tip: 'unic', data: '2026-12-10', suma: 400 }] });
+    const f = computeFlow(st, today), p = planCash(f);
+    expect(p).toMatchObject({ sold: 1500, inc: 200, other: 400, sent: 30, disp: 1270, due: 100 });
+    expect(planItems(f, { main: { items: { p: { amt: 250, zi: '2026-12-24' }, s: { amt: 30 }, gone: { amt: 5 } } } }, today).map(i => [i.key, i.amt, i.zi])).toEqual([['p', 100, '2026-12-24']]);
   });
 });

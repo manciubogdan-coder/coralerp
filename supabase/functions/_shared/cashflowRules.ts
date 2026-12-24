@@ -48,11 +48,15 @@ export function markOf(aj: any): Mark | null {
 /** 4.2: a payment marked after the balances were typed is not in the balance yet, so it is still subtracted this week. */
 export const paidPending = (ts: string | null | undefined, soldTs?: string | null) => !!ts && !(soldTs && soldTs > ts);
 
-export type Settings = { curs?: number; curs_usd?: number; curs_huf?: number; saptamani?: number; termene?: Record<string, number | string>; soldTs?: string; conturi?: any[]; estInc?: any; includeR?: boolean; praguri?: { verde?: number; galben?: number } };
+export type Settings = { curs?: number; curs_usd?: number; curs_huf?: number; saptamani?: number; termene?: Record<string, number | string>; soldTs?: string; conturi?: any[]; estInc?: any; includeR?: boolean; marja?: number | string | null; prag?: number | string; praguri?: { verde?: number; galben?: number } };
 export function rateOf(s: Settings, ccy: string) {
   return ccy === 'EUR' ? Number(s.curs) || 0 : ccy === 'USD' ? Number(s.curs_usd) || 0 : ccy === 'HUF' ? (Number(s.curs_huf) || 0) / 100 : 1;
 }
-export const soldTotal = (s: Settings) => (s.conturi || []).reduce((a, c) => a + (Number(c.sold) || 0) * rateOf(s, c.moneda), 0);
+/** Exchange margin (percent in settings, 2% when not set): payments are counted dearer, collections and bank balances cheaper. */
+export const marja = (s: Settings) => s.marja == null || s.marja === '' ? 0.02 : Number(s.marja) / 100;
+export const rateFor = (s: Settings, ccy: string, dir: 'in' | 'out') => ccy === 'RON' ? 1 : rateOf(s, ccy) * (dir === 'out' ? 1 + marja(s) : 1 - marja(s));
+export const soldTotal = (s: Settings) => (s.conturi || []).reduce((a, c) => a + (Number(c.sold) || 0) * rateFor(s, c.moneda, 'in'), 0);
+export const soldSet = (s: Settings) => (s.conturi || []).some(c => c.sold != null && c.sold !== '');
 export const weekCount = (s: Settings) => Math.min(26, Math.max(4, Number(s.saptamani) || 12));
 
 export type Col = 'R' | 'U' | number;
@@ -81,8 +85,22 @@ export function dueOf(row: Pick<OpenRow, 'src' | 'dir' | 'data' | 'scad'>, aj: a
   return base;
 }
 
-export type Item = OpenRow & { rem: number; ron: number; due: number | null; how: string; col: Col; paid?: string | null; partial?: boolean; moved?: boolean };
-export type State = { rows: OpenRow[]; aj: Record<string, any>; part: Record<string, any>; setari: Settings; fixe?: any[]; esal?: any[] };
+const PAYDOC = /^(EC|IN|DIN|DPN|EXT|OP|OPI|CH|PN|ORD|CEC|BO|AV)/i;
+/** A negative balance is an unallocated payment (advance) when its Senior type is a payment document, else a credit note. */
+export const docKind = (i: { rem: number; tipd?: string }): 'factura' | 'avans' | 'storno' => i.rem < 0 ? (PAYDOC.test(i.tipd || '') ? 'avans' : 'storno') : 'factura';
+const CRIT_RE: [RegExp, string][] = [[/LEASING|LEASE\b|PORSCHE|IMPULS/i, 'Leasing'], [/\bENEL\b|\bE\.?ON\b|ELECTRICA|ENGIE|HIDROELECTRICA|PPC|DELGAZ|DISTRIGAZ|COMPANIA DE APA|APAVITAL|APA NOVA|AQUATIM|SALUBR|RER |BRANTNER|DIGI|RCS|ORANGE|VODAFONE|TELEKOM|PREMIER ENERGY|CEZ|CET |TERMO|GAZ|ENERG/i, 'Utilități']];
+/** Utilities and leasing must not be late: marked on the partner (critic), else recognised by name. */
+export function critOf(part: Record<string, any>, name: string): string {
+  const p = part[normName(name)];
+  if (p?.critic) return p.critic === 'nu' ? '' : p.critic;
+  for (const [re, l] of CRIT_RE) if (re.test(String(name || ''))) return l;
+  return '';
+}
+export const critCat = (c: string) => /Leasing|Utilit/i.test(c || '');
+const hasPayRule = (part: any) => Array.isArray(part?.plata?.zile) && part.plata.zile.length > 0;
+
+export type Item = OpenRow & { ruleR?: boolean; rem: number; ron: number; due: number | null; how: string; col: Col; paid?: string | null; partial?: boolean; moved?: boolean };
+export type State = { rows: OpenRow[]; aj: Record<string, any>; part: Record<string, any>; setari: Settings; fixe?: any[]; esal?: any[]; jurnal?: any[] };
 
 /** Open documents as they enter the cash flow: excluded and fully marked ones leave it; marks newer than the balances stay in the current week. */
 export function invoiceItems(st: State, today: number): Item[] {
@@ -90,7 +108,7 @@ export function invoiceItems(st: State, today: number): Item[] {
   for (const row of st.rows) {
     const aj = st.aj[row.key] || {}, part = st.part[normName(row.partener)];
     if (aj.exclus || part?.viaFix) continue;
-    const { due, how } = dueOf(row, aj, part, st.setari), rate = rateOf(st.setari, row.ccy);
+    const { due, how } = dueOf(row, aj, part, st.setari), rate = rateFor(st.setari, row.ccy, row.dir);
     const base = { ...row, due, how, moved: !!aj.to };
     const at = aj.marcat_la || aj.achitat, comp = Number(aj.platit) || 0;
     const partial = at && aj.suma != null ? [{ amt: Number(aj.suma), ts: at }] : !at ? (aj.achPart || []) : [];
@@ -103,7 +121,9 @@ export function invoiceItems(st: State, today: number): Item[] {
     for (const p of partial) { marked += +p.amt || 0; if (paidPending(p.ts, st.setari.soldTs)) out.push({ ...base, rem: r2(+p.amt), ron: (+p.amt) * rate, col: 0, paid: p.ts, partial: true }); }
     const rem = r2(row.rest - comp - marked);
     if (Math.abs(rem) <= 0.005) continue;
-    out.push({ ...base, rem, ron: rem * rate, col: aj.to === 'R' ? 'R' : colOf(due, today, n) });
+    // An overdue client invoice of a partner with fixed pay days is expected this week, not lost among arrears.
+    const col = colOf(due, today, n), ruleR = row.dir === 'in' && !aj.to && col === 'R' && hasPayRule(part);
+    out.push({ ...base, rem, ron: rem * rate, col: aj.to === 'R' ? 'R' : ruleR ? 0 : col, ruleR });
   }
   return out;
 }
@@ -114,7 +134,7 @@ export function fixedOccurrences(fixe: any[], s: Settings, today: number): Occ[]
   const n = weekCount(s), m0 = monday(today), end = m0 + 7 * n - 1, out: Occ[] = [];
   const colFor = (d: number): Col => d < m0 ? 'R' : colOf(Math.max(d, today), today, n);
   for (const f of fixe) {
-    const rate = rateOf(s, f.moneda || 'RON'), ps: any[] = f.platiteSal || [];
+    const rate = rateFor(s, f.moneda || 'RON', 'out'), ps: any[] = f.platiteSal || [];
     for (const x of ps) if (paidPending(x.ts, s.soldTs)) out.push({ f: { ...f, nume: `${f.nume}${x.numerar ? ' – plătit cash' : ' – trimis la bancă'}` }, date: dnum(f.data) ?? today, orig: 'ps:' + x.lot, amt: +x.amt, ron: +x.amt * rate, col: 0, paid: x.ts });
     const amt = r2((+f.suma || 0) - (+f.platit || 0) - ps.reduce((a, x) => a + (+x.amt || 0), 0));
     if (Math.abs(amt) < 0.5) continue;
@@ -152,19 +172,25 @@ export function estWeek(s: Settings, weekStart: number) {
   return Number(e.luni?.[new Date((weekStart + 3) * DAY).getUTCMonth() + 1]) || 0;
 }
 
-export type Cell = { sum: number; items: any[] };
-export type Flow = { cols: Col[]; weeks: { i: number; start: number; end: number }[]; rows: Record<string, Record<string, Cell>>; incKeys: string[]; outKeys: string[]; chain: Record<string, { start: number; inc: number; out: number; end: number }>; chainE: Record<string, { start: number; inc: number; out: number; end: number }>; items: Item[]; sold: number };
-/** The weekly table: Restanțe, the weeks, Ulterior. "Sigur" counts issued invoices only; "estimat" lifts each future week's collections to the estimate. */
+export const CATEG = ['Salarii', 'Rețineri salariale', 'Bonuri de masă', 'Contribuții salariale', 'ANAF eșalonare', 'ANAF curente', 'Bancă (rate și dobânzi)', 'Leasing', 'Grup', 'Utilități', 'Altele'];
+export type Cell = { sum: number; items: any[]; pend?: number };
+export type Chain = { start: number; inc: number; incAll: number; out: number; net: number; end: number };
+export type Flow = { cols: Col[]; weeks: { i: number; start: number; end: number }[]; rows: Record<string, Record<string, Cell>>; incKeys: string[]; outKeys: string[]; fxCats: string[]; chain: Record<string, Chain>; chainE: Record<string, Chain>; estAdd: Record<string, number>; items: Item[]; sold: number };
+/**
+ * The weekly table: Restanțe, the weeks, Ulterior. "Sigur" counts issued invoices only; "estimat" lifts each future week's collections to the estimate.
+ * Column "A" of a row = what was already paid/collected this week: marks still waiting for the bank balance (`pend`, also inside week 0) and the settled ones.
+ */
 export function computeFlow(st: State, today: number): Flow {
-  const s = st.setari, n = weekCount(s), m0 = monday(today);
+  const s = st.setari, n = weekCount(s), m0 = monday(today), w0 = diso(m0);
   const weeks = Array.from({ length: n }, (_, i) => ({ i, start: m0 + 7 * i, end: m0 + 7 * i + 6 }));
   const cols: Col[] = ['R', ...weeks.map(w => w.i), 'U'], rows: Flow['rows'] = {};
   const add = (rk: string, c: Col, v: number, item: any) => { const x = ((rows[rk] ??= {})[String(c)] ??= { sum: 0, items: [] }); x.sum += v; x.items.push(item); };
   const items = invoiceItems(st, today);
   for (const i of items) add((i.dir === 'in' ? 'inc' : 'f') + i.ccy, i.col, i.ron, i);
   for (const o of fixedOccurrences(st.fixe || [], s, today)) add(fixKey(o.f), o.col, o.ron, o);
+  const done = (ts: any) => !!ts && String(ts).slice(0, 10) >= w0 && !paidPending(ts, s.soldTs);
   for (const e of st.esal || []) {
-    const paid = new Set<number>(e.platite || []), rate = rateOf(s, e.moneda || 'RON');
+    const paid = new Set<number>(e.platite || []), rate = rateFor(s, e.moneda || 'RON', 'out');
     for (const r of e.rate || []) {
       const d = dnum(r.d), ron = (+r.t || 0) * rate, ts = e.platiteTs?.[r.n];
       if (paid.has(r.n)) { if (paidPending(ts, s.soldTs)) add('es', 0, ron, { es: e, r, date: d, ron, paid: ts }); continue; }
@@ -172,21 +198,102 @@ export function computeFlow(st: State, today: number): Flow {
       add('es', d < m0 ? 'R' : colOf(Math.max(d, today), today, n), ron, { es: e, r, date: d, ron });
     }
   }
-  const incKeys = CCYS.map(c => 'inc' + c).filter(k => rows[k]);
-  const outKeys = [...CCYS.map(c => 'f' + c), 'es', 'div', ...Object.keys(rows).filter(k => k.startsWith('fx:')).sort()].filter(k => rows[k]);
+  for (const rk of Object.keys(rows)) {
+    const pi = (rows[rk]['0']?.items || []).filter(i => i.paid);
+    if (pi.length) { const sum = pi.reduce((a, i) => a + (+i.ron || 0), 0); rows[rk].A = { sum, items: [...pi], pend: sum }; }
+  }
+  const addA = (rk: string, v: number, item: any) => { const x = ((rows[rk] ??= {}).A ??= { sum: 0, items: [], pend: 0 }); x.sum += v; x.items.push(item); };
+  const seen = new Set<string>();
+  for (const row of st.rows) {
+    const aj = st.aj[row.key];
+    if (!aj || aj.exclus) continue;
+    const at = aj.marcat_la || aj.achitat, rate = rateFor(s, row.ccy, row.dir), rk = (row.dir === 'in' ? 'inc' : 'f') + row.ccy, base = { ...row, due: null, how: '', col: 'A', info: true };
+    if (at && aj.suma == null) { if (done(at)) { const rem = r2(row.rest - (Number(aj.platit) || 0)); addA(rk, rem * rate, { ...base, rem, ron: rem * rate, paid: at }); seen.add(row.key); } continue; }
+    for (const p of at ? [{ amt: aj.suma, ts: at }] : aj.achPart || []) if (done(p.ts)) { addA(rk, (+p.amt) * rate, { ...base, rem: r2(+p.amt), ron: (+p.amt) * rate, paid: p.ts, partial: true }); seen.add(row.key); }
+  }
+  // Marked here and since closed by Senior: still part of what was paid this week.
+  for (const j of st.jurnal || []) {
+    if (j.amt == null || seen.has(j.key) || String(j.paid).slice(0, 10) < w0) continue;
+    const rate = rateFor(s, j.ccy, j.dir), ron = (+j.amt) * rate;
+    addA((j.dir === 'in' ? 'inc' : 'f') + j.ccy, ron, { key: 'jurnal|' + j.key, dir: j.dir, ccy: j.ccy, partener: j.partener, doc: j.doc, rem: +j.amt, ron, paid: j.paid, info: true, closed: true });
+  }
+  for (const f of st.fixe || []) {
+    const rate = rateFor(s, f.moneda || 'RON', 'out'), amt = (+f.suma || 0) - (+f.platit || 0), rk = fixKey(f);
+    for (const x of f.platiteSal || []) if (done(x.ts)) addA(rk, +x.amt * rate, { f: { ...f, nume: `${f.nume}${x.numerar ? ' – plătit cash' : ' – trimis la bancă'}` }, date: dnum(f.data), orig: 'ps:' + x.lot, amt: +x.amt, ron: +x.amt * rate, paid: x.ts, info: true });
+    if (f.tip === 'unic') { if (f.achitat && done(f.achitatTs)) addA(rk, amt * rate, { f, date: dnum(f.data), orig: f.data, amt, ron: amt * rate, paid: f.achitatTs, info: true }); }
+    else for (const [orig, ts] of Object.entries(f.platiteOcc || {})) if (done(ts)) addA(rk, amt * rate, { f, date: dnum(orig), orig, amt, ron: amt * rate, paid: ts, info: true });
+  }
+  for (const e of st.esal || []) for (const r of e.rate || []) {
+    const ts = e.platiteTs?.[r.n], ron = (+r.t || 0) * rateFor(s, e.moneda || 'RON', 'out');
+    if ((e.platite || []).includes(r.n) && done(ts)) addA('es', ron, { es: e, r, date: dnum(r.d), ron, paid: ts, info: true });
+  }
+  for (const i of items) if (i.dir === 'out' && critOf(st.part, i.partener)) add('crit', i.col, i.ron, i);
+  const fxCats = [...CATEG.filter(c => rows['fx:' + c]), ...Object.keys(rows).filter(k => k.startsWith('fx:') && k !== 'fx:*' && !CATEG.includes(k.slice(3))).map(k => k.slice(3)).sort()];
+  const incKeys = CCYS.map(c => 'inc' + c), outKeys = [...CCYS.map(c => 'f' + c), 'es', 'div', ...fxCats.map(c => 'fx:' + c)];
+  const agg: Record<string, Cell> = {};
+  for (const k of fxCats) for (const [c, src] of Object.entries(rows['fx:' + k])) {
+    if (c === 'A') continue;
+    const its = src.items.filter(i => !i.paid);
+    if (!its.length) continue;
+    const x = (agg[c] ??= { sum: 0, items: [] }); x.sum += its.reduce((a, i) => a + (+i.ron || 0), 0); x.items.push(...its);
+  }
+  if (Object.keys(agg).length) rows['fx:*'] = agg;
   const v = (rk: string, c: Col) => rows[rk]?.[String(c)]?.sum || 0;
   const sold = soldTotal(s), est = s.estInc || {}, withR = s.includeR !== false;
-  const chain: Flow['chain'] = {}, chainE: Flow['chainE'] = {};
+  const chain: Flow['chain'] = {}, chainE: Flow['chainE'] = {}, estAdd: Record<string, number> = {};
   let a = sold, b = sold;
   for (const c of cols) {
     const incAll = incKeys.reduce((t, k) => t + v(k, c), 0), out = outKeys.reduce((t, k) => t + v(k, c), 0);
     const inc = c === 'R' && !est.rInc ? 0 : incAll;
-    const incE = est.on && typeof c === 'number' && c >= 1 ? Math.max(inc, estWeek(s, weeks[c].start)) : inc;
+    let incE = inc;
+    if (est.on && typeof c === 'number' && c >= 1) { const e = estWeek(s, weeks[c].start); estAdd[String(c)] = Math.max(0, e - inc); incE = Math.max(inc, e); }
     const start = a, startE = b;
     if (c !== 'R' || withR) { a = start + inc - out; b = startE + incE - out; }
-    chain[String(c)] = { start, inc, out, end: a }; chainE[String(c)] = { start: startE, inc: incE, out, end: b };
+    chain[String(c)] = { start, inc, incAll, out, net: inc - out, end: a }; chainE[String(c)] = { start: startE, inc: incE, incAll, out, net: incE - out, end: b };
   }
-  return { cols, weeks, rows, incKeys, outKeys, chain, chainE, items, sold };
+  return { cols, weeks, rows, incKeys, outKeys, fxCats, chain, chainE, estAdd, items, sold };
+}
+
+/** The figures of the five tiles above the weekly table. */
+export function flowKpis(flow: Flow, st: State) {
+  const s = st.setari, prag = Number(s.prag) || 0, last = flow.weeks[flow.weeks.length - 1].end, skipR = s.includeR === false;
+  let run = flow.sold, aMin = Infinity, aCol: Col | null = null;
+  for (const c of flow.cols) { if (c === 'U') continue; run += flow.chain[String(c)].net; if (run < aMin) { aMin = run; aCol = c; } }
+  let esRest = 0;
+  for (const e of st.esal || []) { const paid = new Set<number>(e.platite || []); for (const r of e.rate || []) if (!paid.has(r.n) && (dnum(r.d) ?? 0) > last) esRest += (+r.t || 0) * rateFor(s, e.moneda || 'RON', 'out'); }
+  let firstLow: Col | null = null, firstLowE: Col | null = null, minE = Infinity;
+  for (const c of flow.cols) {
+    if (c === 'R' && skipR) continue;
+    if (firstLow == null && flow.chain[String(c)].end < prag) firstLow = c;
+    if (c === 'U') continue;
+    const e = flow.chainE[String(c)].end; if (e < minE) minE = e; if (firstLowE == null && e < prag) firstLowE = c;
+  }
+  const at = (keys: string[], c: string) => keys.reduce((t, k) => t + (flow.rows[k]?.[c]?.sum || 0), 0);
+  let paidCount = 0;
+  for (const r of Object.values(flow.rows)) for (const [c, cell] of Object.entries(r)) if (c !== 'A') paidCount += cell.items.filter(i => i.paid).length;
+  return { prag, lipsa: Math.max(0, -aMin), aCol, esRest, lipsaEs: Math.max(0, -Math.min(aMin, run - esRest)), lipsaAzi: Math.max(0, -(flow.sold + flow.chain.R.net)),
+    firstLow, firstLowE, minE, rPay: at(flow.outKeys, 'R'), rInc: at(flow.incKeys, 'R'), critR: flow.rows.crit?.R?.sum || 0, crit0: flow.rows.crit?.['0']?.sum || 0, paidCount,
+    excluded: st.rows.filter(r => st.aj[r.key]?.exclus || st.part[normName(r.partener)]?.viaFix).length };
+}
+
+/** Money left for suppliers this week: balance + expected collections − fixed/instalments/other (arrears included) − what is already sent to the bank. */
+export function planCash(flow: Flow) {
+  const v = (rk: string, c: string) => flow.rows[rk]?.[c]?.sum || 0, sup = CCYS.map(c => 'f' + c);
+  const other = flow.outKeys.filter(k => !sup.includes(k)).reduce((a, k) => a + v(k, '0') + v(k, 'R'), 0);
+  const week = sup.flatMap(k => flow.rows[k]?.['0']?.items || []);
+  const sent = week.filter(i => i.paid).reduce((a, i) => a + i.ron, 0), due = week.filter(i => !i.paid).reduce((a, i) => a + i.ron, 0);
+  return { sold: flow.sold, inc: flow.chain['0'].inc, other, sent, disp: flow.sold + flow.chain['0'].inc - other - sent, due, rest: sup.reduce((a, k) => a + v(k, 'R'), 0) };
+}
+/** Working days offered for a planned payment: from today, at most six, within two weeks. */
+export function planDays(today: number) {
+  const m = monday(today), out: number[] = [];
+  for (let d = today; d <= m + 13 && out.length < 6; d++) if (((new Date(d * DAY).getUTCDay() + 6) % 7) < 5) out.push(d);
+  return out;
+}
+/** Planned supplier payments still open in Senior; a planned amount never exceeds what is left to pay. */
+export function planItems(flow: Flow, plan: Record<string, any>, today: number) {
+  const open = new Map(flow.items.filter(i => i.dir === 'out' && !i.paid && i.rem > 0).map(i => [i.key, i])), def = diso(planDays(today)[0] ?? today);
+  return Object.entries(plan?.main?.items || {}).flatMap(([k, v]: [string, any]) => { const i = open.get(k); return i ? [{ ...i, amt: Math.min(Number(v.amt) || i.rem, i.rem), zi: v.zi || def }] : []; });
 }
 
 /** 4.4 A — marked in the app, still open in Senior. Colour by age of the mark; thresholds assume statements are booked in Senior daily. */
@@ -211,7 +318,7 @@ export function staleMarks(aj: Record<string, any>, openKeys: Set<string>) {
   const out: { key: string; data: any | null }[] = [];
   for (const [key, v] of Object.entries(aj)) {
     if (openKeys.has(key) || !markOf(v)) continue;
-    const { marcat_la: _a, achitat: _b, achPart: _c, sursa_marcaj: _d, suma: _e, lot: _f, conf: _g, ...rest } = v;
+    const { marcat_la: _a, achitat: _b, achPart: _c, sursa_marcaj: _d, suma: _e, lot: _f, conf: _g, restM: _h, ...rest } = v;
     out.push({ key, data: Object.keys(rest).length ? rest : null });
   }
   return out;

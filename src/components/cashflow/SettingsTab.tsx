@@ -3,7 +3,7 @@ import { Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
-import { CCYS, computeFlow, diso, dnum, monday, RECON_DEFAULT, rateOf } from '../../../supabase/functions/_shared/cashflowRules';
+import { CCYS, computeFlow, diso, dnum, monday, RECON_DEFAULT, rateFor } from '../../../supabase/functions/_shared/cashflowRules';
 import { type CashflowData, lei } from '@/lib/cashflow';
 
 const SOURCES = [['furnizori_ron', 'Furnizori RON'], ['furnizori_eur', 'Furnizori EUR'], ['furnizori_usd', 'Furnizori USD'], ['furnizori_huf', 'Furnizori HUF'], ['clienti_ron', 'Clienți RON'], ['clienti_eur', 'Clienți EUR']];
@@ -16,10 +16,10 @@ export default function SettingsTab({ data, save, saving }: { data: CashflowData
   const [form, setForm] = useState<any>({});
   useEffect(() => {
     setAccounts((s.conturi || []).map((a: any) => ({ ...a, sold: a.sold ?? '' })));
-    setForm({ curs: s.curs ?? '', curs_usd: s.curs_usd ?? '', curs_huf: s.curs_huf ?? '', saptamani: s.saptamani ?? 12, termene: { ...(s.termene || {}) },
+    setForm({ curs: s.curs ?? '', curs_usd: s.curs_usd ?? '', curs_huf: s.curs_huf ?? '', marja: s.marja ?? '', prag: s.prag ?? 0, saptamani: s.saptamani ?? 12, termene: { ...(s.termene || {}) },
       praguri: { ...RECON_DEFAULT, ...(s.praguri || {}) }, estInc: { on: !!s.estInc?.on, rInc: !!s.estInc?.rInc, luni: { ...(s.estInc?.luni || {}) }, sapt: { ...(s.estInc?.sapt || {}) } } });
   }, [s]);
-  const total = useMemo(() => accounts.reduce((a, c) => a + (num(c.sold) || 0) * rateOf(s, c.moneda), 0), [accounts, s]);
+  const total = useMemo(() => accounts.reduce((a, c) => a + (num(c.sold) || 0) * rateFor(s, c.moneda, 'in'), 0), [accounts, s]);
   const edit = (i: number, k: string, v: any) => setAccounts(list => list.map((a, j) => j === i ? { ...a, [k]: v } : a));
   const cleanAccounts = () => accounts.map(a => ({ ...a, iban: String(a.iban || '').replace(/\s/g, '').toUpperCase(), sold: num(a.sold) }));
   const saveBalances = () => {
@@ -29,7 +29,7 @@ export default function SettingsTab({ data, save, saving }: { data: CashflowData
       prognoza: flow ? { sigur: Math.round(flow.chain['0'].end), estimat: Math.round(flow.chainE['0'].end), sapt: diso(monday(today)) } : undefined });
   };
   const saveRules = () => save({ ops: [{ colectie: 'setari', id: 'main', patch: {
-    curs: num(form.curs), curs_usd: num(form.curs_usd), curs_huf: num(form.curs_huf), saptamani: Math.min(26, Math.max(4, Number(form.saptamani) || 12)),
+    curs: num(form.curs), curs_usd: num(form.curs_usd), curs_huf: num(form.curs_huf), marja: num(form.marja), prag: num(form.prag) || 0, saptamani: Math.min(26, Math.max(4, Number(form.saptamani) || 12)),
     termene: Object.fromEntries(Object.entries(form.termene).filter(([, v]) => v !== '' && v != null).map(([k, v]) => [k, Number(v)])),
     praguri: { verde: Number(form.praguri.verde) || 0, galben: Number(form.praguri.galben) || 0 },
     estInc: { ...form.estInc, luni: Object.fromEntries(Object.entries(form.estInc.luni).map(([k, v]) => [k, num(v) || 0])) },
@@ -61,6 +61,8 @@ export default function SettingsTab({ data, save, saving }: { data: CashflowData
       <div className="flex flex-wrap gap-3">
         <label className="text-sm">Curs EUR<Input aria-label="Curs EUR" className="w-32" inputMode="decimal" value={form.curs} onChange={e => setForm({ ...form, curs: e.target.value })} /></label>
         <label className="text-sm">Curs USD<Input aria-label="Curs USD" className="w-32" inputMode="decimal" value={form.curs_usd} onChange={e => setForm({ ...form, curs_usd: e.target.value })} /></label>
+        <label className="text-sm">Marjă schimb valutar (%)<Input aria-label="Marjă schimb valutar" className="w-32" inputMode="decimal" placeholder="2" value={form.marja} onChange={e => setForm({ ...form, marja: e.target.value })} /></label>
+        <label className="text-sm">Prag sold minim (lei)<Input aria-label="Prag sold minim" className="w-32" inputMode="decimal" value={form.prag} onChange={e => setForm({ ...form, prag: e.target.value })} /></label>
         <label className="text-sm">Curs 100 HUF<Input aria-label="Curs 100 HUF" className="w-32" inputMode="decimal" value={form.curs_huf} onChange={e => setForm({ ...form, curs_huf: e.target.value })} /></label>
         <label className="text-sm">Săptămâni afișate (4–26)<Input type="number" min="4" max="26" aria-label="Săptămâni afișate" className="w-32" value={form.saptamani} onChange={e => setForm({ ...form, saptamani: e.target.value })} /></label>
       </div>
