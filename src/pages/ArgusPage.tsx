@@ -1,8 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate, useParams, useLocation } from "react-router-dom";
 import * as XLSX from "xlsx";
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { AlertTriangle, Camera, ShieldAlert, ArrowDownRight, ArrowUpRight, Factory, FileSpreadsheet, Loader2, RefreshCw, Users, Warehouse } from "lucide-react";
+import { AlertTriangle, Camera, ShieldAlert, ArrowDownRight, ArrowUpRight, Factory, FileSpreadsheet, Loader2, Users, Warehouse } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,7 +9,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import BackToHubButton from "@/components/BackToHubButton";
-import { MessageResponse } from "@/components/ai-elements/message";
+import { DepartmentSections, MorningBrief } from "@/components/argus/DashboardSections";
 import ArgusChat from "@/components/argus/ArgusChat";
 import ArgusAgentsDashboard from "@/components/argus/ArgusAgentsDashboard";
 import PriceCalculator from "@/components/argus/PriceCalculator";
@@ -181,42 +180,6 @@ const DETAIL_TITLES: Record<string, string> = {
   calitate: "Calitatea mărfii la recepție", oameni: "Oameni în aplicație", receptii: "Toate recepțiile", greseli: "Semnale de greșeli",
 };
 
-function Summary() {
-  const [s, setS] = useState<{ content: string; day: string } | null>(null);
-  const [busy, setBusy] = useState(true);
-  const [err, setErr] = useState<string | null>(null);
-  const load = (refresh = false) => {
-    setBusy(true);
-    setErr(null);
-    argusFetch("summary", refresh ? { refresh: "1" } : {})
-      .then(setS)
-      .catch((e) => setErr(e.message))
-      .finally(() => setBusy(false));
-  };
-  useEffect(() => load(), []);
-  return (
-    <Card className="border-primary/30">
-      <CardHeader className="flex flex-row items-center justify-between pb-2">
-        <CardTitle className="flex items-center gap-2 text-base">
-          <img src={argusLogo} alt="" className="h-6 w-6" /> Rezumatul de dimineață (ziua de ieri)
-        </CardTitle>
-        <Button variant="ghost" size="sm" onClick={() => load(true)} disabled={busy}>
-          <RefreshCw className={`h-4 w-4 ${busy ? "animate-spin" : ""}`} />
-        </Button>
-      </CardHeader>
-      <CardContent className="text-sm">
-        {busy && !s ? (
-          <div className="flex items-center gap-2 text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Argus scrie rezumatul…</div>
-        ) : err ? (
-          <p className="text-destructive">{err}</p>
-        ) : (
-          <MessageResponse>{s?.content ?? ""}</MessageResponse>
-        )}
-      </CardContent>
-    </Card>
-  );
-}
-
 function Dashboard() {
   const [from, setFrom] = useState(shift(today(), -6));
   const [to, setTo] = useState(today());
@@ -282,7 +245,7 @@ function Dashboard() {
         {busy && <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />}
       </div>
 
-      <Summary />
+      <MorningBrief />
 
       {err && <p className="text-sm text-destructive">{err}</p>}
       {d && (
@@ -298,40 +261,9 @@ function Dashboard() {
             <Kpi onClick={() => setDetail("calitate")} label="Defect principal" icon={ShieldAlert} value={d.calitate?.pe_defect?.[0]?.defect ?? "—"} sub={<span className="text-xs text-muted-foreground">{d.calitate?.pe_furnizor?.[0] ? `Furnizor cu cele mai mari pierderi: ${d.calitate.pe_furnizor[0].furnizor}` : "Fără defecte raportate"}</span>} />
           </div>
 
-          <div className="grid gap-4 lg:grid-cols-2">
-            <Card>
-              <CardHeader className="pb-2"><CardTitle className="text-base">Producție pe zile (buc)</CardTitle></CardHeader>
-              <CardContent className="h-64">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={p.zilnic}>
-                    <CartesianGrid strokeDasharray="3 3" className="stroke-border" />
-                    <XAxis dataKey="zi" tick={{ fontSize: 11 }} tickFormatter={(v) => v.slice(5)} />
-                    <YAxis tick={{ fontSize: 11 }} />
-                    <Tooltip />
-                    <Bar dataKey="cantitate" fill="hsl(var(--primary))" radius={[4, 4, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader className="pb-2"><CardTitle className="text-base">Timp în aplicație pe huburi (ore)</CardTitle></CardHeader>
-              <CardContent className="h-64">
-                {d.oameni.pe_hub.length ? (
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={d.oameni.pe_hub} layout="vertical">
-                      <XAxis type="number" tick={{ fontSize: 11 }} />
-                      <YAxis type="category" dataKey="hub" width={110} tick={{ fontSize: 11 }} />
-                      <Tooltip />
-                      <Bar dataKey="ore" fill="hsl(var(--primary))" radius={[0, 4, 4, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                ) : (
-                  <p className="text-sm text-muted-foreground">Nu s-a înregistrat activitate în aplicație în această perioadă.</p>
-                )}
-              </CardContent>
-            </Card>
-          </div>
+          <DepartmentSections d={d} from={d.perioada.de_la} to={d.perioada.pana_la} />
 
+          <h2 className="border-b pb-1 text-lg font-semibold">Detalii pe linii, oameni și depozite</h2>
           <div className="grid gap-4 lg:grid-cols-2">
             <Card>
               <CardHeader className="pb-2"><CardTitle className="text-base">Linii de producție</CardTitle></CardHeader>

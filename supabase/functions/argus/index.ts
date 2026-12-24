@@ -63,12 +63,15 @@ import { supplierPriceList, saveSupplierPriceList, supplierPriceAudit } from "./
 import { compactData, attachmentManifest, messageText } from "./contextRules.ts";
 import { loadHorecaGroups, changeHorecaGroups } from '../_shared/horecaGroupConfig.ts';
 import { readAll } from '../_shared/productRecipes.ts';
+import { dashboardExtras } from '../_shared/dashboardExtras.ts';
+import { BRIEF_RULES, briefBaseline, morningBrief } from '../_shared/morningBrief.ts';
 import { requireHorecaReader } from '../_shared/horecaAccess.ts';
 import {
   LEGACY_ANON,
   LEGACY_URL,
   addDays,
   bucharestDay,
+  computeOverview,
   makeClients,
   overviewWithTrend,
   requireAdmin,
@@ -343,30 +346,13 @@ function keepAlive(res: Response, everyMs = 10_000): Response {
   return new Response(body, { status: res.status, headers: res.headers });
 }
 
-async function handleSummary(c: ReturnType<typeof makeClients>, refresh: boolean) {
-  const today = bucharestDay();
-  if (!refresh) {
-    const { data } = await c.cloud.from("argus_daily_summaries").select("content,created_at").eq("day", today).maybeSingle();
-    if (data) return json({ day: today, content: data.content, created_at: data.created_at });
-  }
-  const y = addDays(today, -1);
-  const full = await overviewWithTrend(c, y, y);
-  const stats = { ...full, calitate: { ...full.calitate, probleme: full.calitate.probleme.slice(0, 25).map(({ poze, ...x }: any) => ({ ...x, poze: poze.length })) }, depozite: Object.fromEntries(Object.entries(full.depozite).map(([k, v]: any) => [k, { ...v, lista: undefined }])), rebut: { ...full.rebut, inregistrari: full.rebut.inregistrari.slice(0, 20) } };
-  const result = streamText({
-    model: gateway(), providerOptions: { openai: { store: false, include: ["reasoning.encrypted_content"] } },
-    instructions: `Ești Argus, analistul CEO-ului Coral Biogreens. Scrie rezumatul de dimineață în română, markdown, maxim 300 de cuvinte, cu secțiunile: **Ce a mers bine**, **Ce nu a mers**, **Pierderi, rebut și calitate** (rebut kg și pe motive, pierdere calitativă la recepție în kg și %, defecte, furnizori cu marfă proastă, câte poze de neconformitate), **Oameni**, **De urmărit azi**. Folosește doar cifrele primite, compară cu ziua anterioară. Fără introducere.`,
-    prompt: `Date pentru ziua ${y} (JSON):\n${JSON.stringify(stats).slice(0, 60000)}`,
-  });
-  let content = "";
-  try {
-    content = (await result.text).trim();
-  } catch (e) {
-    return json({ error: friendlyError(e) }, (e as any)?.statusCode ?? 500);
-  }
-  if (!content) return json({ error: "Modelul nu a returnat un rezumat." }, 502);
-  const { error } = await c.cloud.from("argus_daily_summaries").upsert({ day: today, content, created_at: new Date().toISOString() }, { onConflict: "day" });
-  if (error) console.error("argus summary save", error);
-  return json({ day: today, content, created_at: new Date().toISOString() });
+// Morning brief: fixed rules over yesterday's figures (see _shared/morningBrief.ts) — no AI call, nothing cached.
+async function handleSummary(c: ReturnType<typeof makeClients>) {
+  const today = bucharestDay(), y = addDays(today, -1);
+  const [ieri, inainte, extra] = await Promise.all([
+    overviewWithTrend(c, y, y), computeOverview(c, addDays(y, -7), addDays(y, -1), true), dashboardExtras(c, y, y),
+  ]);
+  return json({ day: today, zi: y, puncte: morningBrief(ieri, briefBaseline(inainte), extra), reguli: BRIEF_RULES });
 }
 
 async function latestReports(c: ReturnType<typeof makeClients>, ids: string[]) {
@@ -1026,7 +1012,12 @@ Deno.serve(async (req) => {
         return json(r);
       }
       case "summary":
-        return await handleSummary(c, url.searchParams.get("refresh") === "1");
+        return await handleSummary(c);
+      case "dashboard_extras": {
+        const from = url.searchParams.get("from") ?? "", to = url.searchParams.get("to") ?? "";
+        if (!DAY_RE.test(from) || !DAY_RE.test(to) || from > to) return json({ error: "Perioadă invalidă" }, 400);
+        return json(await dashboardExtras(c, from, to));
+      }
       case "threads": {
         const mode = url.searchParams.has("mode") ? argusMode(url.searchParams.get("mode")) : null;
         const rows: unknown[] = [];

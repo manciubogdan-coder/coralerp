@@ -97,6 +97,7 @@ export function addDays(day: string, n: number) {
 }
 const dayOf = (iso: string) => new Date(iso).toLocaleDateString("en-CA", { timeZone: "Europe/Bucharest" });
 const r2 = (n: number) => Math.round(n * 100) / 100;
+import { MAX_NORM_SESSION_HOURS, mergedHours } from "./sessionTime.ts";
 const num = (v: unknown) => Number(v ?? 0) || 0;
 
 export async function fetchAll(
@@ -149,8 +150,9 @@ export async function computeOverview(c: Clients, from: string, to: string, ligh
       (q) => q.gte("created_at", s).lte("created_at", e)),
     fetchAll(c.cloud, "productie_sesiuni_rebut", "sesiune_id,linie_id,linie_nume,cantitate,motiv,created_by_email,created_at",
       (q) => q.gte("created_at", s).lte("created_at", e)),
-    fetchAll(c.legacy, "productie_linii", "id,nume"),
+    fetchAll(c.legacy, "productie_linii", "id,nume,capacitate_ora"),
   ]);
+  const lineNorm = new Map(linii.map((l: any) => [l.nume, num(l.capacitate_ora)]));
   const lineName = new Map(linii.map((l: any) => [l.id, l.nume]));
   const rebutBySession = new Map<string, number>();
   for (const r of rebut) rebutBySession.set(r.sesiune_id, (rebutBySession.get(r.sesiune_id) ?? 0) + num(r.cantitate));
@@ -159,6 +161,7 @@ export async function computeOverview(c: Clients, from: string, to: string, ligh
     x.ora_sfarsit ? Math.max(0, (new Date(x.ora_sfarsit).getTime() - new Date(x.ora_start).getTime()) / 3.6e6) : 0;
 
   const perLine = new Map<string, any>();
+  const normWork = new Map<string, { buc: number; iv: Array<[number, number]> }>();
   const perOp = new Map<string, any>();
   const dailyProd = new Map<string, number>();
   const suspicious: any[] = [];
@@ -170,6 +173,10 @@ export async function computeOverview(c: Clients, from: string, to: string, ligh
     const L = perLine.get(ln) ?? { linie: ln, sesiuni: 0, cantitate: 0, ore: 0, rebut_kg: 0 };
     L.sesiuni++; L.cantitate += q; L.ore += h; L.rebut_kg += rebutBySession.get(x.id) ?? 0;
     perLine.set(ln, L);
+    if (h > 0 && h <= MAX_NORM_SESSION_HOURS) {
+      const N = normWork.get(ln) ?? { buc: 0, iv: [] as Array<[number, number]> };
+      N.buc += q; N.iv.push([new Date(x.ora_start).getTime(), new Date(x.ora_sfarsit).getTime()]); normWork.set(ln, N);
+    }
     const op = (x.nume_operator || "—").trim();
     const O = perOp.get(op.toLowerCase()) ?? { operator: op, sesiuni: 0, cantitate: 0, ore: 0, ore_om: 0, rebut_kg: 0, partiale: 0 };
     O.sesiuni++; O.cantitate += q; O.ore += h; O.ore_om += h * ppl; O.rebut_kg += rebutBySession.get(x.id) ?? 0;
@@ -199,7 +206,12 @@ export async function computeOverview(c: Clients, from: string, to: string, ligh
     rebut_kg: r2(totalRebut),
     sesiuni_partiale: sesiuni.filter((x: any) => x.status === "partial").length,
     comenzi: { total: comenzi.length, pe_status: byStatus, cantitate_comandata: r2(comandat), cantitate_livrata_din_productie: r2(produsComenzi), avans },
-    pe_linie: [...perLine.values()].map((l) => ({ ...l, cantitate: r2(l.cantitate), ore: r2(l.ore), rebut_kg: r2(l.rebut_kg), buc_pe_ora: l.ore ? r2(l.cantitate / l.ore) : 0 }))
+    // procent_norma: pieces ÷ worked hours (overlapping sessions merged, sessions over 12 h left out) ÷ the line norm
+    pe_linie: [...perLine.values()].map((l) => {
+      const norm = lineNorm.get(l.linie) || 0, w = normWork.get(l.linie), worked = w ? mergedHours(w.iv) : 0;
+      return { ...l, cantitate: r2(l.cantitate), ore: r2(l.ore), rebut_kg: r2(l.rebut_kg), buc_pe_ora: l.ore ? r2(l.cantitate / l.ore) : 0,
+        ore_lucrate: r2(worked), norma_ora: norm || null, procent_norma: norm && worked ? r2((w!.buc / worked / norm) * 100) : null };
+    })
       .sort((a, b) => b.cantitate - a.cantitate),
     pe_operator: [...perOp.values()].map((o) => ({ ...o, cantitate: r2(o.cantitate), ore: r2(o.ore), ore_om: r2(o.ore_om), rebut_kg: r2(o.rebut_kg), buc_pe_ora_om: o.ore_om ? r2(o.cantitate / o.ore_om) : 0 }))
       .sort((a, b) => b.cantitate - a.cantitate),
@@ -211,7 +223,10 @@ export async function computeOverview(c: Clients, from: string, to: string, ligh
   const opBySession = new Map(sesiuni.map((x: any) => [x.id, x.nume_operator]));
   const motive = new Map<string, number>();
   for (const r of rebut) motive.set(r.motiv || "Fără motiv", (motive.get(r.motiv || "Fără motiv") ?? 0) + num(r.cantitate));
+  const rebutZi = new Map<string, number>();
+  for (const r of rebut) rebutZi.set(dayOf(r.created_at), (rebutZi.get(dayOf(r.created_at)) ?? 0) + num(r.cantitate));
   const rebutDetaliu = {
+    zilnic: [...rebutZi.entries()].sort().map(([zi, kg]) => ({ zi, kg: r2(kg) })),
     pe_motiv: [...motive.entries()].sort((a, b) => b[1] - a[1]).map(([motiv, kg]) => ({ motiv, kg: r2(kg) })),
     inregistrari: rebut.map((r: any) => ({ data: r.created_at, linie: r.linie_nume || lineName.get(r.linie_id) || "—", operator: opBySession.get(r.sesiune_id) || "—", kg: r2(num(r.cantitate)), motiv: r.motiv || "", introdus_de: r.created_by_email || "" }))
       .sort((a, b) => b.kg - a.kg).slice(0, 300),
@@ -248,6 +263,14 @@ export async function computeOverview(c: Clients, from: string, to: string, ligh
   const items = transfers.length
     ? await inBatches(c.legacy, "stock_transfer_items", "transfer_id,net_quantity,quantity", "transfer_id", transfers.map((t: any) => t.id))
     : [];
+  const transferById = new Map(transfers.map((t: any) => [t.id, t]));
+  const outDest = new Map<string, number>(), outDay = new Map<string, number>();
+  for (const i of items) {
+    const t: any = transferById.get(i.transfer_id), qty = num(i.net_quantity ?? i.quantity);
+    const dest = (t?.destination || "Fără destinație").trim(), zi = String(t?.transfer_date ?? "").slice(0, 10);
+    outDest.set(dest, (outDest.get(dest) ?? 0) + qty);
+    if (zi) outDay.set(zi, (outDay.get(zi) ?? 0) + qty);
+  }
   // ----- quality at reception (reception report) -----
   const recAll = [
     ...recMp.filter((r) => !isCorr(r)).map((r) => ({ ...r, _dep: "Materii Prime" })),
@@ -298,7 +321,9 @@ export async function computeOverview(c: Clients, from: string, to: string, ligh
     materii_prime: recSummary(recMp),
     ambalaje: recSummary(recAmb),
     etichete: recSummary(recEt),
-    transferuri: { numar: transfers.length, linii: items.length, cantitate: r2(items.reduce((a, i) => a + num(i.net_quantity ?? i.quantity), 0)) },
+    transferuri: { numar: transfers.length, linii: items.length, cantitate: r2(items.reduce((a, i) => a + num(i.net_quantity ?? i.quantity), 0)),
+      pe_destinatie: [...outDest.entries()].sort((a, b) => b[1] - a[1]).map(([destinatie, cantitate]) => ({ destinatie, cantitate: r2(cantitate) })),
+      zilnic: [...outDay.entries()].sort().map(([zi, cantitate]) => ({ zi, cantitate: r2(cantitate) })) },
   };
 
   // ----- people / activity -----
@@ -383,7 +408,7 @@ export async function overviewWithTrend(c: Clients, from: string, to: string) {
   const days = Math.round((new Date(`${to}T12:00:00Z`).getTime() - new Date(`${from}T12:00:00Z`).getTime()) / 864e5) + 1;
   const pTo = addDays(from, -1), pFrom = addDays(from, -days);
   const [cur, prev] = await Promise.all([computeOverview(c, from, to), computeOverview(c, pFrom, pTo, true)]);
-  return { ...cur, perioada_anterioara: { de_la: pFrom, pana_la: pTo, productie: { cantitate_produsa: prev.productie.cantitate_produsa, sesiuni: prev.productie.sesiuni, rebut_kg: prev.productie.rebut_kg, productivitate_buc_ora_om: prev.productie.productivitate_buc_ora_om, comenzi: prev.productie.comenzi.total } } };
+  return { ...cur, perioada_anterioara: { de_la: pFrom, pana_la: pTo, productie: { cantitate_produsa: prev.productie.cantitate_produsa, sesiuni: prev.productie.sesiuni, rebut_kg: prev.productie.rebut_kg, productivitate_buc_ora_om: prev.productie.productivitate_buc_ora_om, comenzi: prev.productie.comenzi.total, zilnic: prev.productie.zilnic } } };
 }
 
 // ---------- generic safe query ----------
