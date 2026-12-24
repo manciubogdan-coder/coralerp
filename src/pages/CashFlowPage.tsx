@@ -14,11 +14,14 @@ import BankTab from '@/components/cashflow/BankTab';
 import StatementsTab from '@/components/cashflow/StatementsTab';
 import FixedTab from '@/components/cashflow/FixedTab';
 import SettingsTab from '@/components/cashflow/SettingsTab';
+import PartnersTab from '@/components/cashflow/PartnersTab';
+import HistoryTab from '@/components/cashflow/HistoryTab';
+import { InstallmentsPanel, SeniorDataPanel } from '@/components/cashflow/ImportTab';
 import { cn } from '@/lib/utils';
 
 // Same order as the screens the team already works with.
-const TABS = [['flux', 'Cash flow'], ['facturi', 'Facturi'], ['plan', 'Plan plăți'], ['banca', 'Plăți la bancă'], ['extrase', 'Extrase'], ['fixe', 'Plăți fixe'], ['diverse', 'Plăți diverse'], ['setari', 'Setări']];
-const NEEDS_SENIOR = new Set(['flux', 'facturi', 'plan']);
+const TABS = [['flux', 'Cash flow'], ['facturi', 'Facturi'], ['plan', 'Plan plăți'], ['banca', 'Plăți la bancă'], ['extrase', 'Extrase'], ['fixe', 'Plăți fixe'], ['diverse', 'Plăți diverse'], ['parteneri', 'Parteneri & IBAN'], ['istoric', 'Istoric'], ['setari', 'Import & setări']];
+const NEEDS_SENIOR = new Set(['flux', 'facturi', 'plan', 'parteneri']);
 // Filters of one tab must not follow the user into another tab or company.
 const KEEP = new Set(['firma', 'tab']);
 
@@ -62,7 +65,13 @@ export default function CashFlowPage() {
       {tab === 'extrase' && <StatementsTab firma={firma} today={data.today} />}
       {tab === 'fixe' && <FixedTab key="fixe" data={data} save={save} saving={mutation.isPending} />}
       {tab === 'diverse' && <FixedTab key="diverse" diverse data={data} save={save} saving={mutation.isPending} />}
-      {tab === 'setari' && <div className="rounded-lg border bg-card p-4"><SettingsTab data={data} save={save} saving={mutation.isPending} /></div>}
+      {tab === 'parteneri' && <PartnersTab data={data} save={save} saving={mutation.isPending} go={open} />}
+      {tab === 'istoric' && <HistoryTab firma={firma} />}
+      {tab === 'setari' && <div className="space-y-4">
+        <SeniorDataPanel data={data} refresh={() => query.refetch()} refreshing={query.isFetching} />
+        <InstallmentsPanel data={data} save={save} saving={mutation.isPending} />
+        <div className="rounded-lg border bg-card p-4"><SettingsTab data={data} save={save} saving={mutation.isPending} /></div>
+      </div>}
     </>}
   </div>;
 }

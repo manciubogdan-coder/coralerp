@@ -2,7 +2,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { argusFetch } from '@/lib/argusApi';
-import { dnum, type Firma, type OpenRow, type Settings, type State } from '../../supabase/functions/_shared/cashflowRules';
+import { dnum, normName, type Firma, type HistItem, type OpenRow, type Settings, type State } from '../../supabase/functions/_shared/cashflowRules';
 
 export type CashflowData = State & {
   firma: Firma; readAt: string; today: string; seniorError: string | null; skipped: number; closed: number;
@@ -28,6 +28,7 @@ export function useCashflowSave(firma: Firma) {
         for (const s of res.saved) {
           if (s.colectie === 'setari' && s.data) next.setari = { ...old.setari, ...s.data };
           else if (s.colectie === 'ajustari' || s.colectie === 'plan') { if (s.data) next[s.colectie === 'plan' ? 'plan' : 'aj'][s.id] = s.data; else delete next[s.colectie === 'plan' ? 'plan' : 'aj'][s.id]; }
+          else if (s.colectie === 'parteneri') { if (s.data) next.part[normName(s.id)] = s.data; else delete next.part[normName(s.id)]; }
           else if (s.colectie === 'fixe' || s.colectie === 'esalonari' || s.colectie === 'loturi') {
             const k = s.colectie === 'fixe' ? 'fixe' : s.colectie === 'loturi' ? 'loturi' : 'esal', i = next[k].findIndex(x => x.id === s.id);
             if (!s.data) { if (i >= 0) next[k].splice(i, 1); } else if (i >= 0) next[k][i] = { ...s.data, id: s.id }; else next[k].push({ ...s.data, id: s.id });
@@ -46,6 +47,13 @@ export const useCashflowStatements = (firma: Firma, from: string, to: string) =>
   queryKey: ['cashflow-extrase', firma, from, to],
   queryFn: () => argusFetch<{ from: string; to: string; readAt: string; rows: Movement[] }>('cashflow_statements', {}, { firma, from, to }),
   staleTime: 5 * 60000, refetchOnWindowFocus: false,
+});
+
+/** Saved bank balances per day and the invoices paid or collected between Senior reads. */
+export const useCashflowHistory = (firma: Firma) => useQuery({
+  queryKey: ['cashflow-istoric', firma],
+  queryFn: () => argusFetch<{ solduri: any[]; items: HistItem[] }>('cashflow_history', {}, { firma }),
+  staleTime: 60000, refetchOnWindowFocus: false,
 });
 
 export const lei = (v: number, digits = 0) => (Number(v) || 0).toLocaleString('ro-RO', { minimumFractionDigits: digits, maximumFractionDigits: digits });

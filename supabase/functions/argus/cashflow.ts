@@ -2,7 +2,7 @@
 import { z } from 'npm:zod@3.25.76';
 import { bucharestDay, fetchAll } from '../_shared/appData.ts';
 import { seniorLive, seniorSqlAll } from '../_shared/senior.ts';
-import { EST_CORAL, lrdDatabaseProblem, markOf, normName, seniorOpenRow, soldTotal, staleMarks, withKeys } from '../_shared/cashflowRules.ts';
+import { closedSince, EST_CORAL, historyItems, lrdDatabaseProblem, markOf, plausibleClose, rateFor, snapshotOf, normName, seniorOpenRow, soldTotal, staleMarks, withKeys } from '../_shared/cashflowRules.ts';
 
 const firma = z.enum(['coral', 'lrd']);
 /** Each company has its own Senior database on the same server, read with its own account: the request names the company and the program on the server picks the connection. */
@@ -87,6 +87,7 @@ export async function cashflowState(c: any, input: unknown) {
     const mapped = raw.map(seniorOpenRow);
     skipped = mapped.filter(r => !r).length;
     rows = withKeys(mapped.filter(Boolean) as any[]);
+    await recordHistory(c.cloud, f, rows, aj, asMap(by.parteneri, normName), setari);
     // 4.3: a marked invoice that Senior no longer lists is closed there; its mark is finished.
     const stale = staleMarks(aj, new Set(rows.map(r => r.key)));
     for (const s of stale) {
@@ -118,6 +119,42 @@ export async function cashflowState(c: any, input: unknown) {
     jurnal: (by.jurnal || []).map(d => d.data).filter(j => String(j.paid) >= new Date(Date.now() - 14 * 86400000).toISOString()),
     // Names for salary lots; the pay amounts of the payroll stay on the server.
     angNume: Object.fromEntries((by.stat || []).flatMap(d => (d.data.angajati || []).map((a: any[]) => [String(a[0]), String(a[1] ?? '')]))),
+  };
+}
+
+/** History of payments and collections: what left Senior's open list since the previous complete read. A failure here never blocks the cash flow. */
+async function recordHistory(cloud: any, f: string, rows: any[], aj: Record<string, any>, part: Record<string, any>, setari: any) {
+  try {
+    const table = () => cloud.from('cashflow_docs'), now = new Date().toISOString(), next = snapshotOf(rows, now);
+    const { data: saved, error } = await table().select('data').match({ firma: f, colectie: 'surse', id: 'senior' }).maybeSingle();
+    if (error) throw new Error(error.message);
+    const prev = saved?.data;
+    if (prev?.rows) {
+      if (JSON.stringify(prev.rows) === JSON.stringify(next.rows)) return;
+      const closed = closedSince(prev, next);
+      if (!plausibleClose(prev, closed)) { console.error(`cashflow ${f}: citire respinsă pentru istoric, ${closed.length} documente dispărute deodată`); return; }
+      const items = closed.filter(x => !aj[`${x.src}|${x.doc}|${x.partener}`]?.exclus && !part[normName(x.partener)]?.viaFix).map(x => {
+        const dir = x.src.startsWith('clienti') ? 'in' : 'out', ccy = x.src.split('_')[1]?.toUpperCase() || 'RON';
+        return { ...x, ron: Math.round(x.amt * rateFor(setari, ccy, dir) * 100) / 100, paid: markOf(aj[`${x.src}|${x.doc}|${x.partener}`])?.at || null };
+      });
+      if (items.length) {
+        const { error: e } = await table().upsert({ firma: f, colectie: 'istoric', id: `senior-${prev.at}`, data: { importat: now, deLa: prev.at, items }, updated_at: now, updated_by: 'citire Senior' });
+        if (e) throw new Error(e.message);
+      }
+    }
+    const { error: e } = await table().upsert({ firma: f, colectie: 'surse', id: 'senior', data: next, updated_at: now, updated_by: 'citire Senior' });
+    if (e) throw new Error(e.message);
+  } catch (e) { console.error('cashflow istoric:', e instanceof Error ? e.message : e); }
+}
+
+/** Saved bank balances per day and the invoices paid or collected, per week. */
+export async function cashflowHistory(c: any, input: unknown) {
+  const { firma: f } = stateSchema.parse(input);
+  const by = await docs(c.cloud, f, ['solduri', 'istoric', 'ajustari', 'parteneri', 'setari', 'loturi']);
+  const setari = by.setari?.find(d => d.id === 'main')?.data || {};
+  return {
+    solduri: (by.solduri || []).map(d => d.data).sort((a, b) => String(b.data).localeCompare(String(a.data))),
+    items: historyItems((by.istoric || []).map(d => d.data), { aj: asMap(by.ajustari), part: asMap(by.parteneri, normName), setari }, (by.loturi || []).map(d => d.data)),
   };
 }
 

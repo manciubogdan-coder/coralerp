@@ -156,3 +156,60 @@ describe('Cash flow · restul achitat după o plată parțială', () => {
     expect(f.chain['0'].out).toBe(600); expect(f.rows.fRON.A.sum).toBe(1000);
   });
 });
+
+import { closedSince, detectedDay, historyItems, ibanOk, plausibleClose, snapshotOf } from '../../supabase/functions/_shared/cashflowRules';
+import { equalRates, parseDay, parseRo, partnerLines, scheduleFromLines, scheduleFromSheet } from '../../src/lib/cashflowImport';
+
+describe('Cash flow · istoricul plăților între două citiri din Senior', () => {
+  const before = snapshotOf([row({ key: 'a', doc: 'FF / 1', rest: 100 }), row({ key: 'b', doc: 'FF / 2', rest: 300 }), row({ key: 'c', doc: 'FF / 3', rest: -50 }), row({ key: 'd', doc: 'FF / 4', rest: 40 }),
+    row({ key: 'e1', doc: 'FF / 5', rest: 10, scad: '2026-12-20' }), row({ key: 'e2', doc: 'FF / 5', rest: 20, scad: '2026-12-10' })], 't1');
+  const after = snapshotOf([row({ key: 'b', doc: 'FF / 2', rest: 120 }), row({ key: 'd', doc: 'FF / 4', rest: 60 }), row({ key: 'e2', doc: 'FF / 5', rest: 20, scad: '2026-12-10' })], 't2');
+  it('factura dispărută e plătită integral, cea scăzută parțial; storno-urile și creșterile nu sunt plăți', () => {
+    expect(closedSince(before, after).map(c => [c.doc, c.amt, c.rest])).toEqual([['FF / 1', 100, 0], ['FF / 2', 180, 120], ['FF / 5', 10, 20]]);
+  });
+  it('documentul cu două scadențe se urmărește ca un singur sold', () => { expect(before.rows['furnizori_ron|FF / 5|ACME']).toEqual([30, '2026-12-01', '2026-12-10']); });
+  it('o citire din care dispare o mare parte din listă nu se trece în istoric', () => {
+    const many = snapshotOf(Array.from({ length: 200 }, (_, i) => row({ key: `k${i}`, doc: `FF / ${i}` })), 't');
+    expect(plausibleClose(many, closedSince(many, snapshotOf([], 't2')))).toBe(false);
+    expect(plausibleClose(before, closedSince(before, after))).toBe(true);
+  });
+  it('citirea de sâmbătă sau de luni dimineața se trece pe vineri', () => {
+    expect(detectedDay('2026-12-19T09:00:00Z')).toBe('2026-12-18'); // sâmbătă
+    expect(detectedDay('2026-12-21T07:00:00Z')).toBe('2026-12-18'); // luni 09:00
+    expect(detectedDay('2026-12-21T13:00:00Z')).toBe('2026-12-21'); // luni 15:00
+  });
+  it('listele vechi și cele noi dau aceleași rânduri; facturile excluse lipsesc', () => {
+    const docs = [{ sursa: 'clienti_eur', curs: 5, importat: '2026-12-23T09:00:00Z', items: [['X', 'CBG / 1', '2026-12-01', '2026-12-15', 100, 0], ['Y', 'CBG / 2', '2026-12-01', '2026-12-15', 50, 1]] },
+      { importat: '2026-12-24T09:00:00Z', items: [{ src: 'furnizori_ron', partener: 'ACME', doc: 'FF / 1', data: '2026-12-01', scad: '2026-12-31', amt: 70, rest: 30, ron: 70, paid: '2026-12-22T10:00:00Z' }] }];
+    const list = historyItems(docs, { aj: { 'clienti_eur|CBG / 2|Y': { exclus: true } }, part: {}, setari });
+    expect(list).toEqual([
+      { dir: 'in', ccy: 'EUR', partener: 'X', doc: 'CBG / 1', data: '2026-12-01', scad: '2026-12-15', amt: 100, partial: false, ron: 500, day: '2026-12-23' },
+      { dir: 'out', ccy: 'RON', partener: 'ACME', doc: 'FF / 1', data: '2026-12-01', scad: '2026-12-31', amt: 70, partial: true, ron: 70, day: '2026-12-22' }]);
+  });
+});
+
+describe('Cash flow · parteneri și eșalonări din fișiere', () => {
+  it('IBAN-ul se verifică cu cifra de control', () => { expect(ibanOk('RO49 AAAA 1B31 0075 9384 0000')).toBe(true); expect(ibanOk('RO48AAAA1B31007593840000')).toBe(false); expect(ibanOk('')).toBe(false); });
+  it('sume și date românești', () => { expect(parseRo('1.234,56')).toBe(1234.56); expect(parseRo('12,5')).toBe(12.5); expect(parseRo('1234.5')).toBe(1234.5); expect(parseDay('25.12.2026')).toBe('2026-12-25'); expect(parseDay(46381)).toBe('2026-12-25'); expect(parseDay('31.02.2026')).toBeNull(); });
+  it('fișierul de parteneri cere coloana Partener și una dintre IBAN, CUI, termen', () => {
+    expect(partnerLines([['Nume', 'Oraș'], ['ACME', 'Oradea']])).toBeNull();
+    expect(partnerLines([['raport'], ['Furnizor', 'IBAN', 'Termen plată'], [' acme  srl ', 'ro49 aaaa 1b31 0075 9384 0000', 30], ['FĂRĂ DATE', null, null], ['ALT', null, '45']]))
+      .toEqual([{ nume: 'acme srl', iban: 'RO49AAAA1B31007593840000', termen: 30 }, { nume: 'ALT', termen: 45 }]);
+  });
+  it('graficul din Excel adună obligațiile aceleiași zile', () => {
+    const s = scheduleFromSheet([['Termen plată', 'Obligație', 'Cont', 'Total'], ['25.01.2027', 'TVA', 'RO1', '1.000,50'], ['25.01.2027', 'CAS', 'RO2', 200], ['25.02.2027', 'TVA', 'RO1', 300]])!;
+    expect(s.rate.map(r => [r.n, r.d, r.t, r.det.length])).toEqual([[1, '2027-01-25', 1200.5, 2], [2, '2027-02-25', 300, 1]]);
+    expect(scheduleFromSheet([['a', 'b']])).toBeNull();
+  });
+  it('decizia ANAF: graficul sintetic, cu împărțirea pe impozite', () => {
+    const s = scheduleFromLines(['Decizia de eșalonare nr. 123 din data de 05.11.2026', 'GRAFIC SINTETIC', '1 25.01.2027 1.200,50', '2 25.02.2027 300,00', 'IMPOZIT: 412 - TVA', 'Contul in care se plateste: RO1', '1 25.01.2027 1.000,50', '2 25.02.2027 300,00']);
+    expect(s.nr).toBe('123'); expect(s.data).toBe('2026-11-05');
+    expect(s.rate.map(r => [r.n, r.d, r.t])).toEqual([[1, '2027-01-25', 1200.5], [2, '2027-02-25', 300]]);
+    expect(s.rate[0].det).toEqual([['TVA', 'RO1', 1000.5]]);
+  });
+  it('ratele egale păstrează totalul exact și ziua din lună', () => {
+    const r = equalRates(100, 3, '2027-01-31');
+    expect(r.map(x => [x.d, x.t])).toEqual([['2027-01-31', 33.33], ['2027-02-28', 33.33], ['2027-03-31', 33.34]]);
+    expect(equalRates(100, 2, '2027-01-10', true).map(x => x.d)).toEqual(['2027-01-31', '2027-02-28']);
+  });
+});

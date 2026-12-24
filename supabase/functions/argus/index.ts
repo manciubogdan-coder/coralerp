@@ -2,7 +2,7 @@ import { corsHeaders as baseCors } from "npm:@supabase/supabase-js@2/cors";
 import { cleanTransportOrigin } from "../_shared/truckOriginRules.ts";
 import { returnsReport } from "./returnsReport.ts";
 import { avizNirReport } from "./avizNirReport.ts";
-import { cashflowState, cashflowSave, cashflowStatements } from './cashflow.ts';
+import { cashflowHistory, cashflowState, cashflowSave, cashflowStatements } from './cashflow.ts';
 import { liveSituation } from "./liveSituation.ts";
 import { qualityVision } from "./qualityVision.ts";
 import { requireQualityReader } from "../_shared/qualityVisionAccess.ts";
@@ -660,9 +660,10 @@ Deno.serve(async (req) => {
     switch (action) {
       case 'cashflow_state':
       case 'cashflow_statements':
+      case 'cashflow_history':
       case 'cashflow_save': {
         if (req.method !== 'POST') return json({ error: 'Metodă invalidă.' }, 405);
-        try { return json(action === 'cashflow_state' ? await cashflowState(c, await req.json()) : action === 'cashflow_statements' ? await cashflowStatements(c, await req.json()) : await cashflowSave(c, await req.json(), auth.user.email || userId)); }
+        try { return json(action === 'cashflow_state' ? await cashflowState(c, await req.json()) : action === 'cashflow_statements' ? await cashflowStatements(c, await req.json()) : action === 'cashflow_history' ? await cashflowHistory(c, await req.json()) : await cashflowSave(c, await req.json(), auth.user.email || userId)); }
         catch (e) { return json({ error: e instanceof Error ? e.message : 'Cash flow-ul nu poate fi citit.' }, 400); }
       }
       case 'live_situation': {

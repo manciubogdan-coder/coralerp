@@ -334,3 +334,67 @@ export function lrdDatabaseProblem(lrdDb: string, coralDb: string): string | nul
   if (a === b) return 'Programul de pe serverul Senior citește tot baza Coral: trebuie actualizat la versiunea 2.2 și completat cu datele bazei LRD (LRD_DB_NAME, LRD_DB_USER, LRD_DB_PASSWORD).';
   return null;
 }
+
+/** IBAN check: country, two digits, 10–30 characters, remainder 1 modulo 97. */
+export const cleanIban = (s: unknown) => String(s ?? '').replace(/\s/g, '').toUpperCase();
+export function ibanOk(iban: unknown) {
+  const s = cleanIban(iban);
+  if (!/^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/.test(s)) return false;
+  let m = 0;
+  for (const ch of (s.slice(4) + s.slice(0, 4)).replace(/[A-Z]/g, c => String(c.charCodeAt(0) - 55))) m = (m * 10 + Number(ch)) % 97;
+  return m === 1;
+}
+
+/** Open balance per document (source|document|partner) at one complete Senior read: [balance, invoice date, due date]. */
+export type Snapshot = { at: string; rows: Record<string, [number, string | null, string | null]> };
+export function snapshotOf(rows: OpenRow[], at: string): Snapshot {
+  const m: Snapshot['rows'] = {};
+  for (const r of rows.slice().sort((a, b) => a.key < b.key ? -1 : 1)) {
+    const k = `${r.src}|${r.doc}|${r.partener}`, x = m[k];
+    m[k] = x ? [r2(x[0] + r.rest), x[1], x[2] && r.scad ? (x[2] < r.scad ? x[2] : r.scad) : x[2] || r.scad] : [r.rest, r.data, r.scad];
+  }
+  return { at, rows: m };
+}
+export type Closed = { src: string; partener: string; doc: string; data: string | null; scad: string | null; amt: number; rest: number };
+/** Invoices that left Senior's open list, or whose balance went down, between two complete reads. Credit notes and advances are not payments. */
+export function closedSince(prev: Snapshot, now: Snapshot): Closed[] {
+  const out: Closed[] = [];
+  for (const [k, [was, data, scad]] of Object.entries(prev.rows)) {
+    const rest = now.rows[k]?.[0] ?? 0;
+    if (was <= 0 || rest < 0 || rest > was - 0.005) continue;
+    const [src, doc, ...p] = k.split('|');
+    out.push({ src, doc, partener: p.join('|'), data, scad, amt: r2(was - rest), rest: r2(rest) });
+  }
+  return out;
+}
+/** A read that loses a large share of the open list at once is a broken read, not a wave of payments. */
+export const plausibleClose = (prev: Snapshot, closed: Closed[]) => closed.filter(c => c.rest === 0).length <= Math.max(50, Object.keys(prev.rows).length * 0.3);
+
+export type HistItem = { dir: 'in' | 'out'; ccy: string; partener: string; doc: string; data: string | null; scad: string | null; amt: number; partial: boolean; ron: number; day: string };
+/** The day a payment detected at a read most likely happened: a weekend or Monday-morning read belongs to the last working day. */
+export function detectedDay(at: string, from?: string | null) {
+  const local = new Date(new Date(at).toLocaleString('en-US', { timeZone: 'Europe/Bucharest' }));
+  let d = Math.floor(Date.UTC(local.getFullYear(), local.getMonth(), local.getDate()) / DAY);
+  const w = local.getDay();
+  if (w === 6) d -= 1; else if (w === 0) d -= 2; else if (w === 1 && local.getHours() < 14) d -= 3;
+  const f = dnum(from || null);
+  return diso(f != null && d < f ? f : d);
+}
+/** History documents (the old per-file lists and the ones recorded at each Senior read) as one list of paid and collected invoices. */
+export function historyItems(docs: any[], st: Pick<State, 'aj' | 'part' | 'setari'>, lots: any[] = []): HistItem[] {
+  const lotAt = new Map<string, string>();
+  for (const l of lots) for (const it of l.items || []) if (it.key && l.creat) lotAt.set(it.key, l.creat);
+  const out: HistItem[] = [];
+  for (const d of docs) {
+    const day0 = detectedDay(d.importat, d.deLa);
+    for (const r of d.items || []) {
+      const old = Array.isArray(r), src = old ? d.sursa : r.src, partener = old ? r[0] : r.partener, doc = old ? r[1] : r.doc, key = `${src}|${doc}|${partener}`;
+      if (st.aj[key]?.exclus || st.part[normName(partener)]?.viaFix) continue;
+      const dir = String(src).startsWith('clienti') ? 'in' : 'out', ccy = String(src).split('_')[1]?.toUpperCase() || 'RON', amt = Number(old ? r[4] : r.amt) || 0;
+      const ts = old ? markOf(st.aj[key])?.at || r[6] || lotAt.get(key) : r.paid;
+      out.push({ dir, ccy, partener, doc, data: old ? r[2] : r.data, scad: old ? r[3] : r.scad, amt, partial: !!(old ? r[5] : r.rest),
+        ron: old ? (ccy === 'EUR' && d.curs ? amt * d.curs : amt * rateFor(st.setari, ccy, dir)) : Number(r.ron) || 0, day: ts ? String(ts).slice(0, 10) : day0 });
+    }
+  }
+  return out;
+}
