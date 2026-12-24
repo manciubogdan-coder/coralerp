@@ -30,7 +30,8 @@ export async function dashboardExtras(c: { legacy: any; cloud: any }, from: stri
         pe_severitate: [...sev.entries()].map(([severitate, n]) => ({ severitate, n })),
       };
     })().catch(fail),
-    fetchAll(c.cloud, "app_tasks", "id,status,due_at,department,completed_at", (q) => q.order("id"))
+    // tasks live in the operational database (column `deadline`), like the tasks page writes them
+    fetchAll(c.legacy, "app_tasks", "id,status,deadline,department,completed_at", (q) => q.order("id"))
       .then((rows) => taskSummary(rows, new Date().toISOString(), s, e)).catch(fail),
     fetchAll(c.legacy, "inventory", "id,name,quantity,unit,receipt_date", (q) => q.gt("quantity", 0).order("id"))
       .then((rows) => stockAge(rows, bucharestDay())).catch(fail),

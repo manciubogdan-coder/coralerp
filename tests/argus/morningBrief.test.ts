@@ -74,9 +74,9 @@ describe("dashboard extras", () => {
 
   it("counts open and overdue tasks, and finished ones only inside the period", () => {
     const r = taskSummary([
-      { status: "todo", due_at: "2026-12-20T10:00:00Z", department: "Calitate" },
-      { status: "in_progress", due_at: "2026-12-30T10:00:00Z", department: "Calitate" },
-      { status: "todo", due_at: null, department: null },
+      { status: "todo", deadline: "2026-12-20T10:00:00Z", department: "Calitate" },
+      { status: "in_progress", deadline: "2026-12-30T10:00:00Z", department: "Calitate" },
+      { status: "todo", deadline: null, department: null },
       { status: "done", completed_at: "2026-12-23T08:00:00+00:00" },
       { status: "done", completed_at: "2026-12-01T08:00:00+00:00" },
     ], "2026-12-24T06:00:00Z", "2026-12-23T00:00:00+02:00", "2026-12-23T23:59:59.999+02:00");

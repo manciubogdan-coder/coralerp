@@ -39,7 +39,7 @@ export function taskSummary(tasks: any[], nowIso: string, s: string, e: string) 
       if (at >= Date.parse(s) && at <= Date.parse(e)) finalizate++;
       continue;
     }
-    const late = !!t.due_at && new Date(t.due_at).getTime() < new Date(nowIso).getTime();
+    const late = !!t.deadline && new Date(t.deadline).getTime() < new Date(nowIso).getTime();
     const k = t.department || "Fără departament";
     const D = dep.get(k) ?? { departament: k, deschise: 0, intarziate: 0 };
     D.deschise++; deschise++;
