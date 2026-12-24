@@ -136,7 +136,7 @@ describe('Cash flow · ecranele vechi', () => {
     const r = row({ key: 'k', src: 'clienti_ron', dir: 'in', partener: 'METRO', scad: '2026-12-01', rest: 500 });
     expect(invoiceItems(state([r], {}, { METRO: { plata: { baza: 'scadenta', zile: [] } } }), today)[0].col).toBe('R');
     const it = invoiceItems(state([{ ...r, scad: '2026-12-11' }], {}, { METRO: { plata: { baza: 'scadenta', zile: [2] } } }), today)[0];
-    expect(it.how).toBe('regula'); expect(it.col).toBe('R'); // 15.12 is before this week: the rule date itself is overdue
+    expect(it.how).toBe('regula'); expect(it.col).toBe(0); expect(it.ruleR).toBe(true); // pay day 15.12 has passed: expected this week, not lost among arrears
   });
   it('avansul = rest negativ pe document de plată; altfel storno', () => {
     expect(docKind({ rem: -5, tipd: 'ECP' })).toBe('avans'); expect(docKind({ rem: -5, tipd: 'FF' })).toBe('storno'); expect(docKind({ rem: 5, tipd: 'FF' })).toBe('factura');
