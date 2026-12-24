@@ -2,7 +2,7 @@
 import { z } from 'npm:zod@3.25.76';
 import { bucharestDay, fetchAll } from '../_shared/appData.ts';
 import { seniorLive, seniorSqlAll } from '../_shared/senior.ts';
-import { closedSince, EST_CORAL, historyItems, lrdDatabaseProblem, markOf, plausibleClose, rateFor, snapshotOf, normName, seniorOpenRow, soldTotal, staleMarks, withKeys } from '../_shared/cashflowRules.ts';
+import { closedSince, EST_CORAL, historyItems, lrdDatabaseProblem, markOf, confirmedHistoryRead, rateFor, snapshotOf, normName, seniorOpenRow, soldTotal, staleMarks, withKeys } from '../_shared/cashflowRules.ts';
 
 const firma = z.enum(['coral', 'lrd']);
 /** Each company has its own Senior database on the same server, read with its own account: the request names the company and the program on the server picks the connection. */
@@ -132,7 +132,14 @@ async function recordHistory(cloud: any, f: string, rows: any[], aj: Record<stri
     if (prev?.rows) {
       if (JSON.stringify(prev.rows) === JSON.stringify(next.rows)) return;
       const closed = closedSince(prev, next);
-      if (!plausibleClose(prev, closed)) { console.error(`cashflow ${f}: citire respinsă pentru istoric, ${closed.length} documente dispărute deodată`); return; }
+      const { data: candidate, error: candidateError } = await table().select('data').match({ firma: f, colectie: 'surse', id: 'senior-candidat' }).maybeSingle();
+      if (candidateError) throw new Error(candidateError.message);
+      if (!confirmedHistoryRead(prev, next, candidate?.data)) {
+        const { error: e } = await table().upsert({ firma: f, colectie: 'surse', id: 'senior-candidat', data: next, updated_at: now, updated_by: 'citire Senior' });
+        if (e) throw new Error(e.message);
+        console.error(`cashflow ${f}: ${closed.length} documente dispărute deodată; istoric în așteptarea unei citiri de confirmare`);
+        return;
+      }
       const items = closed.filter(x => !aj[`${x.src}|${x.doc}|${x.partener}`]?.exclus && !part[normName(x.partener)]?.viaFix).map(x => {
         const dir = x.src.startsWith('clienti') ? 'in' : 'out', ccy = x.src.split('_')[1]?.toUpperCase() || 'RON';
         return { ...x, ron: Math.round(x.amt * rateFor(setari, ccy, dir) * 100) / 100, paid: markOf(aj[`${x.src}|${x.doc}|${x.partener}`])?.at || null };
@@ -144,6 +151,8 @@ async function recordHistory(cloud: any, f: string, rows: any[], aj: Record<stri
     }
     const { error: e } = await table().upsert({ firma: f, colectie: 'surse', id: 'senior', data: next, updated_at: now, updated_by: 'citire Senior' });
     if (e) throw new Error(e.message);
+    const { error: cleanupError } = await table().delete().match({ firma: f, colectie: 'surse', id: 'senior-candidat' });
+    if (cleanupError) throw new Error(cleanupError.message);
   } catch (e) { console.error('cashflow istoric:', e instanceof Error ? e.message : e); }
 }
 

@@ -36,7 +36,8 @@ export async function seniorSqlAll(sb: Rpc, sql: string, orderBy: string, waitMs
   const all: any[] = [];
   for (let off = 0; ; off += 500) {
     const r = await seniorLive(sb, "sql", { sql: `${sql} ORDER BY ${orderBy} OFFSET ${off} ROWS FETCH NEXT 500 ROWS ONLY`, ...(firma ? { firma } : {}) }, waitMs);
-    const page = Array.isArray(r) ? r : [];
+    if (!Array.isArray(r)) throw new SeniorLiveError("Senior a returnat un rezultat nevalid; citirea nu poate fi considerată completă.");
+    const page = r;
     all.push(...page);
     if (page.length < 500) return all;
   }

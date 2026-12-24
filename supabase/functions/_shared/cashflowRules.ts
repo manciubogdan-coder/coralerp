@@ -367,8 +367,15 @@ export function closedSince(prev: Snapshot, now: Snapshot): Closed[] {
   }
   return out;
 }
-/** A read that loses a large share of the open list at once is a broken read, not a wave of payments. */
+/** A large wave of closures needs confirmation by a second complete read. */
 export const plausibleClose = (prev: Snapshot, closed: Closed[]) => closed.filter(c => c.rest === 0).length <= Math.max(50, Object.keys(prev.rows).length * 0.3);
+
+/** A rejected large change must not freeze history forever; a subsequent agreeing read confirms it. */
+export function confirmedHistoryRead(prev: Snapshot, next: Snapshot, candidate?: Snapshot | null) {
+  if (plausibleClose(prev, closedSince(prev, next))) return true;
+  return !!candidate?.rows && Object.keys(candidate.rows).length > 0 &&
+    plausibleClose(candidate, closedSince(candidate, next));
+}
 
 export type HistItem = { dir: 'in' | 'out'; ccy: string; partener: string; doc: string; data: string | null; scad: string | null; amt: number; partial: boolean; ron: number; day: string };
 /** The day a payment detected at a read most likely happened: a weekend or Monday-morning read belongs to the last working day. */
