@@ -9,6 +9,7 @@ const L = (f: () => Promise<{ default: React.ComponentType<any> }>, withDepot?: 
 
 // Componentele reale ale rapoartelor, aceleași ca în huburi.
 export const REPORT_VIEWS: Record<string, View> = {
+  'situatie-live': L(() => import('@/pages/LiveSituationPage')),
   "productie-acum": L(() => import("@/components/productie/ProductionDashboardReal")),
   "rapoarte-productie": L(() => import("@/components/productie/Reports")),
   "plan-realizat": L(() => import("@/components/productie/ReportsMirror")),

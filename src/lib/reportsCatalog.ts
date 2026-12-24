@@ -36,6 +36,13 @@ const DEP = (...d: DepartmentRole[]): ReportAccess => ({ departments: d });
 
 export const REPORTS: ReportEntry[] = [
   {
+    id: 'situatie-live', name: 'Situație live', theme: 'conducere', access: { adminOnly: true },
+    question: 'Ce avem încă deschis, de încasat și de livrat?',
+    shows: 'Comenzi deschise, solduri de facturi din Senior, stoc scriptic pe depozite și livrări rămase.',
+    howToRead: ['Comenzile, stocul și soldurile sunt situația actuală.', 'Orizontul ales se aplică livrărilor; pentru restanțe mai vechi, extinde data de început.', 'Creditele sunt separate; producția terminată nu dovedește expediția.'],
+    source: 'Aplicația operațională și citiri live Senior, fără apeluri AI.',
+  },
+  {
     id: "productie-acum", name: "Producția acum", theme: "productie", access: DEP("productie"),
     question: "Cum arată producția în acest moment?",
     shows: "Comenzile zilei, progresul, liniile active, încărcarea capacității și harta liniilor.",

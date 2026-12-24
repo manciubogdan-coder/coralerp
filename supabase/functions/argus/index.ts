@@ -2,6 +2,7 @@ import { corsHeaders as baseCors } from "npm:@supabase/supabase-js@2/cors";
 import { cleanTransportOrigin } from "../_shared/truckOriginRules.ts";
 import { returnsReport } from "./returnsReport.ts";
 import { avizNirReport } from "./avizNirReport.ts";
+import { liveSituation } from "./liveSituation.ts";
 import { qualityVision } from "./qualityVision.ts";
 import { requireQualityReader } from "../_shared/qualityVisionAccess.ts";
 import { createOpenAI } from "npm:@ai-sdk/openai@4";
@@ -656,6 +657,11 @@ Deno.serve(async (req) => {
 
 
     switch (action) {
+      case 'live_situation': {
+        if (req.method !== 'POST') return json({ error: 'Metodă invalidă.' }, 405);
+        try { return json(await liveSituation(c, await req.json())); }
+        catch (e) { return json({ error: e instanceof Error ? e.message : 'Raportul nu poate fi citit.' }, 400); }
+      }
       case 'quality_vision': {
         if (req.method !== 'POST') return json({ error: 'Metodă invalidă.' }, 405);
         try { return await qualityVision(c, await req.json(), corsHeaders); }

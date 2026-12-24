@@ -16,6 +16,7 @@ import ProfilePage from "./pages/ProfilePage";
 
 import DepartmentHub from "./pages/DepartmentHub";
 import AdministrativHub from "./pages/AdministrativHub";
+const LiveSituationPage = React.lazy(() => import('./pages/LiveSituationPage'));
 const ViziunePage = React.lazy(() => import("./pages/ViziunePage"));
 const AchizitiiRadarPage = React.lazy(() => import("./pages/AchizitiiRadarPage"));
 const ReturnsReportPage = React.lazy(() => import('./pages/ReturnsReportPage'));
@@ -392,6 +393,14 @@ const AppShell = () => {
                   element={
                     <ProtectedRoute requireDepartment="administrativ">
                       <AdministrativHub />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/administrativ/situatie-live"
+                  element={
+                    <ProtectedRoute requireAdmin>
+                      <React.Suspense fallback={null}><LiveSituationPage /></React.Suspense>
                     </ProtectedRoute>
                   }
                 />
