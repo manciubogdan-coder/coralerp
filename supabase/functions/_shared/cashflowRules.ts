@@ -99,6 +99,21 @@ export function critOf(part: Record<string, any>, name: string): string {
 export const critCat = (c: string) => /Leasing|Utilit/i.test(c || '');
 const hasPayRule = (part: any) => Array.isArray(part?.plata?.zile) && part.plata.zile.length > 0;
 
+/** Pending local compensations shrink as Senior's balance moves toward zero.
+ * Legacy/bank amounts without a baseline remain fully deductible. */
+export function pendingAdjustment(rest: number, aj: any): number {
+  const total = Number(aj?.platit) || 0;
+  const entries = (Array.isArray(aj?.compEntries) ? aj.compEntries : []).filter((e: any) => Number.isFinite(e.rest) && Number.isFinite(e.amount));
+  let nominal = 0, pending = 0;
+  for (const e of entries) {
+    nominal += e.amount;
+    const reduction = Math.sign(rest) === Math.sign(e.rest) || rest === 0 ? Math.max(0, Math.abs(e.rest) - Math.abs(rest)) : 0;
+    const done = Math.min(Math.abs(e.amount), reduction);
+    pending += e.amount - Math.sign(e.amount) * done;
+  }
+  return r2(total - nominal + pending);
+}
+
 export type Item = OpenRow & { ruleR?: boolean; rem: number; ron: number; due: number | null; how: string; col: Col; paid?: string | null; partial?: boolean; moved?: boolean };
 export type State = { rows: OpenRow[]; aj: Record<string, any>; part: Record<string, any>; setari: Settings; fixe?: any[]; esal?: any[]; jurnal?: any[] };
 
@@ -110,7 +125,7 @@ export function invoiceItems(st: State, today: number): Item[] {
     if (aj.exclus || part?.viaFix) continue;
     const { due, how } = dueOf(row, aj, part, st.setari), rate = rateFor(st.setari, row.ccy, row.dir);
     const base = { ...row, due, how, moved: !!aj.to };
-    const at = aj.marcat_la || aj.achitat, comp = Number(aj.platit) || 0;
+    const at = aj.marcat_la || aj.achitat, comp = pendingAdjustment(row.rest, aj);
     const partial = at && aj.suma != null ? [{ amt: Number(aj.suma), ts: at }] : !at ? (aj.achPart || []) : [];
     if (at && aj.suma == null) {
       const rem = r2(row.rest - comp);
@@ -208,7 +223,7 @@ export function computeFlow(st: State, today: number): Flow {
     const aj = st.aj[row.key];
     if (!aj || aj.exclus) continue;
     const at = aj.marcat_la || aj.achitat, rate = rateFor(s, row.ccy, row.dir), rk = (row.dir === 'in' ? 'inc' : 'f') + row.ccy, base = { ...row, due: null, how: '', col: 'A', info: true };
-    if (at && aj.suma == null) { if (done(at)) { const rem = r2(row.rest - (Number(aj.platit) || 0)); addA(rk, rem * rate, { ...base, rem, ron: rem * rate, paid: at }); seen.add(row.key); } continue; }
+    if (at && aj.suma == null) { if (done(at)) { const rem = r2(row.rest - pendingAdjustment(row.rest, aj)); addA(rk, rem * rate, { ...base, rem, ron: rem * rate, paid: at }); seen.add(row.key); } continue; }
     for (const p of at ? [{ amt: aj.suma, ts: at }] : aj.achPart || []) if (done(p.ts)) { addA(rk, (+p.amt) * rate, { ...base, rem: r2(+p.amt), ron: (+p.amt) * rate, paid: p.ts, partial: true }); seen.add(row.key); }
   }
   // Marked here and since closed by Senior: still part of what was paid this week.
@@ -308,7 +323,7 @@ export function reconList(st: State, today: number) {
     if (!m || aj.exclus) continue;
     const day = dnum(String(m.at)), age = day == null ? 0 : Math.max(0, today - day);
     out.push({ key: row.key, dir: row.dir, ccy: row.ccy, partener: row.partener, doc: row.doc, day, age, source: m.source, lot: m.lot, conf: m.conf,
-      amt: r2(m.amount ?? row.rest - (Number(aj.platit) || 0)), full: m.amount == null, color: reconColor(age, { ...RECON_DEFAULT, ...(st.setari.praguri || {}) }) });
+      amt: r2(m.amount ?? row.rest - pendingAdjustment(row.rest, aj)), full: m.amount == null, color: reconColor(age, { ...RECON_DEFAULT, ...(st.setari.praguri || {}) }) });
   }
   return out.sort((a, b) => b.age - a.age || a.partener.localeCompare(b.partener, 'ro'));
 }
