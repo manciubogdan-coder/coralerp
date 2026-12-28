@@ -1,7 +1,34 @@
+import { balanceSchedule } from '../../supabase/functions/_shared/liveSituationRules';
+
 export type LiveRow = (string | number | null)[];
 export type ViewFilters = { search?: string; partner?: string; status?: string; minDays?: string; maxDays?: string; sortColumn?: number; descending?: boolean };
 export const normalizeSearch = (v: unknown) => String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('ro').trim();
 const financialSection = (section: string) => section === 'invoices' || section === 'payables';
+
+export type LiveReport = { columns: string[]; rows: LiveRow[]; totals: {unit:string; quantity:number}[]; note:string; readAt:string };
+
+/** Scope the complete current-state read before cards, table filters and Excel. */
+export function scopeLiveReport(report: LiveReport, section: string, from: string, to: string, today: string): LiveReport {
+  if (section === 'stock') return report;
+  const financial = financialSection(section);
+  const dateColumn = financial ? 3 : section === 'orders' ? 4 : 3;
+  const rows = report.rows.filter(row => {
+    const day = typeof row[dateColumn] === 'string' ? (row[dateColumn] as string).slice(0,10) : '';
+    return /^\d{4}-\d{2}-\d{2}$/.test(day) && day >= from && day <= to;
+  });
+  if (!financial) return { ...report, rows, totals: selectionTotals(rows, section), note: section === 'orders'
+    ? `Comenzi încă deschise acum, cu data planificată între ${from} și ${to}. Fără dată planificată nu sunt incluse. Cantitățile sunt cele planificate, nu restul fizic după producție sau recepții.`
+    : report.note };
+  const sums = balanceSchedule(rows.map(row => ({balance:Number(row[4]) || 0, due:String(row[3]).slice(0,10)})), today);
+  const payable = section === 'payables';
+  return { ...report, rows, totals: [
+    {unit:payable ? 'lei de plătit' : 'lei de încasat',quantity:sums.unpaid},
+    {unit:'lei restanți',quantity:sums.overdue}, {unit:'lei scadenți azi',quantity:sums.today},
+    {unit:'lei în următoarele 7 zile (fără azi)',quantity:sums.next7},
+    {unit:'lei cu scadență ulterioară',quantity:sums.later},
+    {unit:'lei fără scadență',quantity:sums.unknown}, {unit:'lei credite nealocate',quantity:sums.credits},
+  ], note:`Solduri rămase acum pentru facturile cu scadența între ${from} și ${to}, inclusiv capetele intervalului, indiferent de data emiterii. Facturile fără scadență și restanțele dinaintea intervalului nu sunt incluse; extinde începutul pentru restanțe mai vechi. ${payable ? 'Soldul pozitiv este de plătit furnizorului (semnul Senior este inversat); nu include taxe, salarii sau alte obligații fără factură furnizor.' : 'Soldul pozitiv este de încasat de la client.'} Soldurile de până la 0,05 lei inclusiv sunt ascunse. Creditele sunt separate, fără compensare automată. Nu reprezintă soldul istoric, profitul sau banii din bancă; documentele contabile nu sunt modificate.` };
+}
 
 /** Sort all matching rows before pagination; unknown values always remain last. */
 export function selectLiveRows(rows: LiveRow[], section: string, filters: ViewFilters): LiveRow[] {

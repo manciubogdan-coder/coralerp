@@ -1,4 +1,5 @@
 # Roadmap
+- [x] Situație live: carduri, liste, totaluri și Excel după scadențele din intervalul ales (Azi doar azi, săptămână/lună inclusive); comenzi după data planificată, stoc actual explicat separat. 14 teste trec; pagina cu date controlate confirmă 100/700/600 lei și Excel numeric pentru ambele secțiuni. Sesiunea reală a utilizatorului indisponibilă; nu publicat.
 - [x] Cash flow LRD prin puntea existentă LRD Command: extensie 7.2 cu canal Coral separat; 53 teste Cash flow + 3 teste punte, transport autentificat/refuz suprascriere și permisiuni verificate; funcțiile instalate și arhiva pregătită. Review fără constatări importante.
 - [ ] Cash flow LRD real: utilizatorul înlocuiește programul punții LRD cu 7.2 și completează CORAL_BRIDGE_URL/TOKEN local; apoi se verifică facturile și codurile Senior. Nicio factură reală LRD nu a fost citită în această verificare.
 - [x] Cash Flow: compensările noi păstrează reperul soldului Senior; reducerea înregistrată ulterior nu se scade din nou. Compatibilitate pentru sume vechi/bancă, compensări succesive și anulare; 49 teste trec. Fără modificări pe documente reale.
