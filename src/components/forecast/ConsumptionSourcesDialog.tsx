@@ -9,7 +9,7 @@ export interface ConsumptionSource {
 }
 
 export default function ConsumptionSourcesDialog({ selection, onClose }: {
-  selection: { name: string; day: string; unit: string; sources: ConsumptionSource[]; total: number; estimated: boolean } | null;
+  selection: { name: string; day: string; unit: string; sources: ConsumptionSource[]; total: number; estimated: boolean; avgPeriod?: string } | null;
   onClose: () => void;
 }) {
   const fmt = (n: number) => n.toLocaleString('ro-RO', { maximumFractionDigits: 2 });
@@ -17,7 +17,7 @@ export default function ConsumptionSourcesDialog({ selection, onClose }: {
     <DialogContent className="max-w-3xl max-h-[85vh] flex flex-col">
       <DialogHeader>
         <DialogTitle>Consum — {selection?.name}</DialogTitle>
-        <DialogDescription>{selection?.day} · {selection?.estimated ? 'Consum estimat din media transferurilor în producție din aceeași zi a săptămânii (ultimele 4 săptămâni).' : 'Consum real: bonurile de transfer din depozit în producție din această zi.'}</DialogDescription>
+        <DialogDescription>{selection?.day} · {selection?.estimated ? `Consum estimat din media transferurilor în producție din aceeași zi a săptămânii (${selection.avgPeriod || 'ultimele 4 săptămâni'}).` : 'Consum real: bonurile de transfer din depozit în producție din această zi.'}</DialogDescription>
       </DialogHeader>
       <div className="min-h-0 overflow-auto">
         <table className="w-full text-sm">

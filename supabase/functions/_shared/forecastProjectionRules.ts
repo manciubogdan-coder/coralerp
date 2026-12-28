@@ -22,6 +22,20 @@ const shiftDay = (day: string, delta: number) => {
   const d = new Date(`${day}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + delta); return d.toISOString().slice(0, 10);
 };
 
+/** Days whose consumption feeds the projection's weekday average: the 4 weeks before today, or in Istoric the chosen
+ *  reference period (only days already over, never today or later). */
+export function averageReferenceDays(mode: 'live' | 'istoric', today: string, from?: string, to?: string) {
+  const yesterday = shiftDay(today, -1);
+  let start = shiftDay(today, -28), end = yesterday;
+  if (mode === 'istoric' && from && to) {
+    end = to > yesterday ? yesterday : to;
+    start = from > end ? end : from;
+  }
+  const days: string[] = [];
+  for (let d = start; d <= end; d = shiftDay(d, 1)) days.push(d);
+  return days;
+}
+
 /** Seven completed Bucharest calendar days, using the same actual consumption as the projection. */
 export function sevenDayBuffer(consumption: Record<string, number>, today: string) {
   const days = Array.from({ length: 7 }, (_, i) => {

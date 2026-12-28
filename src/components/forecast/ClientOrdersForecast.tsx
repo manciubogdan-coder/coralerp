@@ -34,7 +34,7 @@ import { arrivalFor, arrivalDayForOrders, dailyPlan, type DailyPlanStep } from '
 import { loadProductionUsage } from '@/lib/productionUsage';
 import type { ProductionUsage } from '@/lib/forecastReconciliation';
 import ProductionUsageBreakdown from '@/components/production/ProductionUsageBreakdown';
-import { projectionDemand } from '../../../supabase/functions/_shared/forecastProjectionRules';
+import { averageReferenceDays, projectionDemand } from '../../../supabase/functions/_shared/forecastProjectionRules';
 import { rowsWithSuggestedOrder } from '@/lib/achizitii/weeklySuggestions';
 
 interface Props {
@@ -159,6 +159,8 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
   const [suggestedWeekKey, setSuggestedWeekKey] = useState<string | null>(null);
   const [consumptionSelection, setConsumptionSelection] = useState<{ key: string; day: string; index: number; week?: { day: string; index: number }[] } | null>(null);
   const [refRange, setRefRange] = useState<{ from: Date; to: Date }>({ from: subDays(new Date(), 7), to: subDays(new Date(), 1) });
+  // Perioada din care vine media de consum a proiecției (ultimele 4 săptămâni, sau perioada aleasă la Istoric).
+  const [avgPeriod, setAvgPeriod] = useState('ultimele 4 săptămâni');
 
 
   const getTableNames = () => {
@@ -355,8 +357,13 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
         : inventoryType === "etichete" ? "etichete_daily_stock_snapshots" : "daily_stock_snapshots";
       const todayStr = businessDay(new Date().toISOString());
       // Include 4 weeks before today so future days can use the weekday average of production transfers.
+      // In Istoric the average follows the chosen reference period, which may start earlier than that.
       const avgStart = addDays(today, -28);
-      const historyFrom = format(projFrom < avgStart ? projFrom : avgStart, 'yyyy-MM-dd');
+      const transferRefDays = averageReferenceDays(m, format(today, 'yyyy-MM-dd'), format(refStart, 'yyyy-MM-dd'), format(refEnd, 'yyyy-MM-dd'));
+      const dRo = (d: string) => `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}`;
+      const nextAvgPeriod = m === 'istoric' ? `perioada aleasă ${dRo(transferRefDays[0])} – ${dRo(transferRefDays[transferRefDays.length - 1])}` : 'ultimele 4 săptămâni';
+      const firstRead = [projFrom, avgStart, new Date(`${transferRefDays[0]}T00:00:00`)].reduce((a, b) => (b < a ? b : a));
+      const historyFrom = format(firstRead, 'yyyy-MM-dd');
       const historyTo = format(addDays(projTo > today ? projTo : today, 1), 'yyyy-MM-dd');
       const allSnapshots = await readPages(() => supabase.from(snapTable)
         .select('product_id, name, quantity, unit, snapshot_date').gte('snapshot_date', historyFrom)
@@ -524,7 +531,7 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
           need.set(k, { name: p.name, qty: 0, perDay: [0, 0, 0, 0, 0, 0, 0] });
       });
 
-      const transferRefDays = eachDayOfInterval({ start: avgStart, end: addDays(today, -1) }).map(d => format(d, 'yyyy-MM-dd'));
+      setAvgPeriod(nextAvgPeriod);
       const result: Row[] = [...need.entries()].map(([key, v]) => {
         const p = productByName.get(key);
         const pt = Number(p?.pt_percent) || 0;
@@ -676,7 +683,7 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
   const arrivalDay = useMemo(() => arrivalDayForOrders(rows), [rows]);
   // Consumul unei zile: zilele trecute = transferurile reale din depozit în producție;
   // azi (zi în curs) = media istorică a zilei, sau transferurile de azi dacă le-au depășit deja;
-  // zilele viitoare = media transferurilor din aceeași zi a săptămânii (ultimele 4 săptămâni).
+  // zilele viitoare = media transferurilor din aceeași zi a săptămânii (ultimele 4 săptămâni; la Istoric, perioada de referință aleasă).
   const dayDemand = useCallback((row: any, day: string) => {
     return projectionDemand(row.actualConsumption, row.transferAvg, day, todayKey);
   }, [todayKey]);
@@ -848,9 +855,9 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
         const actual = d < todayKey || (d === todayKey && (row.actualConsumption[d] || 0) > avg);
         if (actual) row.consumptionSources.filter(s => s.day === d).forEach(s => sources.push({ ...s, source: `${label} · ${s.source}` }));
         else if (q > 0) { estimated = true; sources.push({ id: `avg-${d}`, day: d, source: `${label} · estimat`,
-          detail: `Media transferurilor în producție din ultimele 4 săptămâni, în aceeași zi a săptămânii`, quantity: q }); }
+          detail: `Media transferurilor în producție din ${avgPeriod}, în aceeași zi a săptămânii`, quantity: q }); }
       });
-      const wk = consumptionSelection.week; return { name: row.name, unit: row.unit, day: `Săptămâna ${format(new Date(`${wk[0].day}T12:00:00`), 'dd.MM')} – ${format(new Date(`${wk[wk.length - 1].day}T12:00:00`), 'dd.MM.yyyy')}`, sources, total, estimated };
+      const wk = consumptionSelection.week; return { name: row.name, unit: row.unit, day: `Săptămâna ${format(new Date(`${wk[0].day}T12:00:00`), 'dd.MM')} – ${format(new Date(`${wk[wk.length - 1].day}T12:00:00`), 'dd.MM.yyyy')}`, sources, total, estimated, avgPeriod };
     }
     const { day, index } = consumptionSelection;
     const total = projection.get(row.key)?.[index]?.consumption || 0;
@@ -862,12 +869,12 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
     const sources = actual ? transfers
       : total > 0
         ? [{ id: 'average', day, source: `Medie transferuri în producție de ${weekday}`,
-            detail: `Media bonurilor de transfer către producție din ultimele 4 săptămâni (${weekday})`
+            detail: `Media bonurilor de transfer către producție din ${avgPeriod} (${weekday})`
               + (day === todayKey ? `\nTransferat azi până acum: ${fmtQ(transferredSoFar)} ${row.unit} (ziua nu s-a terminat)` : ''),
             quantity: total }]
         : [];
-    return { name: row.name, unit: row.unit, day, sources, total, estimated: !actual };
-  }, [consumptionSelection, filtered, projection, todayKey]);
+    return { name: row.name, unit: row.unit, day, sources, total, estimated: !actual, avgPeriod };
+  }, [consumptionSelection, filtered, projection, todayKey, avgPeriod]);
 
   const orderLines: OrderLineInput[] = useMemo(
     () =>
@@ -1154,7 +1161,7 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
               { locale: ro }
             )} (${ordersCount} comenzi) și este proiectată în viitor pentru a estima necesarul și pe câte zile ajunge stocul.`}
         {view === "proiectie" &&
-          ` Proiecție: recepțiile înlocuiesc comenzile în stocul final; până azi consumul este cel din transferurile către producție, iar pentru viitor este necesar estimat. Perioada ${format(
+          ` Proiecție: recepțiile înlocuiesc comenzile în stocul final; până azi consumul este cel din transferurile către producție, iar pentru viitor este media transferurilor către producție din ${avgPeriod}, pe aceeași zi a săptămânii. Perioada ${format(
             projFrom,
             "dd MMM",
             { locale: ro }
