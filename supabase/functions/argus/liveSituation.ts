@@ -1,7 +1,7 @@
 import { z } from 'npm:zod@3.25.76';
 import { bucharestDay, fetchAll } from '../_shared/appData.ts';
 import { seniorSqlAll } from '../_shared/senior.ts';
-import { balanceSchedule, balanceStatus, remainingDelivery, unitTotals, visibleInvoiceBalances } from '../_shared/liveSituationRules.ts';
+import { balanceSchedule, balanceStatus, remainingDelivery, unitTotals, visibleInvoiceBalances, valueStockLot } from '../_shared/liveSituationRules.ts';
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(v => !isNaN(Date.parse(v)) && new Date(v).toISOString().slice(0, 10) === v);
 const schema = z.object({ section: z.enum(['orders', 'invoices', 'payables', 'stock', 'deliveries']), from: date, to: date }).refine(v => v.from <= v.to && Date.parse(v.to) - Date.parse(v.from) <= 370 * 86400000, 'Alege o perioadă de cel mult un an.');
@@ -16,9 +16,26 @@ export async function liveSituation(c: any, input: unknown) {
   const base = { section, from, to, readAt: new Date().toISOString() };
   if (section === 'stock') {
     const lots = (await Promise.all(warehouses.map(async ([p, warehouse]) =>
-      (await fetchAll(c.legacy, `${p}inventory`, 'id,name,quantity,unit,lot_number,receipt_date', q => q.gt('quantity', 0).order('id'))).map(r => ({ ...r, warehouse }))
+      (await fetchAll(c.legacy, `${p}inventory`, 'id,name,quantity,unit,lot_number,receipt_date,products:product_id(cod_produs)', q => q.gt('quantity', 0).order('id'))).map(r => ({ ...r, warehouse }))
     ))).flat();
-    return { ...base, columns: ['Depozit', 'Produs', 'Lot', 'Data recepției', 'Cantitate', 'UM'], rows: lots.map(r => [r.warehouse, r.name, r.lot_number, r.receipt_date?.slice(0,10), Number(r.quantity), r.unit]), totals: unitTotals(lots), note: 'Stocul scriptic pozitiv din aplicație, acum; nu este inventar fizic și nu reprezintă stocul istoric al perioadei. Fiecare lot este separat. Totaluri separate pe depozit și UM.' };
+    const prices = lots.length ? await seniorSqlAll(c.cloud, `SELECT id, code, name, unit, price, day FROM (
+      SELECT d.Articol_ID id, a.Cod code, a.Denumire name, um.Cod unit,
+      CAST(d.Valoare_Neta_Rol AS float)/NULLIF(CAST(d.Cantitate AS float),0) price,
+      CONVERT(char(10),h.Data,120) day,
+      ROW_NUMBER() OVER (PARTITION BY d.Articol_ID,d.UM_ID ORDER BY h.Data DESC,d.D_ID DESC) rn
+      FROM dbo.C_H_Note_Contabile h WITH (NOLOCK)
+      JOIN dbo.C_Tipuri_Document t WITH (NOLOCK) ON t.Tip_Document_ID=h.Tip_Document_ID
+      JOIN dbo.C_D_Note_Contabile d WITH (NOLOCK) ON d.H_ID=h.H_ID
+      JOIN dbo.D_Articole a WITH (NOLOCK) ON a.Articol_ID=d.Articol_ID
+      LEFT JOIN dbo.D_Articole_UM um WITH (NOLOCK) ON um.UM_ID=d.UM_ID
+      WHERE t.Cod='NIR' AND ISNULL(h.Anulat,0)=0 AND d.Cantitate>0
+      AND h.Data<DATEADD(day,1,'${today}')
+    ) latest WHERE rn=1`, 'id,unit') : [];
+    const valued=lots.map(r=>({...r,...valueStockLot({...r,code:r.products?.cod_produs},prices)}));
+    const total=valued.reduce((sum,r)=>sum+(r.value ?? 0),0), missing=valued.filter(r=>r.value==null).length;
+    const groups=new Map<string,number>();
+    for(const r of valued) groups.set(r.warehouse,(groups.get(r.warehouse)||0)+(r.value ?? 0));
+    return { ...base, columns: ['Depozit', 'Produs', 'Lot', 'Data recepției', 'Cantitate', 'UM','Preț evaluare (lei/UM)','Valoare stoc (lei)','Data prețului NIR'], rows: valued.map(r => [r.warehouse, r.name, r.lot_number, r.receipt_date?.slice(0,10), Number(r.quantity), r.unit,r.price,r.value,r.day]), totals: [{unit:'lei valoare stoc evaluat',quantity:total},...Array.from(groups,([warehouse,quantity])=>({unit:`lei · ${warehouse}`,quantity})),{unit:'loturi fără preț verificat',quantity:missing}], note: `Stocul scriptic pozitiv actual × prețul net în lei/UM din ultima intrare NIR Senior (fără TVA). Evaluare la ultimul preț, nu valoarea contabilă exactă a fiecărui lot și nu stoc istoric. Potrivire după codul produsului sau denumirea exactă, în aceeași UM; fără conversii presupuse. ${missing ? `Total PARȚIAL: ${missing} loturi fără preț verificat sunt afișate cu „—” și nu intră în valoare.` : 'Toate loturile au preț verificat.'} Selectorul de perioadă nu schimbă stocul actual.` };
   }
   if (section === 'orders') {
     const [production, supplies] = await Promise.all([

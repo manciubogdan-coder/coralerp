@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { balanceSchedule, balanceStatus, receivableTotals, remainingDelivery, unitTotals, visibleInvoiceBalances } from '../../supabase/functions/_shared/liveSituationRules';
+import { valueStockLot, balanceSchedule, balanceStatus, receivableTotals, remainingDelivery, unitTotals, visibleInvoiceBalances } from '../../supabase/functions/_shared/liveSituationRules';
 describe('Situație live',()=>{
   it('ascunde cel mult cinci bani în ambele sensuri înainte de totaluri, fără modificarea soldurilor',()=>{
     const input = [0,0.01,0.02,-0.02,0.03,-0.03,0.04,-0.04,0.05,-0.05,0.05000000001,0.06,-0.06,100].map(balance=>({balance,due:'2026-12-23'}));
@@ -32,3 +32,16 @@ describe('Situație live',()=>{
     expect(unitTotals([{warehouse:'MP',unit:'kg',quantity:10},{warehouse:'MP',unit:'kg',quantity:5},{warehouse:'MP',unit:'buc',quantity:2},{warehouse:'Ambalaje',unit:'buc',quantity:3}])).toEqual([{unit:'MP · kg',quantity:15},{unit:'MP · buc',quantity:2},{unit:'Ambalaje · buc',quantity:3}]);
   });
 });
+ describe('Evaluarea stocului',()=>{
+ const prices=[{id:1,code:'A',name:'Produs',unit:'KG',price:4,day:'2026-12-28'},{id:2,code:'B',name:'Cutie',unit:'BUC',price:2,day:'2026-12-27'}];
+ it('calculează cantitatea actuală × preț net NIR în aceeași unitate',()=>{
+ expect(valueStockLot({name:'Produs',code:'A',unit:'kg',quantity:10},prices)).toEqual({price:4,value:40,day:'2026-12-28'});
+ expect(valueStockLot({name:'Cutie',unit:'bucăți',quantity:3},prices).value).toBe(6);
+ });
+ it('nu inventează prețuri fără cod/unitate compatibile sau la denumiri ambigue',()=>{
+ expect(valueStockLot({name:'Produs',code:'X',unit:'kg',quantity:10},prices).value).toBeNull();
+ expect(valueStockLot({name:'Produs',unit:'buc',quantity:10},prices).value).toBeNull();
+ expect(valueStockLot({name:'Produs',unit:'kg',quantity:10},[...prices,{...prices[0],id:3}]).value).toBeNull();
+ expect(valueStockLot({name:'Produs',unit:'kg',quantity:10},[{...prices[0],price:null}]).value).toBeNull();
+ });
+ });

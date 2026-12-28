@@ -1,4 +1,19 @@
 export const remainingDelivery = (accepted: unknown, dispatched: unknown) => Math.max(0, (Number(accepted) || 0) - (Number(dispatched) || 0));
+const stockKey = (v: unknown) => String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim().replace(/\s+/g,' ');
+const stockUnit = (v: unknown) => {
+  const key = stockKey(v);
+  return ['buc','bucati','pcs'].includes(key) ? 'buc' : key;
+};
+/** Last NIR price is a valuation basis, not the acquisition price of this particular lot. */
+export function valueStockLot(lot: {name: unknown; code?: unknown; unit: unknown; quantity: unknown}, prices: any[]) {
+  const matching = prices.filter(p => stockUnit(p.unit) === stockUnit(lot.unit) &&
+    (stockKey(lot.code) ? stockKey(p.code) === stockKey(lot.code) : stockKey(p.name) === stockKey(lot.name)));
+  const unique = new Set(matching.map(p => String(p.id)));
+  const price = unique.size === 1 ? matching[0] : null;
+  const amount = price?.price == null ? null : Number(price.price);
+  if (amount == null || !Number.isFinite(amount) || amount < 0) return {price:null, value:null, day:null};
+  return {price:amount, value:(Number(lot.quantity) || 0)*amount, day:price.day};
+}
 /** Presentation-only threshold in lei, applied before totals and exports. */
 export function visibleInvoiceBalances<T extends { balance: number }>(rows: T[]): T[] {
   return rows.filter(r => Math.round(Math.abs(Number(r.balance)) * 100) > 5);

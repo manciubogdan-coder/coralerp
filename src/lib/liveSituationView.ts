@@ -59,6 +59,16 @@ export function selectLiveRows(rows: LiveRow[], section: string, filters: ViewFi
 }
 
 export function selectionTotals(rows: LiveRow[], section: string): { unit: string; quantity: number }[] {
+  if (section === 'stock' && (!rows.length || rows.some(row=>row.length>=9))) {
+    const groups=new Map<string,number>();
+    let total=0,missing=0;
+    for(const row of rows) {
+      if(row[7]==null) { missing++; continue; }
+      const value=Number(row[7]) || 0;total+=value;
+      const key=`lei · ${row[0]}`;groups.set(key,(groups.get(key)||0)+value);
+    }
+    return [{unit:'lei valoare stoc evaluat',quantity:total},...Array.from(groups,([unit,quantity])=>({unit,quantity})),{unit:'loturi fără preț verificat',quantity:missing}];
+  }
   if (financialSection(section)) {
     let positive = 0, credits = 0;
     for (const row of rows) { const v = Number(row[4]) || 0; if (v > 0) positive += v; else credits += v; }

@@ -64,3 +64,9 @@ describe('Intervalul ales după scadență',()=>{
     expect(scopeLiveReport(orders,'stock','2026-12-28','2026-12-28','2026-12-28')).toBe(orders);
   });
 });
+
+it('subtotalul valoric folosește doar loturile evaluate, cu lipsuri distincte',()=>{
+ const rows:LiveRow[]=[['MP','A','L1',null,10,'kg',4,40,'2026-12-28'],['Ambalaje','B','L2',null,3,'buc',2,6,'2026-12-27'],['MP','C','L3',null,5,'kg',null,null,null]];
+ expect(selectionTotals(rows,'stock')).toEqual([{unit:'lei valoare stoc evaluat',quantity:46},{unit:'lei · MP',quantity:40},{unit:'lei · Ambalaje',quantity:6},{unit:'loturi fără preț verificat',quantity:1}]);
+ expect(selectionTotals([],'stock')[0].quantity).toBe(0);
+});
