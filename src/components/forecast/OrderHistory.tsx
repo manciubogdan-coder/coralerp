@@ -12,7 +12,7 @@ import { Calendar } from "@/components/ui/calendar";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
-import { Loader2, Search, CalendarIcon, Download, FileSpreadsheet, FileText, Package, Truck, Check, X, ChevronDown, ChevronRight, Trash2, Pencil } from "lucide-react";
+import { Loader2, Search, CalendarIcon, Download, FileSpreadsheet, FileText, Package, Truck, Check, X, ChevronDown, ChevronRight, Trash2, Pencil, Plus } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { format, startOfMonth, endOfMonth, subMonths } from "date-fns";
@@ -28,6 +28,9 @@ import TruckOriginSettings from "./TruckOriginSettings";
 import { readPages } from "@/lib/forecastReconciliation";
 import { palletQuantityFor, summarizePallets } from "@/lib/forecastGroups";
 import PdfLanguageMenu, { PDF_LANGUAGE_LABELS } from "./PdfLanguageMenu";
+import CreateSupplierOrderDialog, { type OrderLineInput } from "./CreateSupplierOrderDialog";
+
+const EMPTY_ORDER_LINES: OrderLineInput[] = [];
 
 interface OrderHistoryProps {
   inventoryType: "materii-prime" | "ambalaje" | "etichete";
@@ -82,6 +85,7 @@ const StatCard: React.FC<{
 );
 
 const OrderHistory: React.FC<OrderHistoryProps> = ({ inventoryType }) => {
+  const [createOrderOpen, setCreateOrderOpen] = useState(false);
   const [manifestOpen, setManifestOpen] = useState(false);
   const [orders, setOrders] = useState<HistoryOrder[]>([]);
   const [loading, setLoading] = useState(true);
@@ -537,6 +541,10 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ inventoryType }) => {
           <FileSpreadsheet className="h-4 w-4 mr-2" />
           Export Tot
         </Button>
+        <Button onClick={() => setCreateOrderOpen(true)}>
+          <Plus className="h-4 w-4 mr-2" />
+          Adaugă produse
+        </Button>
       </div>
 
       {/* Stats — each card filters the list below and opens the details of those orders */}
@@ -895,6 +903,16 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ inventoryType }) => {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <CreateSupplierOrderDialog
+        key={inventoryType}
+        open={createOrderOpen}
+        onOpenChange={setCreateOrderOpen}
+        inventoryType={inventoryType}
+        lines={EMPTY_ORDER_LINES}
+        defaultDeliveryDate={deliveryDay}
+        onCreated={() => { setSelected(new Set()); void fetchOrders(); }}
+      />
 
       {/* Dialog for selecting supplier when exporting orders without supplier */}
       <SupplierSelectDialog
