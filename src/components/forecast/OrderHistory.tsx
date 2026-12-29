@@ -90,7 +90,7 @@ const StatCard: React.FC<{
 
 const OrderHistory: React.FC<OrderHistoryProps> = ({ inventoryType }) => {
   const [createOrderOpen, setCreateOrderOpen] = useState(false);
-  const { origins, loading: originsLoading } = useTruckOrigins();
+  const { origins, loading: originsLoading, error: originsError } = useTruckOrigins(inventoryType === "materii-prime");
   const [manifestOpen, setManifestOpen] = useState(false);
   const [orders, setOrders] = useState<HistoryOrder[]>([]);
   const [loading, setLoading] = useState(true);
@@ -116,6 +116,7 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ inventoryType }) => {
   const prepareTruckMoves = async (ids: string[], targetDay: string, sourceDay = format(deliveryDay, "yyyy-MM-dd")) => {
     if (inventoryType !== "materii-prime" || !targetDay || targetDay === sourceDay) return [];
     if (originsLoading) throw new Error("Așteaptă încărcarea țărilor camioanelor și încearcă din nou.");
+    if (originsError) throw new Error("Țările camioanelor nu au putut fi citite. Reîncearcă după ce conexiunea revine.");
     const targetOrders = await readOrdersForDay(new Date(`${targetDay}T12:00:00`));
     const from = sourceDay < targetDay ? sourceDay : targetDay;
     const to = sourceDay < targetDay ? targetDay : sourceDay;
