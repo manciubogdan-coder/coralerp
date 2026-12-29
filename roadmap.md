@@ -181,3 +181,5 @@
 - [ ] Verifică editarea comenzilor reale în contul operațional — sesiunea nu este disponibilă; verificările au folosit date controlate.
 
 - [x] Hartă camioane LRD/iTrack în tab comun MP/Ambalaje/Etichete, acces pe depozit, poziții reale și traseu/timp estimat până la poarta confirmată Coral (46.824315, 21.692176). 5 teste reguli + 12 teste sesiune trecute; serviciul autentificat cu robotul existent citește 24 mașini și IF03LRD → 933 km / 623 min; fără sesiune 401. Verificare vizuală izolată desktop/mobil pentru toate cele trei depozite: selecție, ETA, GPS vechi, căutare, fără overflow sau erori; build OK. Contul operațional în browser nu a fost verificat: autentificarea proprie indisponibilă, cont temporar refuzat; nu s-au schimbat date operaționale.
+
+- [x] Import Senior: comenzile șterse/anulate în Senior dispar automat din producție (produsul → restoc), comanda veche înlocuită revine; 111133/111134/111135 → 111029/111030/111031 verificat pe date reale. Rândurile cu sesiune deschisă (Baby Spanac Lidl) se mută singure după finalizarea sesiunii.

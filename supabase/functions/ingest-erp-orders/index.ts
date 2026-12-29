@@ -7,6 +7,8 @@
 // Acoperirea automată din stoc la import e oprită: comenzile rămân nefăcute
 // până când operatorul confirmă că ia marfa din stoc (Picking).
 const AUTO_STOCK = false;
+// Regula proprietarului: orice comandă ștearsă sau anulată în Senior dispare din producție (ce s-a produs trece în restoc).
+const CANCEL_UNLINKED_DELETED = true;
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { applyInheritance, loadInheritanceCatalog, readAll } from '../_shared/productRecipes.ts';
 import { packagingStoreKey, packagingUnits } from '../_shared/packagingRules.ts';
@@ -16,6 +18,7 @@ import { canonicalOrders, customerOrderLinesSql } from './customerOrders.ts';
 import { findCarton, expandCarton, type MixedCarton } from '../_shared/mixedCartons.ts';
 import { cartonNameUnit } from './cartonUnit.ts';
 import { findAbsorbPairs, applyAbsorb } from './absorb.ts';
+import { applyVanished, existingOrdersSql, planVanished, safeNumber } from './vanished.ts';
 import { loadHorecaRouting, reconcileHorecaRouting } from '../_shared/horecaRouting.ts';
 import { loadHorecaGroups } from '../_shared/horecaGroupConfig.ts';
 
@@ -154,27 +157,30 @@ Deno.serve(async (req) => {
   // Senior dispatch notes/production receipts reuse the order's CC number with Acceptat 0;
   // read the real customer-order lines live so those copies never zero the orders.
   const orderNotes: any[] = [];
+  const rpc = async (fn: string, args: Record<string, unknown>) => {
+    const { data, error } = await cloud.rpc(fn, args);
+    if (error) throw new Error(error.message);
+    return data;
+  };
+  const liveSql = async (sql: string): Promise<any[]> => {
+    const id = await rpc('erp_live_enqueue', { p_kind: 'sql', p_payload: { sql } });
+    for (const until = Date.now() + 25000; Date.now() < until;) {
+      await new Promise((r) => setTimeout(r, 500));
+      const st = await rpc('erp_live_get', { p_id: id });
+      if (st?.status === 'done') return Array.isArray(st.result) ? st.result : [];
+      if (st?.status === 'error') throw new Error(st.error || 'Senior read failed');
+    }
+    throw new Error('Senior live read timed out');
+  };
+  // Comenzile CC citite live în această rulare: dovada că citirea ajunge la baza corectă.
+  let liveRows: any[] | null = null;
   if (payload.avize.length) {
-    let liveRows: any[] | null = null;
     const sql = customerOrderLinesSql(payload.avize as any);
     if (sql) {
       try {
-        const rpc = async (fn: string, args: Record<string, unknown>) => {
-          const { data, error } = await cloud.rpc(fn, args);
-          if (error) throw new Error(error.message);
-          return data;
-        };
         const rows: any[] = [];
         for (let off = 0; ; off += 500) {
-          const id = await rpc('erp_live_enqueue', { p_kind: 'sql', p_payload: { sql: `${sql} ORDER BY h.H_Id, l.D_ID OFFSET ${off} ROWS FETCH NEXT 500 ROWS ONLY` } });
-          let page: any[] | null = null;
-          for (const until = Date.now() + 25000; Date.now() < until;) {
-            await new Promise((r) => setTimeout(r, 500));
-            const st = await rpc('erp_live_get', { p_id: id });
-            if (st?.status === 'done') { page = Array.isArray(st.result) ? st.result : []; break; }
-            if (st?.status === 'error') throw new Error(st.error || 'Senior read failed');
-          }
-          if (!page) throw new Error('Senior live read timed out');
+          const page = await liveSql(`${sql} ORDER BY h.H_Id, l.D_ID OFFSET ${off} ROWS FETCH NEXT 500 ROWS ONLY`);
           rows.push(...page);
           if (page.length < 500) break;
         }
@@ -214,6 +220,7 @@ Deno.serve(async (req) => {
     if (!data || data.length < 1000) break;
   }
   const absorptions: any[] = [];
+  const vanishedOrders: any[] = [];
   // Absorbția rulează o singură dată la final, pe zilele atinse (fără interogări per linie).
   const absorbDays = new Set<string>();
   const tryAbsorb = async (_id: string, _numar: string, _magazin: string, _produsId: string, day: string, _cantitate: number) => { if (day) absorbDays.add(day); };
@@ -916,6 +923,41 @@ Deno.serve(async (req) => {
       rows.push(...(data ?? []));
       if (!data || data.length < 1000) break;
     }
+    // Comenzi șterse/anulate în Senior: puntea nu le mai trimite, deci le căutăm aici.
+    // Fără această verificare nu facem nici înlocuiri: o comandă ștearsă ar putea înghiți una reală.
+    const canary = safeNumber((liveRows ?? []).map((r: any) => r.nr).find((n: any) => safeNumber(n)));
+    if (!days.length || !rows.length) { /* nimic de verificat */ }
+    else if (!canary) throw new Error('verificarea comenzilor șterse din Senior nu a putut rula; înlocuirile au fost amânate');
+    else {
+      const numbers = [...new Set(rows.filter((r: any) => !r.tip_comanda).map((r: any) => safeNumber(r.numar_comanda)).filter(Boolean))];
+      const alive = new Set<string>();
+      const confirm = async (list: string[]) => {
+        for (let i = 0; i < list.length; i += 299) {
+          const found = await liveSql(existingOrdersSql([canary, ...list.slice(i, i + 299)], days)!);
+          if (!found.some((r: any) => String(r.nr).trim() === canary)) throw new Error('Senior nu a confirmat o comandă abia citită; verificarea comenzilor șterse a fost oprită');
+          found.forEach((r: any) => alive.add(String(r.nr).trim()));
+        }
+      };
+      await confirm(numbers);
+      const ghostIds = rows.filter((r: any) => !alive.has(safeNumber(r.numar_comanda)) && !r.tip_comanda).map((r: any) => String(r.id));
+      const links: any[] = [];
+      for (let i = 0; i < ghostIds.length; i += 100) {
+        const { data, error } = await retried(() => cloud.from('productie_comenzi_absorbite').select('old_id,new_id,old_numar').in('new_id', ghostIds.slice(i, i + 100)));
+        if (error) throw error;
+        links.push(...(data ?? []));
+      }
+      const oldNumbers = [...new Set(links.map((l: any) => safeNumber(l.old_numar)).filter((n) => n && !alive.has(n)))];
+      if (oldNumbers.length) await confirm(oldNumbers);
+      const plan = planVanished(rows, alive, links, { cancelUnlinked: CANCEL_UNLINKED_DELETED, maxRows: 40 });
+      if (plan.suspicious) throw new Error(`${plan.vanished.size} comenzi par șterse din Senior deodată; nu s-a schimbat nimic, verifică citirea`);
+      if (plan.vanished.size) {
+        const result = await applyVanished(supabase, cloud, absorbed, plan, (id, produsId, day, qty) => setRestockLot(supabase, id, produsId, day, qty));
+        vanishedOrders.push(...result.done);
+        errors.push(...result.errors);
+        if (plan.held.length) errors.push({ comenzi_inexistente_in_senior: plan.held.slice(0, 60) });
+        for (let i = rows.length - 1; i >= 0; i--) if (plan.vanished.has(safeNumber(rows[i].numar_comanda))) rows.splice(i, 1);
+      }
+    }
     for (const { old, neu } of findAbsorbPairs(rows, absorbed)) {
       try {
         const r = await applyAbsorb(supabase, cloud, absorbed, old, neu);
@@ -951,7 +993,7 @@ Deno.serve(async (req) => {
     bridge_host: payload.bridge_host || null,
   });
 
-  return json({ absorptions, horeca,
+  return json({ absorptions, comenzi_sterse_senior: vanishedOrders, horeca,
     ok: true,
     avize_primite: payload.avize.length,
     comenzi_create: created,
