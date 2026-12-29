@@ -11,8 +11,8 @@ export type { PurchaseOrderData, PurchaseOrderItem } from './purchaseOrderIdenti
 
 const COMPANY_INFO = PURCHASE_ORDER_COMPANY;
 
-const palletsOfItem = (item: PurchaseOrderItem): number | null => {
-  const pal = palletsFor(item.product_name, item.quantity, item.unit);
+const palletsOfItem = (item: PurchaseOrderItem, supplier: string): number | null => {
+  const pal = palletsFor(item.product_name, item.quantity, item.unit, supplier);
   return pal == null ? null : Math.round(pal * 100) / 100;
 };
 
@@ -33,7 +33,7 @@ export const buildPurchaseOrderSheet = (data: PurchaseOrderData, shift = true, i
     : new Date(orderDate.getTime() + 7 * 24 * 60 * 60 * 1000);
 
   const palletTotals = summarizePallets(
-    data.items.map(i => ({ name: i.product_name, unit: i.unit, qty: i.quantity }))
+    data.items.map(i => ({ name: i.product_name, unit: i.unit, qty: i.quantity, supplier: data.supplier_name }))
   );
 
   // Construim datele pentru sheet
@@ -72,7 +72,7 @@ export const buildPurchaseOrderSheet = (data: PurchaseOrderData, shift = true, i
 
   // Produse
   data.items.forEach((item, index) => {
-    const pal = palletsOfItem(item);
+    const pal = palletsOfItem(item, data.supplier_name);
     sheetData.push([
       index + 1,
       item.product_code || "-",

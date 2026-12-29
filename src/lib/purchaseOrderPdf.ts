@@ -197,6 +197,7 @@ function drawItemRow(
   fonts: Fonts,
   shift: boolean,
   shownName = item.product_name,
+  supplier?: string,
 ) {
   page.drawRectangle({ x: MARGIN, y: top - height, width: CONTENT_WIDTH, height, color: index % 2 ? COLORS.alternate : COLORS.white });
   page.drawLine({ start: { x: MARGIN, y: top - height }, end: { x: A4[0] - MARGIN, y: top - height }, thickness: 0.55, color: COLORS.line });
@@ -206,13 +207,13 @@ function drawItemRow(
   drawLines(page, wrapText(shownName, fonts.regular, 8.6, COLUMN_WIDTHS[2] - 12), COLUMN_STARTS[2] + 6, baseline, fonts.regular, 8.6, COLORS.ink, 11);
   drawRight(page, numberText(item.quantity), COLUMN_STARTS[3] + COLUMN_WIDTHS[3] - 6, baseline, fonts.bold, 8.7);
   page.drawText(item.unit || "—", { x: COLUMN_STARTS[4] + 6, y: baseline, font: fonts.regular, size: 8.4, color: COLORS.muted });
-  const pallets = palletsFor(item.product_name, item.quantity, item.unit);
+  const pallets = palletsFor(item.product_name, item.quantity, item.unit, supplier);
   drawRight(page, pallets == null ? "—" : numberText(pallets), COLUMN_STARTS[5] + COLUMN_WIDTHS[5] - 6, baseline, fonts.regular, 8.5);
   page.drawText(dayText(documentDeliveryDate(item.expected_delivery_date || earliestDelivery, shift)), { x: COLUMN_STARTS[6] + 6, y: baseline, font: fonts.regular, size: 7.8, color: COLORS.muted });
 }
 
 function drawSummary(page: PDFPage, data: PurchaseOrderData, top: number, fonts: Fonts, copy: PdfCopy): number {
-  const palletTotals = summarizePallets(data.items.map((item) => ({ name: item.product_name, unit: item.unit, qty: item.quantity })));
+  const palletTotals = summarizePallets(data.items.map((item) => ({ name: item.product_name, unit: item.unit, qty: item.quantity, supplier: data.supplier_name })));
   const quantities = [...data.items.reduce((totals, item) => totals.set(item.unit || "—", (totals.get(item.unit || "—") || 0) + item.quantity), new Map<string, number>()).entries()];
   const height = 68;
   page.drawRectangle({ x: MARGIN, y: top - height, width: CONTENT_WIDTH, height, color: COLORS.pale });
@@ -270,7 +271,7 @@ export async function buildPurchaseOrderPdf(
       page = document.addPage(A4);
       y = drawContinuationHeader(page, orderNumber, fonts, logo, copy);
     }
-    drawItemRow(page, item, index, y, height, earliestDelivery, fonts, shift, shownName);
+    drawItemRow(page, item, index, y, height, earliestDelivery, fonts, shift, shownName, data.supplier_name);
     y -= height;
   });
 

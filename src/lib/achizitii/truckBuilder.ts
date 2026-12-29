@@ -9,7 +9,7 @@
 // (heads/radicchio up to MAX_AGE_STURDY days before use, leaves/herbs only one truck earlier and never older than the
 // Saturday→Tuesday goods), and only what still does not fit needs a second truck.
 import { project, addDays, isoWeekday, type RadarRow } from './truckRadar';
-import { palletKgFor, palletQuantityFor, sequentialOrderPlan } from '../forecastGroups';
+import { palletKgFor, palletQuantityFor, palletSupplierFor, type PalletSupplierRow, sequentialOrderPlan } from '../forecastGroups';
 
 export const TRUCK_MIN = 22;
 /** A truck takes 26.5 pallets; above it the buyer chooses a second truck or forces it (truckLoadRules). */
@@ -47,6 +47,7 @@ export const isSturdy = (name: string) => (palletKgFor(name) ?? 0) >= 400;
 
 export interface TruckItem {
   key: string; name: string; unit?: string; kg: number; per: number; sturdy: boolean;
+  supplier?: string | null;
   /** Already ordered at the supplier for this day (not moved except when a tiny day is merged). */
   ordered: boolean;
   /** Production day the goods are needed for (delivery day for goods already ordered). */
@@ -125,7 +126,7 @@ export interface ComposeOptions {
   consolidate?: boolean;
 }
 
-export function composeWeek(rows: RadarRow[], today: string, opts: ComposeOptions = {}): TruckDay[] {
+export function composeWeek(rows: (RadarRow & PalletSupplierRow)[], today: string, opts: ComposeOptions = {}): TruckDay[] {
   const { horizon = HORIZON, min = TRUCK_MIN, max = TRUCK_MAX, refused = new Set<string>() } = opts;
   const arrivalDay = arrivalDayForOrders(rows, opts.arrivalDay, opts.extraArrivals);
   const days = range(today, horizon + LOOK_DAYS + 5);
@@ -139,23 +140,33 @@ export function composeWeek(rows: RadarRow[], today: string, opts: ComposeOption
   const noNorm = new Map<string, Set<string>>(loading.map((l) => [l, new Set()]));
   const add = (slot: string, it: TruckItem) => {
     const list = bucket.get(slot)!;
-    const same = list.find((x) => x.key === it.key && x.ordered === it.ordered && !x.movedFrom && !it.movedFrom);
+    const same = list.find((x) => x.key === it.key && x.ordered === it.ordered && x.supplier === it.supplier && x.per === it.per && !x.movedFrom && !it.movedFrom);
     if (same) { same.kg += it.kg; if (it.due < same.due) same.due = it.due; } else list.push(it);
   };
 
   rows.filter((r) => r.productId && ((r.unit || 'kg').toLowerCase() === 'kg' || palletQuantityFor(r.name, r.unit))).forEach((r) => {
-    const per = palletQuantityFor(r.name, r.unit);
+    const supplier = palletSupplierFor(r);
+    const per = palletQuantityFor(r.name, r.unit, supplier);
     const plan = r.transportPlan ? days.map(d => r.transportPlan?.[d] || 0) : dailyOrders(r, days, today);
     days.forEach((d, i) => {
       const ord = r.orderedPerDate?.[d] || 0;
-      if (!per) {
-        if (ord > 0) noNorm.get(slotOf(d))!.add(r.name);
-        if (plan[i] > 0) noNorm.get(needSlot(d))!.add(r.name);
-        return;
+      const base = { key: r.key, name: r.name, unit: r.unit || 'kg', sturdy: isSturdy(r.name), due: d };
+      const addOrdered = (qty: number, actualSupplier?: string | null) => {
+        const actualPer = palletQuantityFor(r.name, r.unit, actualSupplier);
+        if (!actualPer) noNorm.get(slotOf(d))!.add(r.name);
+        else add(slotOf(d), { ...base, per: actualPer, ...(actualSupplier ? { supplier: actualSupplier } : {}), kg: qty, ordered: true });
+      };
+      let remaining = ord;
+      for (const line of r.orderLines || []) {
+        if (line.day !== d || !['pending', 'ordered'].includes(line.status) || remaining <= 0) continue;
+        const quantity = Math.min(remaining, Math.max(0, Number(line.qty) || 0));
+        if (quantity > 0) { addOrdered(quantity, line.supplier); remaining -= quantity; }
       }
-      const base = { key: r.key, name: r.name, unit: r.unit || 'kg', per, sturdy: isSturdy(r.name), due: d };
-      if (ord > 0) add(slotOf(d), { ...base, kg: ord, ordered: true });
-      if (plan[i] > 0) add(needSlot(d), { ...base, kg: Math.ceil(plan[i]), ordered: false });
+      if (remaining > 0) addOrdered(remaining);
+      if (plan[i] > 0) {
+        if (!per) noNorm.get(needSlot(d))!.add(r.name);
+        else add(needSlot(d), { ...base, per, ...(supplier ? { supplier } : {}), kg: Math.ceil(plan[i]), ordered: false });
+      }
     });
   });
 

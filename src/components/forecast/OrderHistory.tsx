@@ -658,9 +658,9 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ inventoryType }) => {
             const isExpanded = expandedSuppliers.has(key);
             const groupIds = group.orders.map(o => o.id);
             const allSelected = groupIds.every(id => selected.has(id));
-            const palletRows = group.orders.map(o => ({ name: o.product_name, unit: o.unit, qty: o.quantity_ordered }));
+            const palletRows = group.orders.map(o => ({ name: o.product_name, unit: o.unit, qty: o.quantity_ordered, supplier: o.supplier_name }));
             const palletTotal = summarizePallets(palletRows).pallets;
-            const unknownPallets = palletRows.filter(r => r.qty > 0 && palletQuantityFor(r.name, r.unit) == null).length;
+            const unknownPallets = palletRows.filter(r => r.qty > 0 && palletQuantityFor(r.name, r.unit, r.supplier) == null).length;
 
             return (
               <Collapsible key={key} open={isExpanded} onOpenChange={() => toggleSupplier(key)}>

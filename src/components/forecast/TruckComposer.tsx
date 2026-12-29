@@ -12,7 +12,7 @@ import {
   type TruckDay, type TruckItem, type TruckMove,
 } from '@/lib/achizitii/truckBuilder';
 import { addDays, isoWeekday } from '@/lib/achizitii/truckRadar';
-import { palletQuantityFor } from '@/lib/forecastGroups';
+import { palletQuantityFor, palletSupplierFor } from '@/lib/forecastGroups';
 import { exportTrucks, type TruckSheet } from '@/lib/achizitii/truckExport';
 import TruckOrderDialog, { type TruckOrderLine } from './TruckOrderDialog';
 import { decisionContext } from '@/lib/achizitii/orderCheck';
@@ -113,7 +113,7 @@ const TruckComposer: React.FC<{ rows: any[]; today: string; onOrdered?: () => vo
     const items=d.items.filter(i=>i.ordered);const extra:View['extra']=[];const noNorm:string[]=[];
     for (const l of lines) {
       const r=rowByName.get(norm(l.name));if (!r || !(l.kg>0)) continue;
-      const per=palletQuantityFor(r.name,r.unit);
+      const per=palletQuantityFor(r.name,r.unit,palletSupplierFor(r));
       if (!per) {extra.push({key:r.key,productId:r.productId,name:r.name,kg:l.kg});noNorm.push(r.name);continue;}
       items.push({key:r.key,name:r.name,unit:r.unit||'kg',kg:l.kg,per,sturdy:isSturdy(r.name),ordered:false,due:l.due||addDays(d.day,1)});
     }
@@ -243,7 +243,7 @@ const TruckComposer: React.FC<{ rows: any[]; today: string; onOrdered?: () => vo
                 <datalist id="truck-products">{kgRows.map((r) => <option key={r.key} value={r.name} />)}</datalist>
                 <div className="divide-y">
                   {edits[sel.day].map((l) => {
-                    const r = rowByName.get(norm(l.name)); const per = r ? palletQuantityFor(r.name, r.unit) : null;
+                    const r = rowByName.get(norm(l.name)); const per = r ? palletQuantityFor(r.name, r.unit, palletSupplierFor(r)) : null;
                     return (
                       <div key={l.id} className="flex flex-wrap items-center gap-2 py-1.5">
                         <div className="flex-1 min-w-[160px]">

@@ -20,7 +20,7 @@ import LeafStockWarning from "@/components/inventory/LeafStockWarning";
 import { forecastGroupOf, FORECAST_GROUP_ORDER, orderByDay, orderWithMinimum, sequentialOrderPlan, suggestedOrderFor } from "@/lib/forecastGroups";
 
 import { aggregateSnapshots, businessDay, dayBounds, effectiveOrderQuantities, explainStockGap, stockGapIssues, type StockGapIssue, historicalCommitments, isConsumptionDestination, materialQuantity, netPendingDeliveries, readPages, reconcileProjection, sevenDayBuffer, transferStockQuantity, weekdayAverages } from '@/lib/forecastReconciliation';
-import { PACK_TYPES, packGroupOf, palletsFor, summarizePallets } from '@/lib/forecastGroups';
+import { PACK_TYPES, packGroupOf, palletsFor, summarizePallets, palletSupplierFor } from '@/lib/forecastGroups';
 import ConsumptionSourcesDialog, { type ConsumptionSource } from './ConsumptionSourcesDialog';
 import StockGapDialog from './StockGapDialog';
 import TruckComposer from './TruckComposer';
@@ -1373,7 +1373,7 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
                                         {weekly && fourWeekSuggestion != null && <span className="text-[10px] font-semibold text-foreground">4 săpt.: {fmt(fourWeekSuggestion)}</span>}
                                         {weekly && r.minOrder > 0 && <span className="text-[10px] font-normal text-muted-foreground">minim: {fmt(r.minOrder)} {r.unit}</span>}
                                         {orderBy && suggestion > 0 && <span className={cn("text-[10px] font-normal", late ? "text-destructive" : "text-muted-foreground")}>{late ? 'termen depășit' : `până la ${format(new Date(`${orderBy}T12:00:00`), 'dd.MM')}`}</span>}
-                                        {(() => { const pal = palletsFor(r.name, suggestion, r.unit); return pal ? <span className="text-[10px] text-muted-foreground font-normal">{pal.toFixed(1)} pal</span> : null; })()}
+                                        {(() => { const pal = palletsFor(r.name, suggestion, r.unit, palletSupplierFor(r)); return pal ? <span className="text-[10px] text-muted-foreground font-normal">{pal.toFixed(1)} pal</span> : null; })()}
                                       </Button>
                                     </PopoverTrigger>
                                     <PopoverContent className="w-80 max-w-[calc(100vw-2rem)] max-h-[70vh] overflow-y-auto text-xs space-y-2">
@@ -1433,7 +1433,7 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
               <tbody>
                 {(() => {
                   const totals = projCols.map((c) => {
-                    const rowsQ = displayRows.map((r) => ({ name: r.name, unit: r.unit, qty: suggestionFor(r, c) || 0 }));
+                    const rowsQ = displayRows.map((r) => ({ name: r.name, unit: r.unit, qty: suggestionFor(r, c) || 0, supplier: palletSupplierFor(r) }));
                     const other = rowsQ.filter((x) => x.qty > 0 && x.unit?.toLowerCase() !== 'kg').length;
                     const kgAll = rowsQ.filter((x) => x.unit?.toLowerCase() === 'kg').reduce((a, x) => a + x.qty, 0);
                     return { c, kgAll, other, pal: summarizePallets(rowsQ) };

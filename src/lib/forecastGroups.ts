@@ -68,15 +68,27 @@ export const palletKgFor = (name: string): number | null => {
 };
 
 /** Quantity per pallet in the product's own unit; piece goods must never become kilograms. */
-export const palletQuantityFor = (name: string, unit = 'kg'): number | null => {
+export const isCoastlineFarms = (supplier?: string | null): boolean =>
+  /\bcoastline\s+farms\b/i.test((supplier || '').replace(/[^a-z0-9]+/gi, ' '));
+
+export interface PalletSupplierRow {
+  defaultSupplierName?: string | null;
+  orderLines?: { supplier: string; supplierId?: string | null; status: string; day: string; qty?: number; orderDate?: string | null }[];
+}
+/** Same last-supplier selection as the transport proposal; no country-wide overrides. */
+export const palletSupplierFor = (row: PalletSupplierRow): string | null =>
+  [...(row.orderLines || [])].filter(l => l.supplierId && !['cancelled', 'canceled'].includes(l.status))
+    .sort((a, b) => (b.orderDate || b.day).localeCompare(a.orderDate || a.day))[0]?.supplier || row.defaultSupplierName || null;
+
+export const palletQuantityFor = (name: string, unit = 'kg', supplier?: string | null): number | null => {
   const u = norm(unit || 'kg');
-  if (u === 'kg') return palletKgFor(name);
+  if (u === 'kg') return isCoastlineFarms(supplier) ? 300 : palletKgFor(name);
   const n = norm(name);
   return ['buc', 'bucati', 'pcs'].includes(u) && n.includes('spanac') && n.includes('bio') ? 1000 : null;
 };
 
-export const palletsFor = (name: string, qty: number, unit = 'kg'): number | null => {
-  const per = palletQuantityFor(name, unit);
+export const palletsFor = (name: string, qty: number, unit = 'kg', supplier?: string | null): number | null => {
+  const per = palletQuantityFor(name, unit, supplier);
   return per && qty > 0 ? qty / per : null;
 };
 
@@ -96,14 +108,14 @@ export interface PalletSummary {
 }
 
 /** Totalizarea paleților unei comenzi: kg, paleți exacti și paleți întregi de încărcat. */
-export const summarizePallets = (rows: { name: string; unit?: string; qty: number }[]): PalletSummary => {
+export const summarizePallets = (rows: { name: string; unit?: string; qty: number; supplier?: string | null }[]): PalletSummary => {
   const byClass = new Map<number, number>();
   let kg = 0;
   let pieces = 0;
   const pieceClasses = new Map<number, number>();
   let wholePallets = 0;
   for (const r of rows) {
-    const per = palletQuantityFor(r.name, r.unit);
+    const per = palletQuantityFor(r.name, r.unit, r.supplier);
     const qty = Math.max(Number(r.qty) || 0, 0);
     if (!per || qty <= 0) continue;
     wholePallets += Math.ceil(qty / per);

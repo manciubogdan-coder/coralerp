@@ -132,8 +132,8 @@ const CreateSupplierOrderDialog: React.FC<Props> = ({ open, onOpenChange, invent
   const missingSupplier = rows.some((l) => l.name.trim() && (Number(qtys[l.key]) || 0) > 0 && !lineSupplier(l.key));
 
   const palletTotals = useMemo(
-    () => summarizePallets(rows.map((l) => ({ name: l.name, unit: l.unit, qty: Number(qtys[l.key]) || 0 }))),
-    [rows, qtys]
+    () => summarizePallets(rows.map((l) => ({ name: l.name, unit: l.unit, qty: Number(qtys[l.key]) || 0, supplier: nameOf(lineSupplier(l.key)) }))),
+    [rows, qtys, suppliers, supplierOf, supplierId]
   );
 
   const handleGenerate = async (action: "order" | "excel" | "pdf", pdfLanguage: PdfLanguage = "ro") => {
@@ -343,8 +343,9 @@ const CreateSupplierOrderDialog: React.FC<Props> = ({ open, onOpenChange, invent
                     </TableCell>
                     <TableCell className="text-right whitespace-nowrap text-sm">
                       {(() => {
-                        const pal = palletsFor(l.name, Number(qtys[l.key]) || 0, l.unit);
-                        return pal === null ? "—" : `${fmt(pal)} (${palletQuantityFor(l.name, l.unit)} ${l.unit || "kg"}/palet)`;
+                        const supplier = nameOf(lineSupplier(l.key));
+                        const pal = palletsFor(l.name, Number(qtys[l.key]) || 0, l.unit, supplier);
+                        return pal === null ? "—" : `${fmt(pal)} (${palletQuantityFor(l.name, l.unit, supplier)} ${l.unit || "kg"}/palet)`;
                       })()}
                     </TableCell>
                     <TableCell className="w-[40px]">

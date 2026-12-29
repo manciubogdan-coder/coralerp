@@ -16,7 +16,7 @@ export function groupManifest(lines: ManifestLine[], origins: TransportOrigin[])
     if (!(line.qty > 0)) continue;
     const country = supplierCountry(line.supplierId, line.supplier, origins);
     const group = groups.get(country) || { country, lines: [], pallets: 0, unknown: 0 };
-    const pallets = palletsFor(line.name, line.qty, line.unit);
+    const pallets = palletsFor(line.name, line.qty, line.unit, line.supplier);
     group.lines.push({ ...line, pallets }); group.pallets += pallets ?? 0; if (pallets === null) group.unknown++;
     groups.set(country, group);
   }
@@ -60,6 +60,7 @@ export function manifestForItems(items: TruckItem[], rows: OriginRow[]): Manifes
     if (!item.ordered) return [{...base, ...proposedSupplier(row), qty: item.kg, proposed: true}];
     let remaining = item.kg; const lines: ManifestLine[] = [];
     for (const line of row.orderLines || []) {
+      if (item.supplier && line.supplier !== item.supplier) continue;
       if (line.day !== item.due || !['pending','ordered'].includes(line.status) || remaining <= 0) continue;
       const qty = Math.min(remaining, Math.max(0,line.qty)); remaining -= qty;
       if (qty) lines.push({...base, supplierId: line.supplierId || null, supplier: line.supplier, qty});

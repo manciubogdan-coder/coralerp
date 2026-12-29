@@ -84,10 +84,10 @@ const TruckOrderDialog: React.FC<{
       const q = Number(qty[l.key]) || 0; if (q <= 0) return;
       const s = supplierOf[l.key] || '';
       const g = m.get(s) ?? { kg: 0, pieces: 0, pallets: 0, count: 0 };
-      if ((l.unit || 'kg').toLowerCase() === 'kg') g.kg += q; else g.pieces += q; g.pallets += q / (palletQuantityFor(l.name, l.unit) || Infinity); g.count += 1; m.set(s, g);
+      if ((l.unit || 'kg').toLowerCase() === 'kg') g.kg += q; else g.pieces += q; g.pallets += q / (palletQuantityFor(l.name, l.unit, name(s)) || Infinity); g.count += 1; m.set(s, g);
     });
     return [...m.entries()];
-  }, [lines, qty, supplierOf]);
+  }, [lines, qty, supplierOf, suppliers]);
   const missing = lines.some((l) => (Number(qty[l.key]) || 0) > 0 && !supplierOf[l.key]);
   const total = groups.reduce((s, [, g]) => s + g.pallets, 0);
 
@@ -171,7 +171,7 @@ const TruckOrderDialog: React.FC<{
           {loading && <p className="text-sm text-muted-foreground">Caut furnizorii obișnuiți…</p>}
           <div className="border rounded-md divide-y">
             {lines.map((l) => {
-              const q = Number(qty[l.key]) || 0; const per = palletQuantityFor(l.name, l.unit);
+              const q = Number(qty[l.key]) || 0; const per = palletQuantityFor(l.name, l.unit, name(supplierOf[l.key] || ''));
               return (
                 <div key={l.key} className="flex flex-wrap items-center gap-2 p-2 text-sm">
                   <span className="flex-1 min-w-[140px] font-medium">{l.name}</span>
