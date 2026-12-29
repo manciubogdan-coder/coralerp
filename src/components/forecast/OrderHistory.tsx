@@ -25,6 +25,10 @@ import { deliverFile } from "@/lib/fileDownload";
 import type { PdfLanguage, PreparedPurchaseOrderDownload } from "@/lib/purchaseOrderPdf";
 import TruckManifestDialog from "./TruckManifestDialog";
 import TruckOriginSettings from "./TruckOriginSettings";
+import { groupManifest } from "@/lib/achizitii/truckOrigins";
+import { planKey, relocateOrderLoads, type LoadPlan, type SavedLoad } from "@/lib/achizitii/truckLoads";
+import { argusFetch } from "@/lib/argusApi";
+import { useTruckOrigins } from "@/hooks/useTruckOrigins";
 import { readPages } from "@/lib/forecastReconciliation";
 import { palletQuantityFor, summarizePallets } from "@/lib/forecastGroups";
 import PdfLanguageMenu, { PDF_LANGUAGE_LABELS } from "./PdfLanguageMenu";
@@ -86,6 +90,7 @@ const StatCard: React.FC<{
 
 const OrderHistory: React.FC<OrderHistoryProps> = ({ inventoryType }) => {
   const [createOrderOpen, setCreateOrderOpen] = useState(false);
+  const { origins, loading: originsLoading } = useTruckOrigins();
   const [manifestOpen, setManifestOpen] = useState(false);
   const [orders, setOrders] = useState<HistoryOrder[]>([]);
   const [loading, setLoading] = useState(true);
@@ -108,24 +113,73 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ inventoryType }) => {
   const [bulkDelivery, setBulkDelivery] = useState("");
   const [bulkStatus, setBulkStatus] = useState("");
   const [bulkSaving, setBulkSaving] = useState(false);
+  const prepareTruckMoves = async (ids: string[], targetDay: string, sourceDay = format(deliveryDay, "yyyy-MM-dd")) => {
+    if (inventoryType !== "materii-prime" || !targetDay || targetDay === sourceDay) return [];
+    if (originsLoading) throw new Error("Așteaptă încărcarea țărilor camioanelor și încearcă din nou.");
+    const targetOrders = await readOrdersForDay(new Date(`${targetDay}T12:00:00`));
+    const from = sourceDay < targetDay ? sourceDay : targetDay;
+    const to = sourceDay < targetDay ? targetDay : sourceDay;
+    const { plans } = await argusFetch<{ plans: SavedLoad[] }>("truck_loads", {}, { from, to });
+    const planMap = new Map(plans.map((p) => [planKey(p.country, p.day), p.plan]));
+    const toLine = (o: HistoryOrder) => ({
+      orderId: o.id, supplierId: o.supplier_id, supplier: o.supplier_name || "Fără furnizor",
+      name: o.product_name, code: o.product_code, unit: o.unit, qty: o.quantity_ordered,
+    });
+    const selectedIds = new Set(ids);
+    const sourceGroups = groupManifest(orders.filter((o) => o.status !== "cancelled").map(toLine), origins);
+    const targetGroups = groupManifest(targetOrders.filter((o) => o.status !== "cancelled").map(toLine), origins);
+    const moves: Array<{ country: string; sourcePlan: LoadPlan | null; targetPlan: LoadPlan | null }> = [];
+    for (const sourceGroup of sourceGroups) {
+      if (!sourceGroup.lines.some((l) => l.orderId && selectedIds.has(l.orderId))) continue;
+      const targetGroup = targetGroups.find((g) => g.country === sourceGroup.country);
+      const result = relocateOrderLoads(
+        sourceGroup.lines, targetGroup?.lines || [], selectedIds,
+        planMap.get(planKey(sourceGroup.country, sourceDay)),
+        planMap.get(planKey(sourceGroup.country, targetDay)),
+      );
+      moves.push({ country: sourceGroup.country, sourcePlan: result.sourcePlan, targetPlan: result.targetPlan });
+    }
+    return moves;
+  };
+
+  const saveTruckMoves = async (moves: Array<{ country: string; sourcePlan: LoadPlan | null; targetPlan: LoadPlan | null }>, sourceDay: string, targetDay: string) => {
+    for (const move of moves) {
+      await argusFetch("truck_loads_save", {}, { country: move.country, day: sourceDay, plan: move.sourcePlan });
+      await argusFetch("truck_loads_save", {}, { country: move.country, day: targetDay, plan: move.targetPlan });
+    }
+  };
+
   const applyBulk = async () => {
     const patch: Record<string, unknown> = {};
     if (bulkDelivery) patch.expected_delivery_date = bulkDelivery;
     if (bulkStatus) patch.status = bulkStatus;
     if (!Object.keys(patch).length) { toast({ title: "Alege o dată de livrare sau un status", variant: "destructive" }); return; }
     const ids = Array.from(selected);
+    const sourceDay = format(deliveryDay, "yyyy-MM-dd");
+    let truckMoves: Array<{ country: string; sourcePlan: LoadPlan | null; targetPlan: LoadPlan | null }> = [];
     setBulkSaving(true);
+    let ordersUpdated = false;
     try {
+      truckMoves = await prepareTruckMoves(ids, bulkDelivery);
       for (let i = 0; i < ids.length; i += 50) {
         const { error } = await supabase.from(getTableNames().orders).update(patch as any).in("id", ids.slice(i, i + 50));
         if (error) throw error;
       }
-      toast({ title: `${ids.length} comenzi actualizate` });
+      ordersUpdated = true;
+      await saveTruckMoves(truckMoves, sourceDay, bulkDelivery);
+      toast({
+        title: `${ids.length} comenzi actualizate`,
+        description: truckMoves.length ? "Camionul mutat rămâne separat de camioanele care erau deja în ziua aleasă." : undefined,
+      });
       setBulkDelivery(""); setBulkStatus(""); setSelected(new Set());
       fetchOrders();
     } catch (e) {
       console.error("Bulk update failed:", e);
-      toast({ title: "Eroare la actualizarea în bulk", variant: "destructive" });
+      toast({
+        title: ordersUpdated ? "Comenzile au fost mutate, dar aranjarea camioanelor nu s-a salvat" : "Eroare la actualizarea în bulk",
+        description: e instanceof Error ? e.message : undefined,
+        variant: "destructive",
+      });
       fetchOrders();
     } finally { setBulkSaving(false); }
   };
@@ -148,8 +202,12 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ inventoryType }) => {
       toast({ title: "Cantitatea trebuie să fie mai mare ca 0", variant: "destructive" });
       return;
     }
+    const sourceDay = editing.expected_delivery_date ? format(editing.expected_delivery_date, "yyyy-MM-dd") : format(deliveryDay, "yyyy-MM-dd");
+    const targetDay = editForm.delivery;
     setSavingEdit(true);
+    let ordersUpdated = false;
     try {
+      const truckMoves = targetDay && targetDay !== sourceDay ? await prepareTruckMoves([editing.id], targetDay, sourceDay) : [];
       const { error } = await supabase
         .from(getTableNames().orders)
         .update({
@@ -161,12 +219,22 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ inventoryType }) => {
         } as any)
         .eq("id", editing.id);
       if (error) throw error;
-      toast({ title: "Comanda a fost actualizată" });
+      ordersUpdated = true;
+      await saveTruckMoves(truckMoves, sourceDay, targetDay);
+      toast({
+        title: "Comanda a fost actualizată",
+        description: truckMoves.length ? "Camionul mutat rămâne separat de camioanele care erau deja în ziua aleasă." : undefined,
+      });
       setEditing(null);
       fetchOrders();
     } catch (e) {
       console.error("Error updating order:", e);
-      toast({ title: "Eroare la salvarea comenzii", variant: "destructive" });
+      toast({
+        title: ordersUpdated ? "Comanda a fost actualizată, dar aranjarea camionului nu s-a salvat" : "Eroare la salvarea comenzii",
+        description: e instanceof Error ? e.message : undefined,
+        variant: "destructive",
+      });
+      fetchOrders();
     } finally {
       setSavingEdit(false);
     }
@@ -200,44 +268,43 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ inventoryType }) => {
     fetchOrders();
   }, [inventoryType, deliveryDay]);
 
+  const readOrdersForDay = async (day: Date): Promise<HistoryOrder[]> => {
+    const tables = getTableNames();
+    const ordersData = await readPages(() => supabase.from(tables.orders).select("*")
+      .gte("expected_delivery_date", format(day, "yyyy-MM-dd"))
+      .lte("expected_delivery_date", format(day, "yyyy-MM-dd") + "T23:59:59")
+      .order("id"));
+    const productIds = [...new Set(ordersData.map(o => o.product_id))];
+    const productsData: any[] = [];
+    for (let i = 0; i < productIds.length; i += 50) productsData.push(...await readPages(() => supabase.from(tables.products)
+      .select("id, name, cod_produs, default_unit").in("id", productIds.slice(i,i+50)).order("id")));
+    const productMap = new Map(productsData.map(p => [p.id,p]));
+    const suppliersData = await readPages(() => supabase.from(tables.suppliers).select("id, name").order("id"));
+    setSuppliers(suppliersData as Array<{id:string;name:string}>);
+    const supplierMap = new Map(suppliersData.map((s:any) => [s.id,s.name]));
+    return (ordersData || []).map((order: any) => {
+      const product = productMap.get(order.product_id) as any;
+      return {
+        id: order.id,
+        product_id: order.product_id,
+        product_name: product?.name || "Produs șters",
+        product_code: product?.cod_produs || null,
+        supplier_id: order.supplier_id,
+        supplier_name: order.supplier_id ? supplierMap.get(order.supplier_id) || null : null,
+        quantity_ordered: order.quantity_ordered,
+        unit: product?.default_unit || "buc",
+        order_date: new Date(order.order_date),
+        expected_delivery_date: order.expected_delivery_date ? new Date(order.expected_delivery_date) : null,
+        status: order.status,
+        notes: order.notes
+      };
+    }).sort((a,b) => b.order_date.getTime() - a.order_date.getTime());
+  };
+
   const fetchOrders = async () => {
     setLoading(true);
     try {
-      const tables = getTableNames();
-
-      // Fetch orders
-      const ordersData = await readPages(() => supabase.from(tables.orders).select("*")
-        .gte("expected_delivery_date", format(deliveryDay, "yyyy-MM-dd"))
-        .lte("expected_delivery_date", format(deliveryDay, "yyyy-MM-dd") + "T23:59:59")
-        .order("id"));
-      const productIds = [...new Set(ordersData.map(o => o.product_id))];
-      const productsData: any[] = [];
-      for (let i = 0; i < productIds.length; i += 50) productsData.push(...await readPages(() => supabase.from(tables.products)
-        .select("id, name, cod_produs, default_unit").in("id", productIds.slice(i,i+50)).order("id")));
-      const productMap = new Map(productsData.map(p => [p.id,p]));
-      const suppliersData = await readPages(() => supabase.from(tables.suppliers).select("id, name").order("id"));
-      setSuppliers(suppliersData as Array<{id:string;name:string}>);
-      const supplierMap = new Map(suppliersData.map((s:any) => [s.id,s.name]));
-
-      const historyOrders: HistoryOrder[] = (ordersData || []).map((order: any) => {
-        const product = productMap.get(order.product_id) as any;
-        return {
-          id: order.id,
-          product_id: order.product_id,
-          product_name: product?.name || "Produs șters",
-          product_code: product?.cod_produs || null,
-          supplier_id: order.supplier_id,
-          supplier_name: order.supplier_id ? supplierMap.get(order.supplier_id) || null : null,
-          quantity_ordered: order.quantity_ordered,
-          unit: product?.default_unit || "buc",
-          order_date: new Date(order.order_date),
-          expected_delivery_date: order.expected_delivery_date ? new Date(order.expected_delivery_date) : null,
-          status: order.status,
-          notes: order.notes
-        };
-      });
-
-      setOrders(historyOrders.sort((a,b) => b.order_date.getTime() - a.order_date.getTime()));
+      setOrders(await readOrdersForDay(deliveryDay));
     } catch (error) {
       console.error("Error fetching order history:", error);
       toast({ title: "Eroare la încărcarea istoricului", variant: "destructive" });
@@ -832,7 +899,7 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ inventoryType }) => {
       {inventoryType === "materii-prime" && <>
         <div className="flex flex-wrap justify-end gap-2 border-t pt-4"><TruckOriginSettings/><Button onClick={() => setManifestOpen(true)}><Truck className="h-4 w-4 mr-2"/>Vezi camion</Button></div>
         <TruckManifestDialog open={manifestOpen} onOpenChange={setManifestOpen} day={format(deliveryDay,"yyyy-MM-dd")}
-          lines={orders.filter(o => o.status !== "cancelled").map(o => ({supplierId:o.supplier_id,supplier:o.supplier_name || "Fără furnizor",name:o.product_name,code:o.product_code,unit:o.unit,qty:o.quantity_ordered}))}/>
+          lines={orders.filter(o => o.status !== "cancelled").map(o => ({orderId:o.id,supplierId:o.supplier_id,supplier:o.supplier_name || "Fără furnizor",name:o.product_name,code:o.product_code,unit:o.unit,qty:o.quantity_ordered}))}/>
       </>}
 
       <Dialog open={!!editing} onOpenChange={(o) => !o && setEditing(null)}>

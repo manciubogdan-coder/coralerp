@@ -7,15 +7,17 @@ const EPS = 0.01;
 export type LoadMode = 'split' | 'forced' | 'manual';
 /** `split`: automatic, truck after truck. `forced`: everything in truck 1. `manual`: `split[key]` = quantity on truck 2, 3, …; the rest rides on truck 1. */
 export interface LoadPlan { mode: LoadMode; trucks: number; split: Record<string, number[]> }
-export interface LoadLine { supplierId?: string | null; supplier: string; name: string; unit: string; qty: number; pallets: number | null }
+export interface LoadLine { orderId?: string | null; supplierId?: string | null; supplier: string; name: string; unit: string; qty: number; pallets: number | null }
 export type LoadedLine<T> = T & { key: string };
 export interface TruckLoad<T> { index: number; lines: LoadedLine<T>[]; pallets: number }
 export type LoadState = 'single' | 'ask' | LoadMode;
 export interface Loading<T> { trucks: TruckLoad<T>[]; pallets: number; state: LoadState }
 
 const norm = (v: string) => v.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
-/** Goods are told apart by product and supplier, never by quantity: an edited order keeps its place. */
-export const loadKey = (l: Pick<LoadLine, 'name' | 'supplier' | 'supplierId'>) => `${norm(l.name)}|${l.supplierId || norm(l.supplier || '')}`;
+/** Plans written before order-level identity used product + supplier; keep reading them. */
+const legacyLoadKey = (l: Pick<LoadLine, 'name' | 'supplier' | 'supplierId'>) => `${norm(l.name)}|${l.supplierId || norm(l.supplier || '')}`;
+/** A real order keeps its own place, even when another order has the same product and supplier. */
+export const loadKey = (l: Pick<LoadLine, 'name' | 'supplier' | 'supplierId' | 'orderId'>) => l.orderId ? `order:${l.orderId}` : legacyLoadKey(l);
 export const planKey = (country: string, day: string) => `${country}|${day}`;
 
 export function distributeLoad<T extends LoadLine>(lines: T[], plan: LoadPlan | null | undefined, cap = TRUCK_CAPACITY): Loading<T> {
@@ -34,8 +36,12 @@ export function distributeLoad<T extends LoadLine>(lines: T[], plan: LoadPlan | 
     truck(Math.min(MAX_TRUCKS, Math.max(1, plan.trucks, used)) - 1);
     const budget = new Map(Object.entries(plan.split).map(([k, v]) => [k, [...v]]));
     for (const line of goods) {
-      let rest = line.qty; const b = budget.get(loadKey(line)) || []; const parts: number[] = [];
+      let rest = line.qty;
+      const specific = loadKey(line); const legacy = legacyLoadKey(line);
+      const budgetKey = budget.has(specific) ? specific : legacy;
+      const b = budget.get(budgetKey) || []; const parts: number[] = [];
       for (let t = 0; t < b.length && t + 1 < MAX_TRUCKS; t++) { const take = Math.min(rest, Math.max(0, b[t] || 0)); parts[t + 1] = take; b[t] -= take; rest -= take; }
+      budget.set(budgetKey, b);
       put(0, line, rest); parts.forEach((q, i) => put(i, line, q));
     }
     return { trucks, pallets, state: 'manual' };
@@ -69,6 +75,36 @@ export function planFromLoading<T extends LoadLine>(loading: Loading<T>, trucks 
   }));
   for (const k of Object.keys(split)) split[k] = Array.from({ length: split[k].length }, (_, i) => split[k][i] || 0);
   return { mode: 'manual', trucks: Math.min(MAX_TRUCKS, Math.max(1, trucks, loading.trucks.length)), split };
+}
+
+/** Move selected real orders to another arrival day without merging their trucks with the trucks already there. */
+export function relocateOrderLoads<T extends LoadLine>(
+  sourceLines: T[], targetLines: T[], movedOrderIds: Set<string>,
+  sourcePlan: LoadPlan | null | undefined, targetPlan: LoadPlan | null | undefined,
+): { sourcePlan: LoadPlan | null; targetPlan: LoadPlan | null } {
+  const isMoved = (l: LoadedLine<T>) => !!l.orderId && movedOrderIds.has(l.orderId);
+  if (!sourceLines.some((l) => !!l.orderId && movedOrderIds.has(l.orderId))) {
+    return { sourcePlan: sourcePlan ?? null, targetPlan: targetPlan ?? null };
+  }
+  const source = distributeLoad(sourceLines, sourcePlan);
+  const target = distributeLoad(targetLines, targetPlan);
+  const part = (truck: TruckLoad<T>, moved: boolean): TruckLoad<T> => {
+    const lines = truck.lines.filter((l) => isMoved(l) === moved);
+    return { ...truck, lines, pallets: lines.reduce((sum, l) => sum + (l.pallets ?? 0), 0) };
+  };
+  const remaining = source.trucks.map((t) => part(t, false)).filter((t) => t.lines.length > 0);
+  const moved = source.trucks.map((t) => part(t, true)).filter((t) => t.lines.length > 0);
+  const targetTrucks = targetLines.some((l) => l.qty > 0) ? target.trucks : [];
+  const combined = [...targetTrucks, ...moved].map((t, index) => ({ ...t, index }));
+  if (combined.length > MAX_TRUCKS) throw new Error(`Mutarea ar depăși ${MAX_TRUCKS} camioane în ziua aleasă. Mută mai întâi o parte din marfă.`);
+  const asLoading = (trucks: TruckLoad<T>[]): Loading<T> => ({
+    trucks: trucks.map((t, index) => ({ ...t, index })),
+    pallets: trucks.reduce((sum, t) => sum + t.pallets, 0), state: 'manual',
+  });
+  return {
+    sourcePlan: remaining.length ? planFromLoading(asLoading(remaining)) : null,
+    targetPlan: combined.length ? planFromLoading(asLoading(combined)) : null,
+  };
 }
 
 /** Move a product (all of it, or `qty`) from one truck to another. */

@@ -6,7 +6,7 @@ export { supplierCountry };
 export type { TransportOrigin };
 export interface OriginOrderLine { id: string; day: string; supplierId?: string | null; supplier: string; qty: number; status: string; orderDate?: string | null }
 export interface OriginRow extends RadarRow { code?: string | null; defaultSupplierId?: string | null; defaultSupplierName?: string | null; orderLines?: OriginOrderLine[] }
-export interface ManifestLine { supplierId: string | null; supplier: string; name: string; code?: string | null; unit: string; qty: number; proposed?: boolean }
+export interface ManifestLine { orderId?: string | null; supplierId: string | null; supplier: string; name: string; code?: string | null; unit: string; qty: number; proposed?: boolean }
 export type ManifestGoods = ManifestLine & { pallets: number | null };
 /** `trucks` is set when the day's goods are split across trucks (truckLoads); documents then print one section per truck. */
 export interface ManifestCountry { country: string; lines: ManifestGoods[]; pallets: number; unknown: number; trucks?: { index: number; lines: ManifestGoods[]; pallets: number }[] }
@@ -63,7 +63,7 @@ export function manifestForItems(items: TruckItem[], rows: OriginRow[]): Manifes
       if (item.supplier && line.supplier !== item.supplier) continue;
       if (line.day !== item.due || !['pending','ordered'].includes(line.status) || remaining <= 0) continue;
       const qty = Math.min(remaining, Math.max(0,line.qty)); remaining -= qty;
-      if (qty) lines.push({...base, supplierId: line.supplierId || null, supplier: line.supplier, qty});
+      if (qty) lines.push({...base, orderId: line.id, supplierId: line.supplierId || null, supplier: line.supplier, qty});
     }
     if (remaining > 0) lines.push({...base, supplierId:null, supplier:'Furnizor necunoscut', qty:remaining});
     return lines;

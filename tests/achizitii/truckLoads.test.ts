@@ -1,9 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { cleanLoadPlan, cleanLoadTarget, distributeLoad, loadKey, moveLoad, planFromLoading, TRUCK_CAPACITY, type LoadLine } from '@/lib/achizitii/truckLoads';
+import { cleanLoadPlan, cleanLoadTarget, distributeLoad, loadKey, moveLoad, planFromLoading, relocateOrderLoads, TRUCK_CAPACITY, type LoadLine } from '@/lib/achizitii/truckLoads';
 import { PURCHASING_RADAR_ACTIONS } from '../../supabase/functions/_shared/crmRules';
 
 const line = (name: string, pallets: number, supplier = 'Ortomad'): LoadLine => ({ name, supplier, supplierId: null, unit: 'kg', qty: pallets * 220, pallets });
 const sum = (t: { lines: { qty: number }[] }) => t.lines.reduce((s, l) => s + l.qty, 0);
+const orderLine = (id: string, name: string, pallets: number, supplier = 'Ortomad'): LoadLine => ({ ...line(name, pallets, supplier), orderId: id });
 
 describe('împărțirea mărfii pe camioane', () => {
   it('până la 26,5 paleți încape într-un camion, fără întrebare', () => {
@@ -49,6 +50,27 @@ describe('împărțirea mărfii pe camioane', () => {
   it('un camion gol adăugat rămâne în aranjare', () => {
     expect(distributeLoad([line('Rucola', 5)], planFromLoading(distributeLoad([line('Rucola', 5)], null), 2)).trucks).toHaveLength(2);
   });
+  it('mutarea unui camion într-o zi cu alt camion păstrează separat comenzile, inclusiv același produs și furnizor', () => {
+    const source = [orderLine('a', 'Rucola', 10), orderLine('b', 'Rucola', 5)];
+    const target = [orderLine('c', 'Rucola', 7)];
+    const sourcePlan = moveLoad(distributeLoad(source, null), loadKey(source[0]), 0, 1);
+    const result = relocateOrderLoads(source, target, new Set(['a']), sourcePlan, null);
+    const targetLoading = distributeLoad([...target, source[0]], result.targetPlan);
+    expect(targetLoading.trucks).toHaveLength(2);
+    expect(targetLoading.trucks[0].lines.map((l) => l.orderId)).toEqual(['c']);
+    expect(targetLoading.trucks[1].lines.map((l) => l.orderId)).toEqual(['a']);
+    expect(distributeLoad([source[1]], result.sourcePlan).trucks[0].lines.map((l) => l.orderId)).toEqual(['b']);
+  });
+  it('citește aranjările vechi pe produs și furnizor și le rescrie pe comandă fără să dubleze marfa', () => {
+    const old = line('Rucola', 10);
+    const withOrder = { ...old, orderId: 'a' };
+    const legacyPlan = { mode: 'manual' as const, trucks: 2, split: { [loadKey(old)]: [old.qty] } };
+    const loading = distributeLoad([withOrder], legacyPlan);
+    expect(loading.trucks[0].lines).toHaveLength(0);
+    expect(loading.trucks[1].lines[0].qty).toBe(old.qty);
+    expect(loading.trucks[1].lines[0].key).toBe('order:a');
+  });
+
   it('serverul respinge planuri invalide și deschide acțiunile echipei de Achiziții', () => {
     expect(() => cleanLoadPlan({ mode: 'altceva', trucks: 1, split: {} })).toThrow();
     expect(() => cleanLoadPlan({ mode: 'manual', trucks: 9, split: {} })).toThrow();
