@@ -152,6 +152,7 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
   const [stockSource, setStockSource] = useState('');
   const [ordersCount, setOrdersCount] = useState(0);
   const [missingRecipes, setMissingRecipes] = useState<string[]>([]);
+  const [missingCommanded, setMissingCommanded] = useState<{ current: number; past: number }>({ current: 0, past: 0 });
   const [dayCounts, setDayCounts] = useState<number[]>([0, 0, 0, 0, 0, 0, 0]);
   // Ambalaje și etichete: proiecția se arată pe săptămâni, nu zi cu zi.
   const weekly = inventoryType !== "materii-prime";
@@ -336,7 +337,14 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
         const response = await argusFetch<{ rows: any[] }>('order_commanded', {}, { from: futFrom, to: futTo });
         commanded = commandedQuantityMap(response.rows);
         const missing = futOrders.filter(o => o.sursa === 'senior-erp' && Number(o.cantitate) > 0 && !commanded.has(String(o.id)));
-        if (missing.length) toast({ title: 'Necesar comenzi incomplet', description: `${missing.length} linii nu au încă o cantitate comandată verificată în Senior. Nu sunt înlocuite cu acceptatul.`, variant: 'destructive' });
+        const todayIso = format(today, "yyyy-MM-dd");
+        const missingCurrent = missing.filter(o => String(o.data_productie).slice(0, 10) >= todayIso).length;
+        setMissingCommanded({ current: missingCurrent, past: missing.length - missingCurrent });
+        if (!onRows && missingCurrent > 0) {
+          toast({ title: 'Necesar comenzi incomplet', description: `${missingCurrent} linii de azi sau din zilele următoare nu au încă o cantitate comandată verificată în Senior. Nu sunt înlocuite cu acceptatul.`, variant: 'destructive' });
+        }
+      } else {
+        setMissingCommanded({ current: 0, past: 0 });
       }
       const commandedNeed = new Map<string, Record<string, number>>();
       effectiveOrderQuantities(commandedOrderQuantities(futOrders as any[], commanded)).forEach(({ order: o, quantity }: any) => {
@@ -1213,6 +1221,11 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
       {missingRecipes.length > 0 && (
         <div className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-md p-2">
           Produse din comenzi fără rețetă activă (neincluse în calcul): {missingRecipes.join(", ")}
+        </div>
+      )}
+      {(missingCommanded.current > 0 || missingCommanded.past > 0) && (
+        <div className="text-xs text-muted-foreground border rounded-md p-2">
+          Necesar comenzi: {missingCommanded.current > 0 ? `${missingCommanded.current} linii curente/viitoare` : `${missingCommanded.past} linii istorice`} nu au cantitate comandată verificată în Senior și nu sunt înlocuite cu acceptatul.
         </div>
       )}
 
