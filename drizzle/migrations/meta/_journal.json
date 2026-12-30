@@ -421,6 +421,13 @@
       "when": 1798100599749,
       "tag": "0059_lrd_cashflow_bridge_queue",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1798613910092,
+      "tag": "0060_etichete_tiparire_comenzi",
+      "breakpoints": true
     }
   ]
 }

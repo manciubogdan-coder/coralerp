@@ -18,12 +18,17 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import PrereceptieView from "@/components/inventory/PrereceptieView";
 import IncomingGoodsPage from "@/pages/IncomingGoodsPage";
 import WarehouseFleetMap from "@/components/fleet/WarehouseFleetMap";
+import LabelPrintOrders from "@/components/inventory/LabelPrintOrders";
 
 const InventoryManagement = () => {
   const { inventoryType } = useInventoryType();
   const [activeTab, setActiveTab] = useState("all");
-  const [viewMode, setViewMode] = useState<"inventory" | "transfers" | "receptions" | "daily-stock" | "daily-consumption" | "daily-quality" | "inventar" | "tuburi" | "fleet">("inventory");
+  const [viewMode, setViewMode] = useState<"inventory" | "transfers" | "receptions" | "daily-stock" | "daily-consumption" | "daily-quality" | "inventar" | "tuburi" | "fleet" | "label-orders">("inventory");
   const [refreshKey, setRefreshKey] = useState(0);
+
+  useEffect(() => {
+    if (inventoryType !== "etichete" && viewMode === "label-orders") setViewMode("inventory");
+  }, [inventoryType, viewMode]);
   
   const { 
     inventory,
@@ -105,6 +110,7 @@ const InventoryManagement = () => {
       >
         <TabsList className="flex w-full overflow-x-auto gap-1 h-auto p-1">
           <TabsTrigger value="inventory" className="flex-shrink-0 text-xs md:text-sm">Stoc Curent</TabsTrigger>
+          {inventoryType === "etichete" && <TabsTrigger value="label-orders" className="flex-shrink-0 text-xs md:text-sm">Comenzi pe magazine</TabsTrigger>}
           <TabsTrigger value="transfers" className="flex-shrink-0 text-xs md:text-sm">Istoric Transferuri</TabsTrigger>
           <TabsTrigger value="prereceptie" className="flex-shrink-0 text-xs md:text-sm">Prerecepție</TabsTrigger>
           <TabsTrigger value="incoming" className="flex-shrink-0 text-xs md:text-sm">Marfă de primit</TabsTrigger>
@@ -143,6 +149,12 @@ const InventoryManagement = () => {
           </div>
         </TabsContent>
         
+        {inventoryType === "etichete" && (
+          <TabsContent value="label-orders">
+            <LabelPrintOrders />
+          </TabsContent>
+        )}
+
         <TabsContent value="transfers">
           <div className="bg-white rounded-lg shadow-md p-4">
             <h3 className="text-lg font-medium mb-4">Istoric Transferuri Gestiune</h3>

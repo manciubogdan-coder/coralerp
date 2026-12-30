@@ -1451,6 +1451,28 @@ export type Database = {
         }
         Relationships: []
       }
+      etichete_tiparire_comenzi: {
+        Row: {
+          actualizat_la: string
+          comanda_id: string
+          tiparita_de: string
+          tiparita_la: string
+        }
+        ComputedFields: never
+        Insert: {
+          actualizat_la?: string
+          comanda_id: string
+          tiparita_de: string
+          tiparita_la?: string
+        }
+        Update: {
+          actualizat_la?: string
+          comanda_id?: string
+          tiparita_de?: string
+          tiparita_la?: string
+        }
+        Relationships: []
+      }
       evidenta_andrada_access: {
         Row: {
           created_at: string
