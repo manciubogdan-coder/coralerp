@@ -4,6 +4,11 @@
  */
 export interface OrderQuantityRow { id?: string | null; cantitate?: unknown; sursa?: string; status?: string }
 
+/** Necesar brut zilnic, fără limitare la stoc sau înlocuire cu media consumului. */
+export function grossCommandedDemand(netByDay: Record<string, number>, pt: number): Record<string, number> {
+  return Object.fromEntries(Object.entries(netByDay).map(([day, quantity]) => [day, quantity * (1 + pt / 100)]));
+}
+
 /** Map comanda_id → cantitate comandată, din rândurile citite din Cloud. */
 export function commandedQuantityMap(rows: { comanda_id?: unknown; cantitate_comandata?: unknown }[]) {
   const out = new Map<string, number>();

@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'bun:test';
-import { commandedOrderQuantities, commandedQuantityMap } from '@/lib/achizitii/orderDemandBasis';
+import { commandedOrderQuantities, commandedQuantityMap, grossCommandedDemand } from '@/lib/achizitii/orderDemandBasis';
 
 describe('necesar din comenzi pe cantitatea comandată', () => {
+  it('păstrează separat necesarul zilnic comandat și adaugă pierderea tehnologică o singură dată', () => {
+    const orders = [{ id: 'a', sursa: 'senior-erp', cantitate: 200 }];
+    const commanded = commandedQuantityMap([{ comanda_id: 'a', cantitate_comandata: 500 }]);
+    const quantity = Number(commandedOrderQuantities(orders, commanded)[0].cantitate);
+    expect(grossCommandedDemand({ '2026-12-30': quantity * 0.5, '2026-12-31': 100, '2027-01-01': 0 }, 10)).toEqual({ '2026-12-30': 275, '2026-12-31': 110.00000000000001, '2027-01-01': 0 });
+    expect(orders[0].cantitate).toBe(200);
+  });
   it('folosește comandatul Senior când linia are înregistrare', () => {
     const orders = [{ id: 'a', sursa: 'senior-erp', cantitate: 200 }, { id: 'b', cantitate: 50 }];
     const commanded = commandedQuantityMap([{ comanda_id: 'a', cantitate_comandata: 500 }]);

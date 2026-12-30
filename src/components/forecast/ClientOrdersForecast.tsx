@@ -37,7 +37,7 @@ import type { ProductionUsage } from '@/lib/forecastReconciliation';
 import ProductionUsageBreakdown from '@/components/production/ProductionUsageBreakdown';
 import { averageReferenceDays, projectionDemand } from '../../../supabase/functions/_shared/forecastProjectionRules';
 import { rowsWithSuggestedOrder } from '@/lib/achizitii/weeklySuggestions';
-import { commandedOrderQuantities, commandedQuantityMap } from '@/lib/achizitii/orderDemandBasis';
+import { commandedOrderQuantities, commandedQuantityMap, grossCommandedDemand } from '@/lib/achizitii/orderDemandBasis';
 
 interface Props {
   inventoryType: "materii-prime" | "ambalaje" | "etichete";
@@ -88,6 +88,7 @@ interface Row {
   buffer?: number;
   bufferDetail: ReturnType<typeof sevenDayBuffer>;
   perDate: Record<string, number>;
+  commandedDemand: Record<string, number>;
   avgDaily: number;
   coverDays: number | null;
   coverDate: Date | null;
@@ -327,14 +328,28 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
           .lte("data_productie", futTo)
           .order("id")
       );
-      // Only the order-check report changes basis; operational projections retain accepted quantities.
+      // Commanded demand is a separate column; operational projections retain their existing basis.
       let commanded = new Map<string, number>();
-      if (reviewHistoryFrom) {
+      if (reviewHistoryFrom || inventoryType === 'materii-prime') {
         const response = await argusFetch<{ rows: any[] }>('order_commanded', {}, { from: futFrom, to: futTo });
         commanded = commandedQuantityMap(response.rows);
         const missing = futOrders.filter(o => o.sursa === 'senior-erp' && Number(o.cantitate) > 0 && !commanded.has(String(o.id)));
         if (missing.length) toast({ title: 'Necesar comenzi incomplet', description: `${missing.length} linii nu au încă o cantitate comandată verificată în Senior. Nu sunt înlocuite cu acceptatul.`, variant: 'destructive' });
       }
+      const commandedNeed = new Map<string, Record<string, number>>();
+      effectiveOrderQuantities(commandedOrderQuantities(futOrders as any[], commanded)).forEach(({ order: o, quantity }: any) => {
+        const day = String(o.data_productie).slice(0, 10);
+        const recipe = recipeByProduct.get(o.produs_id);
+        (recipe?.productie_retete_ingrediente || []).forEach((ing: any) => {
+          const name = ing.productie_ingrediente?.nume || 'Necunoscut';
+          const key = norm(name);
+          const qty = toKg((Number(ing.cantitate_necesara) || 0) * quantity, ing.unitate_masura);
+          const daily = commandedNeed.get(key) || {};
+          daily[day] = (daily[day] || 0) + qty;
+          commandedNeed.set(key, daily);
+          if (!need.has(key)) need.set(key, { name, qty: 0, perDay: [0, 0, 0, 0, 0, 0, 0] });
+        });
+      });
       const futNeed = new Map<string, Record<string, number>>();
       const plannedByName: Record<string, ConsumptionSource[]> = {};
       const datesWithOrders = new Set<string>();
@@ -582,6 +597,7 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
           otherDays: otherByName[key] || {}, advances: advanceByName[key] || {}, shifted: shiftedByName[key] || [],
           perDayBrut,
           perDate: Object.fromEntries(Object.entries(futNeed.get(key) || {}).map(([d, q]) => [d, q * factor])),
+          commandedDemand: grossCommandedDemand(commandedNeed.get(key) || {}, pt),
           refAvg: weekdayAverages(Object.fromEntries(Object.entries(futNeed.get(key) || {}).map(([d, q]) => [d, q * factor])), refDays),
           buffer: bufferDetail.average,
           bufferDetail,
@@ -916,6 +932,7 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
           line[`${date} - Comandat`] = dks.reduce((x, dk) => x + (r.commitments[dk] || 0), 0);
           line[`${date} - Recepționat`] = dks.reduce((x, dk) => x + (r.received[dk] || 0), 0);
           line[`${date} - Consum`] = c.idx.reduce((x, j) => x + (values?.[j]?.consumption || 0), 0);
+          if (!weekly) line[`${date} - Necesar comenzi`] = dks.reduce((x, dk) => x + (r.commandedDemand[dk] || 0), 0);
           line[`${date} - Stoc final`] = closing ?? 'Necunoscut';
           line[`${date} - Comandă sugerată`] = closing == null && !planStep(r, c) ? 'Necunoscut' : (suggestionFor(r, c) ?? 'Necunoscut');
           if (weekly) {
@@ -1180,6 +1197,7 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
 
 
       {view === 'proiectie' && <p className="text-xs text-muted-foreground">{stockSource}</p>}
+      {view === 'proiectie' && !weekly && <p className="text-xs text-muted-foreground">Necesar comenzi = cantitatea comandată în Senior × rețeta activă + pierderea tehnologică (%PT), fără limitare la stoc. Este separat de consum și nu schimbă stocul final sau comenzile sugerate.</p>}
       {surplusList.length > 0 && (
         <div role="alert" className="text-xs rounded-md border border-amber-500/40 bg-amber-500/10 p-2">
           <strong>⚠ {surplusList.length} {surplusList.length === 1 ? 'comandă în drum pare prea mare' : 'comenzi în drum par prea mari'}</strong> față de consumul de acum (peste {surplusPct}% din comandă în plus):{' '}
@@ -1260,7 +1278,7 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
                       {projCols.map((c) => (
                         <th
                           key={c.key}
-                          colSpan={6}
+                          colSpan={weekly ? 6 : 7}
                           className="sticky top-0 z-20 bg-background border-b border-r px-2 h-8 text-center whitespace-nowrap font-semibold"
                         >
                           {weekly
@@ -1302,6 +1320,7 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
                           <th className="sticky top-8 z-20 bg-background border-b px-2 h-7 text-right text-[10px] font-medium text-rose-600 whitespace-nowrap">
                             Consum
                           </th>
+                          {!weekly && <th title="Cantitatea comandată în Senior × rețetă + pierdere tehnologică; nu cantitatea acceptată" className="sticky top-8 z-20 bg-background border-b px-2 h-7 text-right text-[10px] font-medium text-primary whitespace-nowrap">Necesar comenzi</th>}
                           <th className="sticky top-8 z-20 bg-background border-b px-2 h-7 text-right text-[10px] font-medium text-emerald-600 whitespace-nowrap">
                             Stoc final
                           </th>
@@ -1372,6 +1391,7 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
                                 {ordered > 0 && <SurplusBadge alerts={(surplusByKey.get(r.key) || []).filter((a) => c.idx.some((j) => format(projDays[j], 'yyyy-MM-dd') === a.day))} />}</td>
                               <td className={cn('p-2 text-right tabular-nums', received < ordered && day <= todayKey && 'text-destructive')}>{fmt(received)}</td>
                               <td className="p-2 text-right tabular-nums">{weekly ? <Button variant="link" size="sm" className="h-auto p-0 text-xs tabular-nums" title="Vezi cum s-a calculat consumul pe săptămână" onClick={() => setConsumptionSelection({ key: r.key, day, index: i, week: c.idx.map((j) => ({ day: format(projDays[j], 'yyyy-MM-dd'), index: j })) })}>{fmt(v?.consumption)}</Button> : <Button variant="link" size="sm" className="h-auto p-0 text-xs tabular-nums" title={day <= todayKey ? 'Vezi transferurile către producție' : 'Vezi sursele necesarului estimat'} onClick={() => setConsumptionSelection({ key: r.key, day, index: i })}>{fmt(v?.consumption)}</Button>}</td>
+                              {!weekly && <td className="p-2 text-right tabular-nums text-primary" title={`Cantitate comandată × rețetă + PT ${r.pt}%`}>{fmt(sum((_, dk) => r.commandedDemand[dk] || 0))}</td>}
                               <td className={cn('p-2 text-right tabular-nums', v?.closing != null && v.closing < 0 && 'text-destructive')}>{fmt(v?.closing)}</td>
                               <td className="p-2 text-right border-r tabular-nums text-primary">
                                 {suggestion == null ? '—' : (
