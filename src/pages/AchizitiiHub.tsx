@@ -2,12 +2,13 @@ import React, { useEffect, useState } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Package, Boxes, Tag, TrendingUp, Warehouse, Truck } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import InventoryManagement from "@/components/dashboard/InventoryManagement";
 import ReceptionReport from "@/components/inventory/ReceptionReport";
 import ForecastView from "@/components/forecast/ForecastView";
 import ClientOrdersForecast from "@/components/forecast/ClientOrdersForecast";
+import TrialTruckComposer from "@/components/forecast/TrialTruckComposer";
 
 import StockSufficiency from "@/components/forecast/StockSufficiency";
 import OrderManagement from "@/components/forecast/OrderManagement";
@@ -62,7 +63,8 @@ const WarehouseSelector: React.FC<{
 );
 
 const AchizitiiHub: React.FC = () => {
-  const [section, setSection] = useState<"stocuri" | "forecast">("stocuri");
+  const [params, setParams] = useSearchParams();
+  const [section, setSection] = useState<"stocuri" | "forecast">(params.get('achizitii_tab') === 'trial' ? 'forecast' : 'stocuri');
   const [stocWarehouse, setStocWarehouse] = useState<WarehouseTab>("materii-prime");
   const [forecastWarehouse, setForecastWarehouse] = useState<WarehouseTab>("materii-prime");
 
@@ -142,12 +144,13 @@ const AchizitiiHub: React.FC = () => {
             <InventoryTypeSync type={forecastWarehouse}>
               <Tabs
                 key={forecastWarehouse}
-                defaultValue="forecast-orders"
+                value={params.get('achizitii_tab') === 'trial' && forecastWarehouse !== 'materii-prime' ? 'forecast-orders' : params.get('achizitii_tab') || 'forecast-orders'}
+                onValueChange={v=>setParams(prev=>{const next=new URLSearchParams(prev);next.set('achizitii_tab',v);return next;},{replace:true})}
                 className="w-full"
               >
                 <TabsList
                   className={`flex w-full mb-4 gap-1 overflow-x-auto ${
-                    "md:grid md:grid-cols-7"
+                    forecastWarehouse === 'materii-prime' ? "justify-start" : "md:grid md:grid-cols-7"
                   }`}
                 >
                   <TabsTrigger value="forecast-orders" className="flex-shrink-0 text-xs md:text-sm">Forecast din comenzi client</TabsTrigger>
@@ -155,6 +158,7 @@ const AchizitiiHub: React.FC = () => {
                   <TabsTrigger value="orders" className="flex-shrink-0 text-xs md:text-sm">Gestionare Comenzi</TabsTrigger>
                   <TabsTrigger value="history" className="flex-shrink-0 text-xs md:text-sm">Istoric Comenzi</TabsTrigger>
                   <TabsTrigger value="check" className="flex-shrink-0 text-xs md:text-sm">Verificare comenzi</TabsTrigger>
+                  {forecastWarehouse === 'materii-prime' && <TabsTrigger value="trial" className="flex-shrink-0 text-xs md:text-sm">Comandă cumulată · Test</TabsTrigger>}
                   <TabsTrigger value="sufficiency" className="flex-shrink-0 text-xs md:text-sm">Zile Stoc</TabsTrigger>
                   <TabsTrigger value="settings" className="flex-shrink-0 text-xs md:text-sm">Setări Produse</TabsTrigger>
                 </TabsList>
@@ -168,6 +172,7 @@ const AchizitiiHub: React.FC = () => {
                 <TabsContent value="check">
                   <OrderCheck inventoryType={forecastWarehouse} />
                 </TabsContent>
+                {forecastWarehouse === 'materii-prime' && <TabsContent value="trial"><TrialTruckComposer /></TabsContent>}
                 <TabsContent value="forecast">
                   <ForecastView inventoryType={forecastWarehouse} />
                 </TabsContent>

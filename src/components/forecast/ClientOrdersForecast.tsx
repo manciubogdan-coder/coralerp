@@ -44,6 +44,7 @@ interface Props {
   searchTerm?: string;
   /** Radar Achiziții: receives the computed rows (same rules as this forecast). */
   onRows?: (rows: any[]) => void;
+  onLoadState?: (state: { loading: boolean; error: string | null }) => void;
   /** Verificare comenzi: first day (yyyy-MM-dd) of stock, receipts and consumption to read, when older than the usual 4 weeks. */
   historyFrom?: string;
 }
@@ -130,7 +131,8 @@ const toKg = (q: number, u?: string) => {
   }
 };
 
-const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "", onRows, historyFrom: reviewHistoryFrom }) => {
+const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "", onRows, onLoadState, historyFrom: reviewHistoryFrom }) => {
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [editingPurchaseOrder, setEditingPurchaseOrder] = useState<PurchaseOrderSelection | null>(null);
   const [mode, setMode] = useState<"live" | "istoric">("live");
   const [preset, setPreset] = useState<string>("7");
@@ -635,7 +637,9 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
       // Saved here, not only on render: the user may switch to Istoric comenzi before this load finishes.
       rememberProjectionOrder(nextRows, inventoryType);
       setRows(nextRows);
+      setLoadError(null);
     } catch (e) {
+      setLoadError('Proiecția nu a putut fi citită complet. Reîncearcă actualizarea.');
       console.error("[ClientOrdersForecast]", e);
       toast({ title: "Eroare la calculul necesarului", variant: "destructive" });
     } finally {
@@ -644,6 +648,7 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
   };
 
   useEffect(() => { onRows?.(rows); }, [rows, onRows]);
+  useEffect(() => { onLoadState?.({ loading, error: loadError }); }, [loading, loadError, onLoadState]);
   useEffect(() => {
     rememberProjectionOrder(rows, inventoryType);
   }, [rows, inventoryType, mode]);

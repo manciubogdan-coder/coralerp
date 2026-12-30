@@ -202,3 +202,5 @@
 
 - [x] Etichete: denumirea din rețeta activă Senior prin codul mapat, versiuni și bife separate pentru modificări după tipărire, retragere doar administrator verificată server-side; HoReCa centralizat pe produs/grupă. 8 teste, Deno check, browser desktop/mobil cu date controlate și refuz 401 fără sesiune; funcția instalată. Contul real și citirea rețetelor pentru comenzile lui nu au fost verificate; nepublicat.
 - [x] Necesar comenzi: comandat Senior în raport fără modificarea producției/proiecției; istoric iulie–decembrie citit live (linii nemapate sunt semnalate, nu înlocuite cu acceptatul). Citire protejată pentru Achiziții/admin; teste și verificare Cloud, fără cont real.
+
+- [x] Achiziții: filă separată „Comandă cumulată · Test”, date din proiecția zilnică, cumulare 3/4 zile, țintă 26/52 paleți, norme pe furnizor și țări separate, paleți deja comandați incluși, calcule zilnice verificabile; fără lansări reale. 152 teste Achiziții trec, build OK și browser desktop/mobil cu date controlate; contul operațional real indisponibil, nepublicat.
