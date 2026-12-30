@@ -210,4 +210,5 @@
 - [x] Test Achiziții după regulile camioanelor: fără sosire luni din Italia (doar cu comandă reală italiană), camionul de mâine închis, camion doar pentru marfă urgentă și completat spre 26 pal, sub 3 paleți/sub 22 → pe camionul dinainte dacă are loc și prospețimea permite, altfel marcat „sub 22”; zile fără camion. 18 teste trec, build OK, texte verificate cu date de probă; cont real neverificat, nepublicat.
 - [x] Sărbători în planul de test: Bogdan confirmă încărcare Lu–Sâ, sosire Ma–Du, excepțiile apar doar prin comenzi reale; fără calendar de sărbători.
 
-- [ ] Avertisment Necesar comenzi: identificare exactă a liniilor lipsă și completare din Senior, fără substituirea acceptatului sau schimbări de producție.
+- [x] Avertisment Necesar comenzi: confruntate 39.538 linii operaționale cu Senior live; completate 490 componente din compozițiile păstrate (232 noiembrie, 258 decembrie), fără acceptat substituit sau modificări de producție. În decembrie lipsurile scad de la 345 la 87.
+- [ ] Restul cantităților istorice: 687 linii încă lipsesc (569 documente nu mai apar în Senior, 118 linii absente în documentele existente; decembrie 87 fără document). Necesită sursa istorică/backup Senior a acelor comenzi; nu se pot inventa. Avertismentul nu a fost ascuns; contul operațional nu este disponibil pentru verificarea ecranului.

@@ -477,6 +477,13 @@
       "when": 1798671006952,
       "tag": "0067_commanded_quantity_repair_stage",
       "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1798671232870,
+      "tag": "0068_retire_commanded_quantity_repair_stage",
+      "breakpoints": true
     }
   ]
 }

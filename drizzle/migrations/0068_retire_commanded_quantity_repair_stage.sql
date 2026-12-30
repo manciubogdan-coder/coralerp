@@ -1,0 +1,1 @@
+COMMENT ON TABLE public.commanded_quantity_repair_stage IS 'DEPRECATED: completed one-time Senior commanded quantity comparison on 2026-12-30; staging cleared, no user access.';
