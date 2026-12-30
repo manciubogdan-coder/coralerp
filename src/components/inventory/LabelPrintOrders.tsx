@@ -1,16 +1,19 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
-import { AlertCircle, CalendarDays, Loader2, PackageOpen, RefreshCw } from 'lucide-react';
+import { AlertCircle, CalendarDays, ChevronDown, Loader2, PackageOpen, RefreshCw, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { fetchLabelPrintOrders, setLabelPrinted, type LabelPrintResponse } from '@/lib/etichetePrintApi';
-import { groupLabelOrders, labelDisplayRows, labelPrintSummary, labelDailyReport, labelQuantityBalance, type LabelPrintOrder } from '../../../supabase/functions/_shared/labelPrintRules';
+import { fetchLabelPrintOrders, setLabelPrinted } from '@/lib/etichetePrintApi';
+import { groupLabelPartners, labelDailyReport, labelDisplayRows, labelPartner, labelPrintSummary, labelPrintedQuantity, labelQuantityBalance, type LabelPrintOrder } from '../../../supabase/functions/_shared/labelPrintRules';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const today = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Bucharest' });
@@ -23,20 +26,124 @@ const quantity = (value: number) => new Intl.NumberFormat('ro-RO', { maximumFrac
 const markedAt = (value?: string | null) => value
   ? new Date(value).toLocaleString('ro-RO', { timeZone: 'Europe/Bucharest', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
   : '';
+const searchText = (value: unknown) => String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('ro-RO');
+const orderPartner = (order: LabelPrintOrder) => order.partener || labelPartner(order);
 
 function MarkCell({ order }: { order: LabelPrintOrder }) {
-  if (!order.tiparita) return <span className="text-xs text-muted-foreground">Netipărită</span>;
+  const balance = order.bilant || labelQuantityBalance(order.istoric || [], order);
+  if (!order.tiparita && balance.tiparite <= 0) return <span className="text-xs text-muted-foreground">Netipărită</span>;
+  if (!order.tiparita) {
+    return (
+      <div className="min-w-0 text-xs">
+        <div className="font-semibold text-primary">Parțial · {quantity(balance.tiparite)} {order.unitate_masura || 'buc'}</div>
+        <div className="text-muted-foreground">De tipărit: {quantity(balance.ramase)}</div>
+        {order.ultima_tiparire_la && <div className="text-muted-foreground">{markedAt(order.ultima_tiparire_la)}</div>}
+        {order.tiparita_de && <div className="max-w-44 truncate text-muted-foreground" title={order.tiparita_de}>{order.tiparita_de}</div>}
+      </div>
+    );
+  }
   return (
     <div className="min-w-0 text-xs">
-      <div className="font-semibold text-primary">Tipărită</div>
+      <div className="font-semibold text-primary">Tipărită integral</div>
       {order.tiparita_la && <div className="text-muted-foreground">{markedAt(order.tiparita_la)}</div>}
       {order.tiparita_de && <div className="max-w-44 truncate text-muted-foreground" title={order.tiparita_de}>{order.tiparita_de}</div>}
     </div>
   );
 }
 
+type PartialSelection = { rows: LabelPrintOrder[]; changed: boolean };
+
+type PartialDetail = { row: LabelPrintOrder; printed: number; target: number; remaining: number };
+
+function PartialPrintDialog({ selection, pending, onClose, onSubmit }: {
+  selection: PartialSelection;
+  pending: boolean;
+  onClose: () => void;
+  onSubmit: (totals: Record<string, number>) => void;
+}) {
+  const [amounts, setAmounts] = useState<Record<string, string>>({});
+  const [error, setError] = useState('');
+  const details: PartialDetail[] = selection.rows.map(row => {
+    const modification = selection.changed ? row.modificare : null;
+    const label = modification?.eticheta_actuala ?? row.eticheta ?? '';
+    return {
+      row,
+      printed: labelPrintedQuantity(row.istoric || [], label),
+      target: Math.max(0, Number(modification?.cantitate_actuala ?? row.cantitate) || 0),
+      remaining: (row.bilant || labelQuantityBalance(row.istoric || [], row)).ramase,
+    };
+  });
+  const submit = () => {
+    const totals: Record<string, number> = {};
+    for (const detail of details) {
+      const raw = amounts[detail.row.id]?.trim();
+      if (!raw) continue;
+      const added = Number(raw);
+      if (!Number.isFinite(added) || added <= 0) {
+        setError('Cantitatea tipărită acum trebuie să fie mai mare decât zero.');
+        return;
+      }
+      const total = detail.printed + added;
+      if (total > detail.target + 0.000001) {
+        setError(`${detail.row.produs_nume}: totalul nu poate depăși ${quantity(detail.target)} ${detail.row.unitate_masura || 'buc'}.`);
+        return;
+      }
+      totals[detail.row.id] = total;
+    }
+    if (!Object.keys(totals).length) {
+      setError('Introdu cel puțin o cantitate tipărită acum.');
+      return;
+    }
+    setError('');
+    onSubmit(totals);
+  };
+  return (
+    <Dialog open onOpenChange={open => { if (!open && !pending) onClose(); }}>
+      <DialogContent className="max-h-[85vh] max-w-2xl overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Tipărire parțială</DialogTitle>
+          <DialogDescription>
+            Bifa din listă înseamnă că s-a tipărit tot. Aici introduci câte ai scos acum; cantitatea se adaugă la totalul deja tipărit pentru eticheta curentă.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-3">
+          {details.map(({ row, printed, target, remaining }) => {
+            const added = Number(amounts[row.id] || 0);
+            return (
+              <div key={row.id} className="space-y-2 rounded-md border p-3">
+                <div className="font-medium">{row.produs_nume}</div>
+                <div className="text-xs text-muted-foreground">{row.magazin} · comanda {row.numar_comanda || '—'} · {row.eticheta || 'Etichetă neprecizată'}</div>
+                <div className="text-xs">Deja tipărite: <strong>{quantity(printed)}</strong> · De tipărit: <strong>{quantity(remaining)}</strong> {row.unitate_masura || 'buc'}</div>
+                <Label htmlFor={`partial-${row.id}`}>Câte ai tipărit acum?</Label>
+                <Input
+                  id={`partial-${row.id}`}
+                  type="number"
+                  min="0"
+                  step="any"
+                  inputMode="decimal"
+                  value={amounts[row.id] || ''}
+                  onChange={event => setAmounts(previous => ({ ...previous, [row.id]: event.target.value }))}
+                  disabled={pending}
+                />
+                <div className="text-xs text-muted-foreground">Total după salvare: {quantity(printed + (Number.isFinite(added) ? added : 0))} / {quantity(target)} {row.unitate_masura || 'buc'}</div>
+              </div>
+            );
+          })}
+        </div>
+        {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={onClose} disabled={pending}>Renunță</Button>
+          <Button type="button" onClick={submit} disabled={pending}>{pending ? 'Se salvează…' : 'Salvează parțial'}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export default function LabelPrintOrders() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const [partial, setPartial] = useState<PartialSelection | null>(null);
+  const [changesOpen, setChangesOpen] = useState(false);
   const queryClient = useQueryClient();
   const currentDay = today();
   const requestedDay = searchParams.get('data');
@@ -49,46 +156,87 @@ export default function LabelPrintOrders() {
     refetchInterval: 60_000,
     refetchIntervalInBackground: false,
   });
+  const balanceOf = (order: LabelPrintOrder) => order.bilant || labelQuantityBalance(order.istoric || [], order);
   const mutation = useMutation({
-    mutationFn: async ({ rows, tiparita, changed }: { rows: LabelPrintOrder[]; tiparita: boolean; changed: boolean }) => {
+    mutationFn: async ({ rows, tiparita, changed, totals }: { rows: LabelPrintOrder[]; tiparita: boolean; changed: boolean; totals?: Record<string, number> }) => {
       for (const row of rows) {
         const mark = changed ? row.modificare : row;
         const versionId = changed ? row.modificare?.versiune_id : row.versiune_id;
-        if (!versionId || (tiparita && mark?.tiparita) || (!tiparita && !mark?.tiparita)) continue;
+        if (!versionId) continue;
+        if (totals) {
+          const total = totals[row.id];
+          if (total === undefined) continue;
+          await setLabelPrinted(row.id, true, versionId, total);
+          continue;
+        }
+        if ((tiparita && mark?.tiparita) || (!tiparita && !mark?.tiparita && !(mark?.cantitate_tiparita || 0))) continue;
         await setLabelPrinted(row.id, tiparita, versionId);
       }
     },
+    onSuccess: () => setPartial(null),
     onError: cause => toast.error(cause instanceof Error ? cause.message : 'Bifa nu a putut fi salvată. Actualizează lista.'),
     onSettled: () => queryClient.invalidateQueries({ queryKey }),
   });
   const renderCheck = (rows: LabelPrintOrder[], changed = false) => {
-    const applicable = rows.filter(o => changed ? !!o.modificare && (o.modificare.tiparita || (o.bilant || labelQuantityBalance(o.istoric || [], o)).ramase > 0) : true);
+    const applicable = rows.filter(order => changed
+      ? !!order.modificare && (order.modificare.tiparita || balanceOf(order).ramase > 0)
+      : true);
     if (!applicable.length) return null;
-    const printed = applicable.filter(o => changed ? o.modificare?.tiparita : o.tiparita).length;
+    const printed = applicable.filter(order => changed ? order.modificare?.tiparita : order.tiparita).length;
+    const hasAnyPrint = applicable.some(order => {
+      const mark = changed ? order.modificare : order;
+      return !!mark?.tiparita || Number(mark?.cantitate_tiparita || 0) > 0 || balanceOf(order).tiparite > 0;
+    });
     const allPrinted = printed === applicable.length;
     // A partially printed group may finish its remaining lines, never unmark its printed part.
     const locked = allPrinted && !data?.can_unmark;
-    const stale = !changed && applicable.some(o => o.modificare && !o.tiparita);
+    const stale = !changed && applicable.some(order => order.modificare && !order.tiparita);
     return <Checkbox checked={allPrinted ? true : printed ? 'indeterminate' : false}
       disabled={mutation.isPending || locked || stale}
       title={locked ? 'Doar administratorul poate debifa' : stale ? 'Tipărește modificarea actuală, nu versiunea veche' : undefined}
-      onCheckedChange={checked => mutation.mutate({ rows: applicable, tiparita: checked === true, changed })}
-      aria-label={`${changed ? 'Modificare tipărită' : 'Etichetă tipărită'} pentru ${rows[0].produs_nume}, comanda ${rows.map(o => o.numar_comanda).join(', ')}`} />;
+      onCheckedChange={checked => {
+        if (checked !== true && hasAnyPrint && !data?.can_unmark) return;
+        mutation.mutate({ rows: applicable, tiparita: checked === true, changed });
+      }}
+      aria-label={`${changed ? 'Modificare tipărită' : 'Etichetă tipărită'} pentru ${rows[0].produs_nume}, comanda ${rows.map(order => order.numar_comanda).join(', ')}`} />;
+  };
+  const renderPartial = (rows: LabelPrintOrder[], changed = false) => {
+    const applicable = rows.filter(order => {
+      const balance = balanceOf(order);
+      return changed
+        ? !!order.modificare && !order.modificare.tiparita && balance.ramase > 0
+        : !order.modificare && !order.tiparita && balance.ramase > 0;
+    });
+    if (!applicable.length) return null;
+    return <Button type="button" variant="outline" size="sm" disabled={mutation.isPending} onClick={() => setPartial({ rows: applicable, changed })}>Parțial</Button>;
   };
 
   const orders = data?.orders ?? [];
-  const groups = useMemo(() => groupLabelOrders(orders), [orders]);
-  const summary = labelPrintSummary(orders.map(o => ({ tiparita: (o.bilant || labelQuantityBalance(o.istoric || [], o)).ramase === 0 })));
+  const partnerFilter = searchParams.get('etichete_partener') || 'all';
+  const labelFilter = searchParams.get('etichete_eticheta') || 'all';
+  const search = searchParams.get('etichete_cautare') || '';
+  const partnerOptions = useMemo(() => [...new Set(orders.map(orderPartner))].sort((a, b) => a.localeCompare(b, 'ro')), [orders]);
+  const labelOptions = useMemo(() => [...new Set(orders.map(order => String(order.eticheta || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ro')), [orders]);
+  const filteredOrders = useMemo(() => orders.filter(order => {
+    if (partnerFilter !== 'all' && orderPartner(order) !== partnerFilter) return false;
+    if (labelFilter !== 'all' && String(order.eticheta || '') !== labelFilter) return false;
+    if (!search.trim()) return true;
+    const needle = searchText(search.trim());
+    return searchText([orderPartner(order), order.magazin, order.produs_nume, order.eticheta, order.numar_comanda].join(' ')).includes(needle);
+  }), [orders, partnerFilter, labelFilter, search]);
+  const groups = useMemo(() => groupLabelPartners(filteredOrders), [filteredOrders]);
+  const summary = labelPrintSummary(filteredOrders.map(order => ({ tiparita: balanceOf(order).ramase === 0 })));
   const report = labelDailyReport(orders);
+  const changedOrders = orders.filter(order => order.modificare);
   const showReport = searchParams.get('etichete_view') === 'raport';
-  const balanceOf = (o: LabelPrintOrder) => o.bilant || labelQuantityBalance(o.istoric || [], o);
+  const setParam = (key: string, value: string | null) => setSearchParams(previous => {
+    const next = new URLSearchParams(previous);
+    if (value) next.set(key, value); else next.delete(key);
+    return next;
+  }, { replace: true });
   const setDay = (value: string) => {
     if (!validDay(value)) return;
-    setSearchParams(previous => {
-      const next = new URLSearchParams(previous);
-      if (value === currentDay) next.delete('data'); else next.set('data', value);
-      return next;
-    }, { replace: true });
+    setParam('data', value === currentDay ? null : value);
   };
 
   return (
@@ -99,10 +247,10 @@ export default function LabelPrintOrders() {
             <CalendarDays className="h-4 w-4" /> Data producției
           </Label>
           <Input id="etichete-print-date" type="date" value={day} onChange={event => setDay(event.target.value)} className="w-full bg-background md:w-44" />
-          <p className="text-xs text-muted-foreground">Magazine separat; HoReCa centralizat pe grupă și produs. Bifele se retrag numai de administrator.</p>
+          <p className="text-xs text-muted-foreground">Partenerii sunt pliați. Deschide un partener pentru produse; magazinele rămân în detalii. Bifa = tot, „Parțial” = doar cantitatea introdusă.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="outline">{groups.length} magazine</Badge>
+          <Badge variant="outline">{groups.length} parteneri</Badge>
           <Badge variant="secondary">{summary.printed} tipărite</Badge>
           <Badge variant="outline">{summary.remaining} de tipărit</Badge>
           <Button type="button" variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching}>
@@ -111,20 +259,52 @@ export default function LabelPrintOrders() {
         </div>
       </div>
 
+      <div className="grid gap-2 rounded-lg border bg-card p-3 md:grid-cols-[minmax(0,1fr)_220px_240px]">
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input aria-label="Caută partener sau etichetă" placeholder="Caută partener, produs, comandă sau etichetă" className="pl-9" value={search} onChange={event => setParam('etichete_cautare', event.target.value || null)} />
+        </div>
+        <Select value={partnerFilter} onValueChange={value => setParam('etichete_partener', value === 'all' ? null : value)}>
+          <SelectTrigger aria-label="Filtrează după partener"><SelectValue placeholder="Toți partenerii" /></SelectTrigger>
+          <SelectContent className="max-h-72">
+            <SelectItem value="all">Toți partenerii</SelectItem>
+            {partnerOptions.map(partner => <SelectItem key={partner} value={partner}>{partner}</SelectItem>)}
+          </SelectContent>
+        </Select>
+        <Select value={labelFilter} onValueChange={value => setParam('etichete_eticheta', value === 'all' ? null : value)}>
+          <SelectTrigger aria-label="Filtrează după etichetă"><SelectValue placeholder="Toate etichetele" /></SelectTrigger>
+          <SelectContent className="max-h-72">
+            <SelectItem value="all">Toate etichetele</SelectItem>
+            {labelOptions.map(label => <SelectItem key={label} value={label}>{label}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </div>
+
+      {changedOrders.length > 0 && <div className="flex flex-col gap-3 rounded-lg border border-primary/40 bg-primary/5 p-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-start gap-2">
+          <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
+          <div>
+            <p className="font-semibold">{changedOrders.length} comenzi au modificări sau suplimentări</p>
+            <p className="text-xs text-muted-foreground">Deschide alerta pentru cantitățile vechi și noi, diferențe și etichete schimbate.</p>
+          </div>
+        </div>
+        <Button type="button" variant="outline" onClick={() => setChangesOpen(true)}>Vezi ce s-a modificat</Button>
+      </div>}
+
       <div className="flex flex-wrap gap-2" aria-label="Vizualizare etichete">
-        <Button variant={showReport ? 'outline' : 'default'} onClick={() => setSearchParams(previous => { const next = new URLSearchParams(previous); next.delete('etichete_view'); return next; }, { replace: true })}>Comenzi pe magazine</Button>
-        <Button variant={showReport ? 'default' : 'outline'} onClick={() => setSearchParams(previous => { const next = new URLSearchParams(previous); next.set('etichete_view', 'raport'); return next; }, { replace: true })}>Raport zilnic etichete</Button>
+        <Button variant={showReport ? 'outline' : 'default'} onClick={() => setParam('etichete_view', null)}>Comenzi pe parteneri</Button>
+        <Button variant={showReport ? 'default' : 'outline'} onClick={() => setParam('etichete_view', 'raport')}>Raport zilnic etichete</Button>
       </div>
 
       {showReport && !isLoading && !isError && <section className="space-y-3 rounded-lg border bg-card p-3">
         <h3 className="font-semibold">Raport zilnic etichete · {day}</h3>
-        <p className="text-xs text-muted-foreground">Pentru comenzile din data producției aleasă, indiferent de ziua tipăririi. Tipărite = cantitățile confirmate prin bife, inclusiv suplimentările, fără a număra din nou comanda întreagă. Surplus = tipărite care nu mai corespund necesarului actual, inclusiv etichete schimbate. Nu reprezintă o măsurătoare a imprimantei.</p>
+        <p className="text-xs text-muted-foreground">Pentru comenzile din data producției aleasă, indiferent de ziua tipăririi. Tipărite = cantitățile confirmate integral sau parțial, inclusiv suplimentările, fără a număra din nou comanda întreagă. Surplus = tipărite care nu mai corespund necesarului actual, inclusiv etichete schimbate. Nu reprezintă o măsurătoare a imprimantei.</p>
         <p className="text-xs text-muted-foreground">Bucățile și kg sunt separate. Pentru comenzile în kg, raportul arată cantitatea acoperită, nu numărul fizic de etichete.</p>
         <Table>
           <TableHeader><TableRow><TableHead>UM</TableHead><TableHead className="text-right">Tipărite</TableHead><TableHead className="text-right">Comanda actuală</TableHead><TableHead className="text-right">Utilizabile</TableHead><TableHead className="text-right">Scoase din comandă</TableHead><TableHead className="text-right">În plus</TableHead><TableHead className="text-right">De tipărit</TableHead></TableRow></TableHeader>
           <TableBody>{report.map(total => <TableRow key={total.unitate}><TableCell>{total.unitate}</TableCell>{(['tiparite','actual','utilizabile','scoase','surplus','ramase'] as const).map(key => <TableCell key={key} className={`text-right tabular-nums ${key === 'surplus' && total.surplus > 0 ? 'font-semibold text-destructive' : ''}`}>{quantity(total[key])}</TableCell>)}</TableRow>)}</TableBody>
         </Table>
-        <p className="text-xs text-muted-foreground">Dedesubt vezi detaliile pe magazin sau grupă HoReCa. Surplusurile unui magazin nu acoperă automat lipsurile altuia. Evidența începe de la cantitățile salvate la tipărire; reducerile anterioare primei bife nu pot fi reconstruite.</p>
+        <p className="text-xs text-muted-foreground">Dedesubt vezi detaliile pe partener, cu magazinele și comenzile originale în detalii. Surplusurile unui magazin nu acoperă automat lipsurile altuia. Evidența începe de la cantitățile salvate la tipărire; reducerile anterioare primei bife nu pot fi reconstruite.</p>
       </section>}
 
       {isLoading && <div className="flex items-center justify-center gap-2 py-14 text-sm text-muted-foreground"><Loader2 className="h-5 w-5 animate-spin" /> Se încarcă comenzile…</div>}
@@ -142,72 +322,119 @@ export default function LabelPrintOrders() {
           <p className="text-sm text-muted-foreground">Alege altă zi pentru lista de etichete.</p>
         </div>
       )}
+      {!isLoading && !isError && orders.length > 0 && !groups.length && (
+        <div className="rounded-lg border border-dashed py-10 text-center text-sm text-muted-foreground">Nicio comandă nu corespunde filtrelor alese.</div>
+      )}
 
       {groups.map(group => {
-        const progress = labelPrintSummary(group.orders.map(o => ({tiparita: balanceOf(o).ramase === 0})));
-        const horeca = group.store.startsWith('HoReCa · ');
-        const display = labelDisplayRows(group.orders, horeca);
+        const progress = labelPrintSummary(group.orders.map(order => ({ tiparita: balanceOf(order).ramase === 0 })));
+        const display = labelDisplayRows(group.orders, true);
         return (
-          <section key={group.store} className="overflow-hidden rounded-lg border bg-card">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-3 py-2.5">
-              <div>
-                <h3 className="font-semibold">{group.store}</h3>
-                <p className="text-xs text-muted-foreground">{display.length} produse · {progress.total} rânduri originale</p>
-              </div>
+          <Collapsible key={group.partner} defaultOpen={groups.length === 1 || partnerFilter !== 'all' || !!search.trim()} className="overflow-hidden rounded-lg border bg-card">
+            <div className="flex items-center gap-2 border-b bg-muted/30 px-3 py-2.5">
+              <CollapsibleTrigger className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left" aria-label={`Deschide partenerul ${group.partner}`}>
+                <span className="min-w-0">
+                  <span className="block truncate font-semibold">{group.partner}</span>
+                  <span className="block text-xs text-muted-foreground">{display.length} produse · {progress.total} rânduri originale</span>
+                </span>
+                <ChevronDown className="h-4 w-4 shrink-0 transition-transform data-[state=open]:rotate-180" />
+              </CollapsibleTrigger>
               <Badge variant={progress.remaining === 0 ? 'secondary' : 'outline'}>{progress.printed} / {progress.total} tipărite</Badge>
             </div>
-            <Table className="min-w-[1050px]">
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="h-9 w-14">Bifă</TableHead>
-                  <TableHead className="h-9">Comandă</TableHead>
-                  <TableHead className="h-9">Produs</TableHead>
-                  <TableHead className="h-9">Etichetă din rețeta Senior</TableHead>
-                  <TableHead className="h-9 text-right">Comanda actuală</TableHead>
-                  <TableHead className="h-9 text-right">Tipărite</TableHead>
-                  <TableHead className="h-9 text-right">Scoase din comandă</TableHead>
-                  <TableHead className="h-9 text-right">În plus</TableHead>
-                  <TableHead className="h-9">Baxare</TableHead>
-                  <TableHead className="h-9">Stare tipărire</TableHead>
-                  <TableHead className="h-9">Modificare / suplimentare</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {display.map(row => {
-                  const changed = row.orders.filter(o => o.modificare);
-                  const delta = changed.reduce((n,o) => n + (o.modificare?.diferenta || 0),0);
-                  const labelChanged = changed.some(o => o.modificare?.eticheta_schimbata);
-                  const total = labelDailyReport(row.orders)[0];
-                  const remaining = row.orders.reduce((n, o) => n + balanceOf(o).ramase, 0);
-                  return <TableRow key={row.key} className={changed.length ? 'bg-accent/50' : row.orders.every(o => o.tiparita) ? 'bg-primary/5' : undefined}>
-                    <TableCell className="py-2">{renderCheck(row.orders)}</TableCell>
-                    <TableCell className="py-2 font-medium">{horeca ? 'Centralizat' : row.orders[0].numar_comanda || '—'}</TableCell>
-                    <TableCell className="py-2">{row.name}
-                      {horeca && <details className="mt-1 text-xs text-muted-foreground"><summary>Magazine și comenzi ({row.orders.length})</summary>{row.orders.map(o => <div key={o.id}>{o.magazin} · {o.numar_comanda}: {quantity(o.cantitate)} {o.unitate_masura}</div>)}</details>}
-                    </TableCell>
-                    <TableCell className="py-2 max-w-64">{row.label}</TableCell>
-                    <TableCell className="py-2 text-right tabular-nums">{quantity(row.quantity)} {row.orders[0].unitate_masura || 'buc'}</TableCell>
-                    <TableCell className="py-2 text-right tabular-nums">{quantity(total.tiparite)} {total.unitate}</TableCell>
-                    <TableCell className="py-2 text-right tabular-nums">{quantity(total.scoase)} {total.unitate}</TableCell>
-                    <TableCell className={`py-2 text-right tabular-nums ${total.surplus > 0 ? 'font-semibold text-destructive' : ''}`}>{quantity(total.surplus)} {total.unitate}</TableCell>
-                    <TableCell className="py-2 text-muted-foreground">{horeca ? '—' : row.orders[0].baxare || '—'}</TableCell>
-                    <TableCell className="py-2">
-                      <div className="space-y-1">{row.orders.map(o => <div key={o.id}>{horeca && <span className="text-xs text-muted-foreground">{o.magazin}: </span>}<MarkCell order={o} /></div>)}</div>
-                      {row.orders.some(o => (o.istoric?.length || 0) > 1) && <details className="mt-1 text-xs"><summary>Istoric tipărire</summary>{row.orders.flatMap(o => (o.istoric || []).map((v,i) => <div key={`${o.id}-${i}`}>{quantity(v.cantitate)} {o.unitate_masura} · {v.eticheta || '—'} · {v.tiparita_la ? `Tipărită ${markedAt(v.tiparita_la)} · ${v.tiparita_de}` : 'Netipărită'}</div>))}</details>}
-                    </TableCell>
-                    <TableCell className={`py-2 ${changed.length ? 'bg-accent text-accent-foreground' : ''}`}>
-                      {changed.length ? <div className="space-y-2"><div className="font-semibold text-xs">{delta > 0 ? `Suplimentare +${quantity(delta)}` : delta < 0 ? `Reducere ${quantity(delta)}` : 'Modificare'} {row.orders[0].unitate_masura}</div>
-                        {labelChanged && <div className="text-xs">Etichetă schimbată — retipărire</div>}
-                        <div className="flex items-center gap-2">{renderCheck(changed,true)}<span className="text-xs">{remaining > 0 ? `De tipărit: ${quantity(remaining)} ${row.orders[0].unitate_masura}` : 'Nu necesită retipărire'}</span></div>
-                      </div> : '—'}
-                    </TableCell>
-                  </TableRow>;
-                })}
-              </TableBody>
-            </Table>
-          </section>
+            <CollapsibleContent>
+              <div className="overflow-x-auto">
+                <Table className="min-w-[1200px]">
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="h-9 w-32">Tipărire</TableHead>
+                      <TableHead className="h-9">Comandă</TableHead>
+                      <TableHead className="h-9">Produs</TableHead>
+                      <TableHead className="h-9">Etichetă din rețeta Senior</TableHead>
+                      <TableHead className="h-9 text-right">Comanda actuală</TableHead>
+                      <TableHead className="h-9 text-right">Tipărite</TableHead>
+                      <TableHead className="h-9 text-right">Scoase din comandă</TableHead>
+                      <TableHead className="h-9 text-right">În plus</TableHead>
+                      <TableHead className="h-9">Baxare</TableHead>
+                      <TableHead className="h-9">Stare tipărire</TableHead>
+                      <TableHead className="h-9">Modificare / suplimentare</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {display.map(row => {
+                      const changed = row.orders.filter(order => order.modificare);
+                      const delta = changed.reduce((total, order) => total + (order.modificare?.diferenta || 0), 0);
+                      const labelChanged = changed.some(order => order.modificare?.eticheta_schimbata);
+                      const total = labelDailyReport(row.orders)[0];
+                      const remaining = row.orders.reduce((sum, order) => sum + balanceOf(order).ramase, 0);
+                      const baxare = [...new Set(row.orders.map(order => order.baxare || '').filter(Boolean))];
+                      return <TableRow key={row.key} className={changed.length ? 'bg-accent/50' : row.orders.every(order => order.tiparita) ? 'bg-primary/5' : undefined}>
+                        <TableCell className="py-2"><div className="flex flex-col items-start gap-1">{renderCheck(row.orders)}{renderPartial(row.orders)}</div></TableCell>
+                        <TableCell className="py-2 font-medium">{row.orders.length > 1 ? 'Centralizat' : row.orders[0].numar_comanda || '—'}</TableCell>
+                        <TableCell className="py-2">{row.name}
+                          {row.orders.length > 1 && <details className="mt-1 text-xs text-muted-foreground"><summary>Magazine și comenzi ({row.orders.length})</summary>{row.orders.map(order => <div key={order.id}>{order.magazin} · {order.numar_comanda}: {quantity(order.cantitate)} {order.unitate_masura}</div>)}</details>}
+                        </TableCell>
+                        <TableCell className="max-w-64 py-2">{row.label}</TableCell>
+                        <TableCell className="py-2 text-right tabular-nums">{quantity(row.quantity)} {row.orders[0].unitate_masura || 'buc'}</TableCell>
+                        <TableCell className="py-2 text-right tabular-nums">{quantity(total.tiparite)} {total.unitate}</TableCell>
+                        <TableCell className="py-2 text-right tabular-nums">{quantity(total.scoase)} {total.unitate}</TableCell>
+                        <TableCell className={`py-2 text-right tabular-nums ${total.surplus > 0 ? 'font-semibold text-destructive' : ''}`}>{quantity(total.surplus)} {total.unitate}</TableCell>
+                        <TableCell className="py-2 text-muted-foreground">{baxare.length === 1 ? baxare[0] : '—'}</TableCell>
+                        <TableCell className="py-2">
+                          <div className="space-y-1">{row.orders.map(order => <div key={order.id}>{row.orders.length > 1 && <span className="text-xs text-muted-foreground">{order.magazin}: </span>}<MarkCell order={order} /></div>)}</div>
+                          {row.orders.some(order => (order.istoric?.length || 0) > 1) && <details className="mt-1 text-xs"><summary>Istoric tipărire</summary>{row.orders.flatMap(order => (order.istoric || []).map((version, index) => <div key={`${order.id}-${version.id || index}`}>{quantity(version.cantitate)} {order.unitate_masura} · {version.eticheta || '—'} · {version.tiparita_la ? `Tipărită ${markedAt(version.tiparita_la)}` : version.cantitate_tiparita ? `Parțial ${quantity(version.cantitate_tiparita)}` : 'Netipărită'}{version.tiparita_de ? ` · ${version.tiparita_de}` : ''}</div>))}</details>}
+                        </TableCell>
+                        <TableCell className={`py-2 ${changed.length ? 'bg-accent text-accent-foreground' : ''}`}>
+                          {changed.length ? <div className="space-y-2"><div className="text-xs font-semibold">{delta > 0 ? `Suplimentare +${quantity(delta)}` : delta < 0 ? `Reducere ${quantity(delta)}` : 'Modificare'} {row.orders[0].unitate_masura}</div>
+                            {labelChanged && <div className="text-xs">Etichetă schimbată — retipărire</div>}
+                            <div className="flex flex-wrap items-center gap-2">{renderCheck(changed, true)}{renderPartial(changed, true)}<span className="text-xs">{remaining > 0 ? `De tipărit: ${quantity(remaining)} ${row.orders[0].unitate_masura}` : 'Nu necesită retipărire'}</span></div>
+                          </div> : '—'}
+                        </TableCell>
+                      </TableRow>;
+                    })}
+                  </TableBody>
+                </Table>
+              </div>
+            </CollapsibleContent>
+          </Collapsible>
         );
       })}
+
+      <Dialog open={changesOpen} onOpenChange={setChangesOpen}>
+        <DialogContent className="max-h-[85vh] max-w-4xl overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Modificări la comenzi · {day}</DialogTitle>
+            <DialogDescription>Alerta include suplimentări, reduceri și schimbări de etichetă. Reducerile nu cer etichete noi; suplimentările au bifă și opțiune parțială separate.</DialogDescription>
+          </DialogHeader>
+          <div className="overflow-x-auto">
+            <Table className="min-w-[760px]">
+              <TableHeader><TableRow><TableHead>Partener / magazin</TableHead><TableHead>Comandă</TableHead><TableHead>Produs</TableHead><TableHead className="text-right">Înainte</TableHead><TableHead className="text-right">Acum</TableHead><TableHead className="text-right">Diferență</TableHead><TableHead>Etichetă</TableHead></TableRow></TableHeader>
+              <TableBody>{changedOrders.map(order => {
+                const modification = order.modificare!;
+                const before = modification.cantitate_anterioara ?? order.cantitate - modification.diferenta;
+                const after = modification.cantitate_actuala ?? order.cantitate;
+                return <TableRow key={order.id}>
+                  <TableCell>{orderPartner(order)}<div className="text-xs text-muted-foreground">{order.magazin}</div></TableCell>
+                  <TableCell>{order.numar_comanda || '—'}</TableCell>
+                  <TableCell>{order.produs_nume}</TableCell>
+                  <TableCell className="text-right tabular-nums">{quantity(before)} {order.unitate_masura || 'buc'}</TableCell>
+                  <TableCell className="text-right tabular-nums">{quantity(after)} {order.unitate_masura || 'buc'}</TableCell>
+                  <TableCell className={`text-right tabular-nums ${modification.diferenta > 0 ? 'font-semibold text-primary' : ''}`}>{modification.diferenta > 0 ? '+' : ''}{quantity(modification.diferenta)}</TableCell>
+                  <TableCell>{modification.eticheta_schimbata ? <div className="text-xs"><div>{modification.eticheta_anterioara || '—'}</div><div className="font-semibold">→ {modification.eticheta_actuala || '—'}</div></div> : (order.eticheta || '—')}</TableCell>
+                </TableRow>;
+              })}</TableBody>
+            </Table>
+          </div>
+          <DialogFooter><DialogClose asChild><Button type="button" variant="outline">Închide</Button></DialogClose></DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {partial && <PartialPrintDialog
+        key={`${partial.changed}-${partial.rows.map(row => row.id).join('-')}`}
+        selection={partial}
+        pending={mutation.isPending}
+        onClose={() => setPartial(null)}
+        onSubmit={totals => mutation.mutate({ rows: partial.rows, tiparita: true, changed: partial.changed, totals })}
+      />}
     </div>
   );
 }

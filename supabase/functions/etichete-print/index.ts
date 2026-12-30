@@ -2,7 +2,7 @@ import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { z } from 'npm:zod@3.25.76';
 import { LEGACY_URL, LEGACY_ANON } from '../_shared/appData.ts';
-import { isLabelPrintOrder, canUnmarkLabel } from '../_shared/labelPrintRules.ts';
+import { isLabelPrintOrder, canUnmarkLabel, labelPrintedQuantity } from '../_shared/labelPrintRules.ts';
 
 import { enrichOrders } from './versions.ts';
 
@@ -18,7 +18,7 @@ const daySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => {
   const date = new Date(`${value}T12:00:00Z`);
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 });
-const markSchema = z.object({ comanda_id: z.string().uuid(), tiparita: z.boolean(), versiune_id: z.string().uuid().optional() });
+const markSchema = z.object({ comanda_id: z.string().uuid(), tiparita: z.boolean(), versiune_id: z.string().uuid().optional(), cantitate_tiparita: z.number().finite().nonnegative().optional() });
 const authOptions = { auth: { persistSession: false, autoRefreshToken: false } };
 
 async function ordersForDay(legacy: any, day: string) {
@@ -84,7 +84,7 @@ Deno.serve(async req => {
 
     const parsed = markSchema.safeParse(await req.json());
     if (!parsed.success) return json({ error: 'Comanda sau starea tipăririi este invalidă.' }, 400);
-    const { comanda_id, tiparita, versiune_id } = parsed.data;
+    const { comanda_id, tiparita, versiune_id, cantitate_tiparita } = parsed.data;
     const isAdmin = rolesResult.data?.some((r: any) => r.role === 'admin') === true;
     if (!tiparita && !canUnmarkLabel(isAdmin)) return json({ error: 'Doar administratorul poate retrage o bifă de tipărire.' }, 403);
     const { data: order, error: orderError } = await legacy.from('productie_comenzi')
@@ -105,14 +105,31 @@ Deno.serve(async req => {
         const current = enriched[0];
         if (!version.tiparita_la && (!current || current.bilant.ramase <= 0)) return json({ error: 'Nu sunt etichete suplimentare de tipărit. Reducerea rămâne în raport.' }, 409);
         if ((current.modificare?.versiune_id || current.versiune_id) !== versiune_id && !version.tiparita_la) return json({ error: 'Comanda s-a modificat. Tipărește versiunea actuală.' }, 409);
+        const target = Math.max(0, Number(version.continut.cantitate) || 0);
+        if (cantitate_tiparita !== undefined) {
+          if (version.tiparita_la) return json({ error: 'Versiunea este deja tipărită integral.' }, 409);
+          if (cantitate_tiparita <= 0 || cantitate_tiparita > target) return json({ error: `Cantitatea parțială trebuie să fie între 0 și ${target}.` }, 400);
+          const previous = labelPrintedQuantity(current.istoric || [], version.continut.eticheta || '');
+          if (cantitate_tiparita <= previous) return json({ error: `Cantitatea trebuie să depășească totalul deja tipărit (${previous}).` }, 409);
+        }
       }
-      const patch = tiparita ? { tiparita_la: new Date().toISOString(), tiparita_de: String(auth.user.email || auth.user.id).slice(0,200) } : { tiparita_la: null, tiparita_de: null };
+      const now = new Date().toISOString();
+      const actor = String(auth.user.email || auth.user.id).slice(0, 200);
+      const target = Math.max(0, Number(version.continut.cantitate) || 0);
+      const partial = tiparita && cantitate_tiparita !== undefined && cantitate_tiparita < target;
+      const patch = !tiparita
+        ? { tiparita_la: null, tiparita_de: null, cantitate_tiparita: 0, ultima_tiparire_la: null }
+        : partial
+          ? { tiparita_la: null, tiparita_de: actor, cantitate_tiparita, ultima_tiparire_la: now }
+          : { tiparita_la: version.tiparita_la || now, tiparita_de: actor, cantitate_tiparita: target, ultima_tiparire_la: now };
       // First print wins: repeated clicks must not overwrite the operator or time.
       let write = cloud.from('etichete_comenzi_versiuni').update(patch).eq('id', versiune_id);
-      if (tiparita) write = write.is('tiparita_la', null);
-      const { error } = await write;
+      write = write.eq('comanda_id', comanda_id).eq('cantitate_tiparita', Number(version.cantitate_tiparita || 0));
+      if (tiparita && !version.tiparita_la) write = write.is('tiparita_la', null);
+      const { data: written, error } = await write.select('id');
       if (error) throw error;
-      return json({ comanda_id, versiune_id, tiparita });
+      if (!written?.length) return json({ error: 'Tipărirea s-a schimbat între timp. Actualizează lista.' }, 409);
+      return json({ comanda_id, versiune_id, tiparita, cantitate_tiparita: patch.cantitate_tiparita });
     }
     // Older published clients remain compatible, but may not acknowledge unseen changes.
     const versions = await cloud.from('etichete_comenzi_versiuni').select('id').eq('comanda_id', comanda_id);

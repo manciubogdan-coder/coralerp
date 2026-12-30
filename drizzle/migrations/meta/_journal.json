@@ -435,6 +435,13 @@
       "when": 1798614807426,
       "tag": "0061_label_order_versions",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1798617534876,
+      "tag": "0062_label_partial_printing",
+      "breakpoints": true
     }
   ]
 }

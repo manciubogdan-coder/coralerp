@@ -21,5 +21,5 @@ function call<T>(method: 'GET' | 'POST', day?: string, body?: unknown): Promise<
 }
 
 export const fetchLabelPrintOrders = (day: string) => call<LabelPrintResponse>('GET', day);
-export const setLabelPrinted = (comanda_id: string, tiparita: boolean, versiune_id?: string) =>
-  call<LabelPrintMark>('POST', undefined, { comanda_id, tiparita, versiune_id });
+export const setLabelPrinted = (comanda_id: string, tiparita: boolean, versiune_id?: string, cantitate_tiparita?: number) =>
+  call<LabelPrintMark>('POST', undefined, { comanda_id, tiparita, versiune_id, ...(cantitate_tiparita === undefined ? {} : { cantitate_tiparita }) });

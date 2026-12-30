@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { groupLabelOrders, isLabelPrintOrder, labelPrintSummary, labelQuantityBalance, labelDailyReport } from '../../supabase/functions/_shared/labelPrintRules';
+import { groupLabelOrders, groupLabelPartners, isLabelPrintOrder, labelPrintSummary, labelQuantityBalance, labelDailyReport, labelPartner } from '../../supabase/functions/_shared/labelPrintRules';
 
 test('only positive customer order lines enter the label printing list', () => {
   expect(isLabelPrintOrder({ cantitate: 10, magazin: 'LIDL ROMAN', tip_comanda: null })).toBe(true);
@@ -20,6 +20,24 @@ test('orders stay on separate rows and are grouped by store and nonstandard deli
     ['ABA TURISM', 1], ['LIDL ROMAN', 2], ['LIDL ROMAN · Depozit', 1],
   ]);
   expect(groups[1].orders.map(order => order.id)).toEqual(['1', '2']);
+});
+
+test('partners collapse all Lidl stores and sum the same product and label once', async () => {
+  const { labelDisplayRows } = await import('../../supabase/functions/_shared/labelPrintRules');
+  const base = {produs_id:'rucola',produs_nume:'Rucola',unitate_masura:'buc',eticheta:'ETICHETE RUCOLA',numar_comanda:'1',status:'pending',data_productie:'2026-12-30',tiparita:false};
+  const rows = [
+    {...base,id:'1',magazin:'LIDL ROMAN',cantitate:100},
+    {...base,id:'2',magazin:'LIDL IERNUT',numar_comanda:'2',cantitate:200},
+    {...base,id:'3',magazin:'LIDL DISCOUNT SRL - ROMAN',numar_comanda:'3',cantitate:50},
+    {...base,id:'4',magazin:'BAMIS PLOIESTI',numar_comanda:'4',cantitate:25},
+  ];
+  const groups = groupLabelPartners(rows);
+  expect(groups.map(group => [group.partner, group.orders.length])).toEqual([['BAMIS',1],['LIDL',3]]);
+  expect(labelPartner({magazin:'LIDL IERNUT'})).toBe('LIDL');
+  const display = labelDisplayRows(groups.find(group => group.partner === 'LIDL')!.orders,true);
+  expect(display).toHaveLength(1);
+  expect(display[0].quantity).toBe(350);
+  expect(display[0].orders.map(order => order.id).sort()).toEqual(['1','2','3']);
 });
 
 test('printed progress counts every row and never loses unprinted rows', () => {
@@ -73,6 +91,13 @@ test('an edit before any printing is the full initial order, not a supplement', 
   expect(labelVersionState([printed,b],b)).toEqual({base:printed,reference:printed,changed:true});
 });
 
+test('a partial print remains visible and is not confused with a full print', async () => {
+  const {labelVersionState} = await import('../../supabase/functions/_shared/labelPrintRules');
+  const partial = {id:'a',continut:{cantitate:200},tiparita_la:null,cantitate_tiparita:50};
+  expect(labelVersionState([partial],partial)).toEqual({base:partial,reference:partial,changed:false});
+  expect(labelQuantityBalance([{cantitate:200,eticheta:'E',tiparita_la:null,cantitate_tiparita:50}], {cantitate:200,eticheta:'E'})).toEqual({tiparite:50,actual:200,scoase:0,surplus:0,ramase:150,utilizabile:50});
+});
+
 const printedVersion = (cantitate: number, eticheta = 'E') => ({ cantitate, eticheta, tiparita_la: '2026-12-30T08:00:00Z' });
 test('a cut after printing preserves printed quantity and shows current quantity and surplus', () => {
   expect(labelQuantityBalance([printedVersion(200)], { cantitate: 150, eticheta: 'E' })).toEqual({tiparite:200, actual:150, scoase:50, surplus:50, ramase:0, utilizabile:150});
@@ -88,6 +113,11 @@ test('supplements count only additional labels and cuts never erase them', () =>
 test('changed label stock remains surplus and unprinted snapshots never count as printed', () => {
   expect(labelQuantityBalance([printedVersion(200), {cantitate:150,eticheta:'NEW',tiparita_la:null}], {cantitate:150,eticheta:'NEW'})).toEqual({tiparite:200,actual:150,scoase:0,surplus:200,ramase:150,utilizabile:0});
   expect(labelQuantityBalance([printedVersion(200),printedVersion(150,'NEW')], {cantitate:150,eticheta:'NEW'}).tiparite).toBe(350);
+});
+
+test('a partial supplement adds to the previous printed total without double counting', () => {
+  const history = [printedVersion(200), {cantitate:250,eticheta:'E',tiparita_la:null,cantitate_tiparita:220}];
+  expect(labelQuantityBalance(history, {cantitate:250,eticheta:'E'})).toEqual({tiparite:220,actual:250,scoase:0,surplus:0,ramase:30,utilizabile:220});
 });
 test('daily totals separate units and never use one store surplus for another store shortage', () => {
   const base = {produs_id:'p',produs_nume:'Spanac',numar_comanda:'1',status:'pending',data_productie:'2026-12-30',tiparita:true,eticheta:'E'};

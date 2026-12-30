@@ -1454,31 +1454,37 @@ export type Database = {
       etichete_comenzi_versiuni: {
         Row: {
           amprenta: string
+          cantitate_tiparita: number
           comanda_id: string
           continut: NonNullable<Json>
           creat_la: string
           id: string
           tiparita_de: string | null
           tiparita_la: string | null
+          ultima_tiparire_la: string | null
         }
         ComputedFields: never
         Insert: {
           amprenta: string
+          cantitate_tiparita?: number
           comanda_id: string
           continut: NonNullable<Json>
           creat_la?: string
           id?: string
           tiparita_de?: string | null
           tiparita_la?: string | null
+          ultima_tiparire_la?: string | null
         }
         Update: {
           amprenta?: string
+          cantitate_tiparita?: number
           comanda_id?: string
           continut?: NonNullable<Json>
           creat_la?: string
           id?: string
           tiparita_de?: string | null
           tiparita_la?: string | null
+          ultima_tiparire_la?: string | null
         }
         Relationships: []
       }

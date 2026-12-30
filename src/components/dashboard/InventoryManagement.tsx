@@ -110,7 +110,7 @@ const InventoryManagement = () => {
       >
         <TabsList className="flex w-full overflow-x-auto gap-1 h-auto p-1">
           <TabsTrigger value="inventory" className="flex-shrink-0 text-xs md:text-sm">Stoc Curent</TabsTrigger>
-          {inventoryType === "etichete" && <TabsTrigger value="label-orders" className="flex-shrink-0 text-xs md:text-sm">Comenzi pe magazine</TabsTrigger>}
+          {inventoryType === "etichete" && <TabsTrigger value="label-orders" className="flex-shrink-0 text-xs md:text-sm">Comenzi pe parteneri</TabsTrigger>}
           <TabsTrigger value="transfers" className="flex-shrink-0 text-xs md:text-sm">Istoric Transferuri</TabsTrigger>
           <TabsTrigger value="prereceptie" className="flex-shrink-0 text-xs md:text-sm">Prerecepție</TabsTrigger>
           <TabsTrigger value="incoming" className="flex-shrink-0 text-xs md:text-sm">Marfă de primit</TabsTrigger>
