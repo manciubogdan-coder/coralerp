@@ -283,22 +283,27 @@ export const useCreatePickingSesiune = () => {
 };
 
 // Hook pentru produsele din sesiune
-export const usePickingProduse = (sesiuneId?: string) => {
+export const usePickingProduse = (sesiuneId?: string | string[]) => {
   const production = useOrders();
+  const sessionIds = (Array.isArray(sesiuneId) ? sesiuneId : sesiuneId ? [sesiuneId] : []).slice().sort();
   return useQuery({
-    queryKey: ['picking-produse', sesiuneId, production.dataUpdatedAt],
+    queryKey: ['picking-produse', sessionIds, production.dataUpdatedAt],
     refetchInterval: 30_000,
     refetchOnWindowFocus: true,
     queryFn: async () => {
-      if (!sesiuneId) return [];
-
-      const { data, error } = await supabase
-        .from('picking_produse')
-        .select('*')
-        .eq('sesiune_id', sesiuneId)
-        .order('created_at', { ascending: true });
-
-      if (error) throw error;
+      if (!sessionIds.length) return [];
+      const data: any[] = [];
+      for (const ids of chunk(sessionIds, 50)) {
+        let from = 0;
+        while (true) {
+          const { data: page, error } = await supabase.from('picking_produse').select('*')
+            .in('sesiune_id', ids).order('id').range(from, from + 999);
+          if (error) throw error;
+          if (!page?.length) break;
+          data.push(...page);
+          from += page.length;
+        }
+      }
 
       // Îmbogățesc cu detalii din comanda originală (total comandat + din restocări)
       const comandaIds = (data || []).map((p: any) => p.sesiune_lucru_id).filter(Boolean);
@@ -346,7 +351,7 @@ export const usePickingProduse = (sesiuneId?: string) => {
       return enriched as any[];
 
     },
-    enabled: !!sesiuneId && !!production.data
+    enabled: sessionIds.length > 0 && !!production.data
   });
 };
 

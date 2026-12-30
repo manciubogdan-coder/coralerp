@@ -30,19 +30,23 @@ import { useQuery } from '@tanstack/react-query';
 import { readHorecaGroupsOrDefault } from '@/lib/productie/horecaGroups';
 import { groupPickingRows } from '@/lib/productie/pickingGroups';
 import { type HorecaGroupDefinition } from '../../../supabase/functions/_shared/horecaRules';
+import HorecaPickingView from './HorecaPickingView';
 
 const PICKING_REFRESH_KEYS = [['orders'], ['comenzi-disponibile-picking'], ['picking-produse'], ['picking-sesiuni']];
 
-function PickingGroups<T extends { magazin: string; punct_livrare?: string }>({ rows, clients, definitions, children }: {
+function PickingGroups<T extends { magazin: string; punct_livrare?: string; data?: string; data_sesiune?: string }>({ rows, clients, definitions, children, renderGroup }: {
   rows: T[]; clients: any[]; definitions: HorecaGroupDefinition[]; children: (row: T, index: number) => React.ReactNode;
+  renderGroup?: (name: string, day: string, rows: T[]) => React.ReactNode;
 }) {
   return <div className="space-y-6">{groupPickingRows(rows, clients, definitions).map(group => (
     <section key={group.name} aria-label={group.horeca ? `HoReCa · ${group.name}` : group.name} className="space-y-3">
-      <h3 className="flex items-center gap-2 text-lg font-semibold">
+      {!group.horeca && <h3 className="flex items-center gap-2 text-lg font-semibold">
         {group.horeca ? `HoReCa · ${group.name}` : group.name}
         <Badge variant="secondary">{group.rows.length} înregistrări</Badge>
-      </h3>
-      <div className="grid gap-4">{group.rows.map(children)}</div>
+      </h3>}
+      <div className="grid gap-4">{group.horeca && renderGroup
+        ? [...new Set(group.rows.map(row => row.data || row.data_sesiune || ''))].map(day => <React.Fragment key={day}>{renderGroup(group.name, day, group.rows.filter(row => (row.data || row.data_sesiune || '') === day))}</React.Fragment>)
+        : group.rows.map(children)}</div>
     </section>
   ))}</div>;
 }
@@ -164,6 +168,11 @@ const PickingManagementSimple = () => {
     setSesiuneActivaId(null);
   };
 
+  const renderHorecaProduct = (produs: any) => <ProdusPickingCard key={produs.id} produs={produs}
+    onMarcheaza={handleMarcareProdus} onIaDinRestocari={handleIaDinRestocari} onAlocaManual={handleAlocaManual} />;
+  const groupSessions = (name: string, day: string) => groupPickingRows(sesiuniActiveAfisate, grouping.clients, grouping.definitions)
+    .find(g => g.horeca && g.name === name)?.rows.filter(s => s.data_sesiune === day) || [];
+
   // Pagina 1: Lista comenzi - cu tabs pentru disponibile/finalizate
   if (step === 'comenzi') {
     return (
@@ -275,7 +284,8 @@ const PickingManagementSimple = () => {
 
                 {horecaConfig.isError && <p role="alert" className="text-destructive mb-3">Grupele HoReCa nu s-au putut încărca.</p>}
                 {clients.isError && <p role="alert" className="text-destructive mb-3">Atribuirea clienților HoReCa nu s-a putut încărca.</p>}
-                <PickingGroups rows={comenziAfisate} {...grouping}>
+                <PickingGroups rows={comenziAfisate} {...grouping} renderGroup={(name, day, orders) =>
+                  <HorecaPickingView key={`${name}|${day}`} name={name} day={day} orders={orders} sessions={groupSessions(name, day)} operator={operatorNume} renderProduct={renderHorecaProduct} />}>
                   {(comanda, idx) => (
                     <Card key={idx} className="border-2 hover:border-primary transition-colors">
                       <CardContent className="pt-6">
@@ -319,7 +329,8 @@ const PickingManagementSimple = () => {
                   <CardTitle>Sesiuni Active de Picking</CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <PickingGroups rows={sesiuniActiveAfisate} {...grouping}>
+                  <PickingGroups rows={sesiuniActiveAfisate} {...grouping} renderGroup={(name, day, sessions) =>
+                    <HorecaPickingView key={`${name}|${day}`} name={name} day={day} sessions={sessions} operator={operatorNume} renderProduct={renderHorecaProduct} />}>
                     {sesiune => (
                       <div key={sesiune.id} className="flex items-center justify-between p-3 border rounded">
                         <div>
@@ -435,7 +446,8 @@ const PickingManagementSimple = () => {
                         <p>{dataFiltru ? 'Nu există comenzi finalizate pentru data selectată' : 'Nu există comenzi finalizate încă'}</p>
                       </div>
                     ) : (
-                      <PickingGroups rows={sesiuniFiltrate} {...grouping}>
+                      <PickingGroups rows={sesiuniFiltrate} {...grouping} renderGroup={(name, day, sessions) =>
+                        <HorecaPickingView key={`${name}|${day}`} name={name} day={day} sessions={sessions} operator={operatorNume} finished renderProduct={renderHorecaProduct} />}>
                         {sesiune => (
                           <Card 
                             key={sesiune.id} 
