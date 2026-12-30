@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { trialPlan } from '@/lib/achizitii/trialComposer';
+import { trialPlan, trialWeek } from '@/lib/achizitii/trialComposer';
 import type { RadarRow } from '@/lib/achizitii/truckRadar';
 const today = '2026-12-30', arrival = '2026-12-31';
-const row = (name: string, daily: number, stock: number): RadarRow => ({ key:name, name, productId:name, unit:'kg',
+const row = (name: string, daily: number, stock: number): RadarRow & {defaultSupplierName:string} => ({ key:name, name, productId:name, unit:'kg', defaultSupplierName:'Alphacom',
   snapshots:{[today]:stock}, received:{}, returned:{}, outbound:{}, commitments:{}, orderedPerDate:{}, actualConsumption:{}, transferAvg:Array(7).fill(daily), buffer:0 });
 describe('trial cumulative truck', () => {
   it('starts at 200 kg missing and accumulates following days rather than judging one-day surplus', () => {
@@ -55,5 +55,29 @@ describe('trial cumulative truck', () => {
   it('reports an unknown norm even when those goods are already ordered', () => {
     const r=row('Morcovi',0,0);r.orderedPerDate={[arrival]:100};
     expect(trialPlan([r],today,arrival).unknown).toEqual(['Morcovi']);
+  });
+});
+describe('successive seven-day plan',()=>{
+  it('does not repay an 80-pallet historical shortage in the first truck',()=>{
+    const p=trialPlan([row('Indivia riccia',400,0)],today,'2027-01-05',{target:26,days:4});
+    expect(p.lines[0].pastShortage).toBe(2800);
+    expect(p.lines[0].quantity).toBe(1600);
+  });
+  it('subtracts prior proposals so rounding can leave a day with no new truck',()=>{
+    const w=trialWeek([row('Indivia riccia',100,200)],today,arrival,{country:'Italia',target:26,days:4});
+    expect(w[0].plan.lines[0].quantity).toBe(400);
+    expect(w[1].plan.lines[0].quantity).toBe(0);
+    expect(w[1].trucks).toBe(0);
+  });
+  it('keeps real daily demand at 26 pallets instead of accumulating 80 for a later start',()=>{
+    const w=trialWeek([row('Indivia riccia',10400,20800)],today,'2027-01-02',{country:'Italia',target:26,days:4});
+    expect(w[0].plan.pallets).toBe(26);
+    expect(w[0].trucks).toBe(1);
+    expect(w.find(d=>d.day==='2027-01-04')!.trucks).toBe(0);
+    expect(w.find(d=>d.day==='2027-01-03')!.trucks).toBe(2);
+  });
+  it('uses more trucks only if urgent consumption needs them',()=>{
+    const w=trialWeek([row('Indivia riccia',20800,41600)],today,arrival,{country:'Italia',target:26});
+    expect(w[0].trucks).toBe(2);expect(w[0].plan.pallets).toBe(52);
   });
 });

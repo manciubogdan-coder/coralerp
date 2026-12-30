@@ -204,3 +204,5 @@
 - [x] Necesar comenzi: comandat Senior în raport fără modificarea producției/proiecției; istoric iulie–decembrie citit live (linii nemapate sunt semnalate, nu înlocuite cu acceptatul). Citire protejată pentru Achiziții/admin; teste și verificare Cloud, fără cont real.
 
 - [x] Achiziții: filă separată „Comandă cumulată · Test”, date din proiecția zilnică, cumulare 3/4 zile, țintă 26/52 paleți, norme pe furnizor și țări separate, paleți deja comandați incluși, calcule zilnice verificabile; fără lansări reale. 152 teste Achiziții trec, build OK și browser desktop/mobil cu date controlate; contul operațional real indisponibil, nepublicat.
+
+- [x] Corectare test Achiziții: plan succesiv pe 7 zile, propuneri anterioare scăzute, lipsuri anterioare separate și camioane 0/1/mai multe; cumularea opțională nu depășește 26 pal, urgentul poate necesita mai multe camioane. 156 teste trec; browser desktop/mobil cu date controlate confirmă 26 pal zilnic, 52 duminică și luni fără camion. Cont real neverificat, nepublicat.

@@ -10,7 +10,7 @@ import { useTruckOrigins } from '@/hooks/useTruckOrigins';
 import { businessDay } from '@/lib/forecastReconciliation';
 import { addDays } from '@/lib/achizitii/truckRadar';
 import { proposedSupplier, supplierCountry, type OriginRow } from '@/lib/achizitii/truckOrigins';
-import { trialPlan, type TrialLine } from '@/lib/achizitii/trialComposer';
+import { trialWeek, type TrialLine } from '@/lib/achizitii/trialComposer';
 import ClientOrdersForecast from './ClientOrdersForecast';
 const fmt=(n:number|null) => n==null?'—':n.toLocaleString('ro-RO',{maximumFractionDigits:1});
 const date=(d:string|null)=>d?`${d.slice(8,10)}.${d.slice(5,7)}.${d.slice(0,4)}`:'—';
@@ -23,7 +23,7 @@ export default function TrialTruckComposer({ suppliedRows, suppliedOrigins }: { 
   const put=(key:string,value:string)=>setParams(prev=>{const p=new URLSearchParams(prev);p.set(key,value);return p;},{replace:true});
   const asked=params.get('test_sosire')||'';
   const arrival=/^\d{4}-\d{2}-\d{2}$/.test(asked)&&asked>=addDays(today,1)&&asked<=addDays(today,14)?asked:addDays(today,2);
-  const target=params.get('test_camioane')==='2'?52:26;
+  const target=26;
   const maxDays=Number(params.get('test_zile'))===3?3:4;
   const half=params.get('test_jumatati')!=='0';
   const country=params.get('test_tara')||'Italia';
@@ -36,25 +36,29 @@ export default function TrialTruckComposer({ suppliedRows, suppliedOrigins }: { 
   const origins=suppliedOrigins||originsRead.origins;
   const source=suppliedRows||rows;
   const countries=useMemo(()=>[...new Set(['Italia',...source.map(r=>{const s=proposedSupplier(r);return supplierCountry(s.supplierId,s.supplier,origins);})])],[source,origins]);
-  const plan=useMemo(()=>trialPlan(source,today,arrival,{target,days:maxDays,half,country,origins}),[source,today,arrival,target,maxDays,half,country,origins]);
+  const week=useMemo(()=>trialWeek(source,today,arrival,{target,days:maxDays,half,country,origins}),[source,today,arrival,maxDays,half,country,origins]);
+  const selected=week.find(d=>d.day===params.get('test_zi'))||week[0];
+  const day=selected?.day||arrival;
+  const plan=selected.plan;
   const loading=!suppliedRows&&(state.loading||originsRead.loading);
   const error=!suppliedRows&&(state.error||originsRead.error?.message);
   const shown=plan.lines.filter(l=>l.quantity>0||l.earlyShortage);
   return <section className="space-y-4 min-w-0">
     <div><h2 className="text-lg font-semibold">Comandă cumulată · Test</h2><p className="text-sm text-muted-foreground">Simulare, nu comandă reală. Proiecția actuală rămâne neschimbată.</p></div>
     <div className="flex flex-wrap items-end gap-3">
-      <label className="text-sm space-y-1">Sosire la Coral<Input aria-label="Sosire la Coral" type="date" min={addDays(today,1)} max={addDays(today,14)} value={arrival} onChange={e=>put('test_sosire',e.target.value)} /></label>
+      <label className="text-sm space-y-1">Prima zi din plan<Input aria-label="Prima zi din plan" type="date" min={addDays(today,1)} max={addDays(today,14)} value={arrival} onChange={e=>put('test_sosire',e.target.value)} /></label>
       <div className="w-40"><span className="text-sm">Țara camionului</span><Select value={country} onValueChange={v=>put('test_tara',v)}><SelectTrigger aria-label="Țara camionului"><SelectValue /></SelectTrigger><SelectContent className="max-h-64 overflow-y-auto">{countries.map(c=><SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent></Select></div>
-      <div className="w-40"><span className="text-sm">Țintă</span><Select value={String(target)} onValueChange={v=>put('test_camioane',v==='52'?'2':'1')}><SelectTrigger aria-label="Țintă camion"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="26">1 camion · 26 pal</SelectItem><SelectItem value="52">2 camioane · 52 pal</SelectItem></SelectContent></Select></div>
+
       <div className="w-40"><span className="text-sm">Cumulare maximă</span><Select value={String(maxDays)} onValueChange={v=>put('test_zile',v)}><SelectTrigger aria-label="Cumulare maximă"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="3">3 zile</SelectItem><SelectItem value="4">4 zile</SelectItem></SelectContent></Select></div>
       <label className="flex items-center gap-2 text-sm pb-2"><Checkbox checked={half} onCheckedChange={v=>put('test_jumatati',v?'1':'0')} />½ palet la frunze</label>
       <Button variant="outline" disabled={loading} onClick={()=>{setRows([]);setState({loading:true,error:null});setTick(t=>t+1);void originsRead.reload();}}>Actualizează datele</Button>
     </div>
     {loading?<p role="status">Se citește proiecția zilnică…</p>:error?<p role="alert" className="text-destructive">{error}</p>:<>
+      <div className="flex flex-wrap gap-2" aria-label="Plan pe 7 zile">{week.map(d=><Button key={d.day} variant={d.day===day?'default':'outline'} className="h-auto flex-col items-start py-2" onClick={()=>{put('test_zi',d.day);setDetail(null);}} aria-label={`Plan ${date(d.day)}`}><span>{date(d.day)}</span><span>{d.trucks===0?'Fără camion':`${d.trucks} ${d.trucks===1?'camion':'camioane'} · ${fmt(d.plan.pallets)} pal`}</span></Button>)}</div>
       <div className="rounded-lg border bg-muted/30 p-4 space-y-2">
-        <p className="text-lg font-semibold">{fmt(plan.pallets)} / {target} paleți · cumulare {plan.days} zile</p>
-        <p className="text-sm">Deja comandat pentru sosire: {fmt(plan.existingPallets)} paleți. Prima zi, cu aceștia incluși: {fmt(plan.urgentPallets)} paleți. {plan.gap>0?`Mai lipsesc ${fmt(plan.gap)} paleți; nu adăugăm marfă fără necesar în intervalul sigur.`:plan.overflow?`Depășire de ${fmt(-plan.gap)} paleți. Cantitățile urgente nu sunt tăiate pentru a încăpea.`:'Ținta este acoperită.'}</p>
-        <p className="text-xs text-muted-foreground">Se scad stocul și livrările deja comandate. Frunze și aromate: maximum 3 zile de necesar; căpățâni: până la 4. Aromatele rămân la kg întregi. Jumătățile se aplică normei de 220 kg/palet.</p>
+        <p className="text-lg font-semibold">{date(day)} · {selected.trucks} {selected.trucks===1?'camion':'camioane'} · {fmt(plan.pallets)} paleți</p>
+        <p className="text-sm">Deja comandat pentru sosire: {fmt(plan.existingPallets)} paleți. Prima zi, cu aceștia incluși: {fmt(plan.urgentPallets)} paleți. {plan.gap>0?`Mai lipsesc ${fmt(plan.gap)} paleți; nu adăugăm marfă fără necesar în intervalul sigur.`:plan.overflow?`Necesarul acestei zile cere ${selected.trucks} camioane; nu este pus într-un singur camion.`:'Ținta este acoperită.'}</p>
+        <p className="text-xs text-muted-foreground">Se scad stocul, livrările deja comandate și TOATE propunerile zilelor anterioare din plan. Nu se adună din nou aceeași marfă. Frunze și aromate: maximum 3 zile de necesar; căpățâni: până la 4. Aromatele rămân la kg întregi. Jumătățile se aplică normei de 220 kg/palet.</p>
       </div>
       {plan.unknown.length>0&&<p role="alert" className="text-destructive">Fără normă de palet: {plan.unknown.join(', ')}. Nu sunt incluse în totalul paleților.</p>}
       {plan.unavailable.length>0&&<p role="alert" className="text-destructive">Stoc proiectat necunoscut: {plan.unavailable.join(', ')}. Simularea este incompletă pentru aceste produse.</p>}
@@ -66,7 +70,8 @@ export default function TrialTruckComposer({ suppliedRows, suppliedOrigins }: { 
       {!shown.length&&!plan.unavailable.length&&<p>Nu este necesar să aduci marfă pentru selecția aceasta.</p>}
       <p className="text-xs text-muted-foreground">„Ajunge până” este estimat pe consumul proiecției, nu o garanție de prospețime. Nu se salvează și nu se lansează nicio comandă din acest test.</p>
     </>}
-    <Dialog open={!!detail} onOpenChange={open=>!open&&setDetail(null)}><DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto"><DialogHeader><DialogTitle>Calcul · {detail?.row.name}</DialogTitle><DialogDescription>Sosire {date(arrival)}; disponibil pentru producție din {date(addDays(arrival,1))}. Stoc final fără propunere include toate comenzile deja lansate.</DialogDescription></DialogHeader>{detail&&<>
+    <Dialog open={!!detail} onOpenChange={open=>!open&&setDetail(null)}><DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto"><DialogHeader><DialogTitle>Calcul · {detail?.row.name}</DialogTitle><DialogDescription>Sosire {date(day)}; disponibil pentru producție din {date(addDays(day,1))}. Stoc final fără propunere include comenzile lansate și propunerile zilelor anterioare.</DialogDescription></DialogHeader>{detail&&<>
+      <p className="text-sm text-destructive">Lipsă anterioară sosirii: {fmt(detail.pastShortage)} {detail.row.unit}. Separată de necesarul viitor, nu este comandată din nou.</p>
       <p className="text-sm">Necesar = max(0, tampon − stoc final fără propunere), maximul din zilele cumulate, nu suma deficitelor. Tampon: {fmt(detail.row.buffer||0)} {detail.row.unit}.</p>
       <p className="text-sm">Rotunjire la {fmt(detail.step)} {detail.row.unit}; normă {fmt(detail.per)} {detail.row.unit}/palet. Propunere {fmt(detail.quantity)} {detail.row.unit}. {detail.quantity<detail.cumulative?'Cumularea a fost redusă pentru ținta camionului; zilele neacoperite se văd mai jos.':`Adaos de rotunjire: ${fmt(detail.rounding)} ${detail.row.unit}.`}</p>
       <div className="overflow-auto"><Table><TableHeader><TableRow>{['Zi','Consum estimat','Comandat pe zi','Stoc fără propunere','Stoc cu propunere'].map(h=><TableHead key={h} className="whitespace-nowrap">{h}</TableHead>)}</TableRow></TableHeader><TableBody>{detail.daily.slice(0,8).map(d=><TableRow key={d.day}><TableCell className="whitespace-nowrap">{date(d.day)}</TableCell><TableCell>{fmt(d.consumption)}</TableCell><TableCell>{fmt(d.ordered)}</TableCell><TableCell>{fmt(d.before)}</TableCell><TableCell className={d.after!=null&&d.after<0?'text-destructive font-semibold':''}>{fmt(d.after)}</TableCell></TableRow>)}</TableBody></Table></div>
