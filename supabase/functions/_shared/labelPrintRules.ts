@@ -20,7 +20,7 @@ export type LabelPrintOrder = {
     eticheta_anterioara?: string;
     eticheta_actuala?: string;
   } | null;
-  istoric?: { id?: string; cantitate: number; eticheta: string; tiparita_la: string | null; tiparita_de: string | null; cantitate_tiparita?: number; ultima_tiparire_la?: string | null }[];
+  istoric?: { id?: string; cantitate: number; eticheta: string; baxare?: string | null; tiparita_la: string | null; tiparita_de: string | null; cantitate_tiparita?: number; ultima_tiparire_la?: string | null }[];
   id: string;
   numar_comanda: string;
   magazin: string;

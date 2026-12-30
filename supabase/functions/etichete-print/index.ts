@@ -4,6 +4,7 @@ import { z } from 'npm:zod@3.25.76';
 import { LEGACY_URL, LEGACY_ANON } from '../_shared/appData.ts';
 import { isLabelPrintOrder, canUnmarkLabel, labelPrintedQuantity } from '../_shared/labelPrintRules.ts';
 
+import { hasLabelsToPrint, physicalLabelBalance, physicalLabelCount } from '../_shared/labelPhysicalQuantity.ts';
 import { enrichOrders } from './versions.ts';
 
 const headers = {
@@ -104,14 +105,16 @@ Deno.serve(async req => {
         const enriched = await enrichOrders(legacy, cloud, [currentOrder], await printMarks(cloud, [comanda_id]));
         const current = enriched.find(row => row.eticheta_id === version.continut.eticheta_id);
         if (!current) return json({ error: 'Eticheta s-a modificat. Actualizează lista.' }, 409);
-        if (!version.tiparita_la && current.bilant.ramase <= 0) return json({ error: 'Nu sunt etichete suplimentare de tipărit. Reducerea rămâne în raport.' }, 409);
+        if (!version.tiparita_la && !hasLabelsToPrint(current)) return json({ error: 'Nu sunt etichete suplimentare de tipărit. Reducerea rămâne în raport.' }, 409);
         if ((current.modificare?.versiune_id || current.versiune_id) !== versiune_id && !version.tiparita_la) return json({ error: 'Comanda s-a modificat. Tipărește versiunea actuală.' }, 409);
         const target = Math.max(0, Number(version.continut.cantitate) || 0);
         if (cantitate_tiparita !== undefined) {
           if (version.tiparita_la) return json({ error: 'Versiunea este deja tipărită integral.' }, 409);
           if (cantitate_tiparita <= 0 || cantitate_tiparita > target) return json({ error: `Cantitatea parțială trebuie să fie între 0 și ${target}.` }, 400);
           const previous = labelPrintedQuantity(current.istoric || [], version.continut.eticheta || '');
-          if (cantitate_tiparita <= previous) return json({ error: `Cantitatea trebuie să depășească totalul deja tipărit (${previous}).` }, 409);
+          const physicalPrevious = physicalLabelBalance(current)?.utilizabile;
+          const physicalNext = physicalLabelCount({ ...current, cantitate: cantitate_tiparita, baxare: version.continut.baxare });
+          if (physicalPrevious !== undefined && physicalNext !== null ? physicalNext <= physicalPrevious : cantitate_tiparita <= previous) return json({ error: `Cantitatea trebuie să depășească totalul deja tipărit (${previous}).` }, 409);
         }
       }
       const now = new Date().toISOString();
