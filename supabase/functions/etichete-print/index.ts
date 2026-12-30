@@ -26,13 +26,14 @@ async function ordersForDay(legacy: any, day: string) {
   for (let offset = 0; ;) {
     const { data, error } = await legacy.from('productie_comenzi')
       .select('id,numar_comanda,magazin,punct_livrare,produs_id,cantitate,baxare,status,tip_comanda,data_productie,productie_produse(nume,unitate_masura)')
-      .eq('data_productie', day).gt('cantitate', 0).order('id').range(offset, offset + 999);
+      .eq('data_productie', day).order('id').range(offset, offset + 999);
     if (error) throw error;
     orders.push(...(data ?? []));
     if (!data?.length) break;
     offset += data.length;
   }
-  return orders.filter(isLabelPrintOrder);
+  // Zeroed customer lines remain available for comparison with already printed versions.
+  return orders.filter(order => isLabelPrintOrder({ ...order, cantitate: 1 }));
 }
 
 async function printMarks(cloud: any, ids: string[]) {
@@ -90,7 +91,7 @@ Deno.serve(async req => {
       .select('id,cantitate,magazin,tip_comanda').eq('id', comanda_id).maybeSingle();
     if (orderError) throw orderError;
     if (!order) return json({ error: 'Comanda nu mai există.' }, 404);
-    if (!isLabelPrintOrder(order)) return json({ error: 'Această comandă nu intră în lista de etichete.' }, 400);
+    if (!isLabelPrintOrder({ ...order, cantitate: 1 }) || (tiparita && !isLabelPrintOrder(order))) return json({ error: 'Această comandă nu intră în lista de etichete.' }, 400);
 
     if (versiune_id) {
       const { data: version, error: readError } = await cloud.from('etichete_comenzi_versiuni').select('*').eq('id', versiune_id).eq('comanda_id', comanda_id).maybeSingle();
@@ -102,6 +103,7 @@ Deno.serve(async req => {
         if (!currentOrder) return json({ error: 'Comanda s-a modificat. Actualizează lista.' }, 409);
         const enriched = await enrichOrders(legacy, cloud, [currentOrder], await printMarks(cloud, [comanda_id]));
         const current = enriched[0];
+        if (!version.tiparita_la && (!current || current.bilant.ramase <= 0)) return json({ error: 'Nu sunt etichete suplimentare de tipărit. Reducerea rămâne în raport.' }, 409);
         if ((current.modificare?.versiune_id || current.versiune_id) !== versiune_id && !version.tiparita_la) return json({ error: 'Comanda s-a modificat. Tipărește versiunea actuală.' }, 409);
       }
       const patch = tiparita ? { tiparita_la: new Date().toISOString(), tiparita_de: String(auth.user.email || auth.user.id).slice(0,200) } : { tiparita_la: null, tiparita_de: null };

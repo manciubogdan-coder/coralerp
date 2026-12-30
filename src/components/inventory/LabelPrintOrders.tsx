@@ -10,7 +10,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { fetchLabelPrintOrders, setLabelPrinted, type LabelPrintResponse } from '@/lib/etichetePrintApi';
-import { groupLabelOrders, labelDisplayRows, labelPrintSummary, type LabelPrintOrder } from '../../../supabase/functions/_shared/labelPrintRules';
+import { groupLabelOrders, labelDisplayRows, labelPrintSummary, labelDailyReport, labelQuantityBalance, type LabelPrintOrder } from '../../../supabase/functions/_shared/labelPrintRules';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const today = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Bucharest' });
@@ -62,7 +62,8 @@ export default function LabelPrintOrders() {
     onSettled: () => queryClient.invalidateQueries({ queryKey }),
   });
   const renderCheck = (rows: LabelPrintOrder[], changed = false) => {
-    const applicable = rows.filter(o => changed ? !!o.modificare : true);
+    const applicable = rows.filter(o => changed ? !!o.modificare && (o.modificare.tiparita || (o.bilant || labelQuantityBalance(o.istoric || [], o)).ramase > 0) : true);
+    if (!applicable.length) return null;
     const printed = applicable.filter(o => changed ? o.modificare?.tiparita : o.tiparita).length;
     const allPrinted = printed === applicable.length;
     // A partially printed group may finish its remaining lines, never unmark its printed part.
@@ -77,7 +78,10 @@ export default function LabelPrintOrders() {
 
   const orders = data?.orders ?? [];
   const groups = useMemo(() => groupLabelOrders(orders), [orders]);
-  const summary = labelPrintSummary(orders.map(o => ({ tiparita: o.modificare ? o.modificare.tiparita : o.tiparita })));
+  const summary = labelPrintSummary(orders.map(o => ({ tiparita: (o.bilant || labelQuantityBalance(o.istoric || [], o)).ramase === 0 })));
+  const report = labelDailyReport(orders);
+  const showReport = searchParams.get('etichete_view') === 'raport';
+  const balanceOf = (o: LabelPrintOrder) => o.bilant || labelQuantityBalance(o.istoric || [], o);
   const setDay = (value: string) => {
     if (!validDay(value)) return;
     setSearchParams(previous => {
@@ -107,6 +111,22 @@ export default function LabelPrintOrders() {
         </div>
       </div>
 
+      <div className="flex flex-wrap gap-2" aria-label="Vizualizare etichete">
+        <Button variant={showReport ? 'outline' : 'default'} onClick={() => setSearchParams(previous => { const next = new URLSearchParams(previous); next.delete('etichete_view'); return next; }, { replace: true })}>Comenzi pe magazine</Button>
+        <Button variant={showReport ? 'default' : 'outline'} onClick={() => setSearchParams(previous => { const next = new URLSearchParams(previous); next.set('etichete_view', 'raport'); return next; }, { replace: true })}>Raport zilnic etichete</Button>
+      </div>
+
+      {showReport && !isLoading && !isError && <section className="space-y-3 rounded-lg border bg-card p-3">
+        <h3 className="font-semibold">Raport zilnic etichete · {day}</h3>
+        <p className="text-xs text-muted-foreground">Pentru comenzile din data producției aleasă, indiferent de ziua tipăririi. Tipărite = cantitățile confirmate prin bife, inclusiv suplimentările, fără a număra din nou comanda întreagă. Surplus = tipărite care nu mai corespund necesarului actual, inclusiv etichete schimbate. Nu reprezintă o măsurătoare a imprimantei.</p>
+        <p className="text-xs text-muted-foreground">Bucățile și kg sunt separate. Pentru comenzile în kg, raportul arată cantitatea acoperită, nu numărul fizic de etichete.</p>
+        <Table>
+          <TableHeader><TableRow><TableHead>UM</TableHead><TableHead className="text-right">Tipărite</TableHead><TableHead className="text-right">Comanda actuală</TableHead><TableHead className="text-right">Utilizabile</TableHead><TableHead className="text-right">Scoase din comandă</TableHead><TableHead className="text-right">În plus</TableHead><TableHead className="text-right">De tipărit</TableHead></TableRow></TableHeader>
+          <TableBody>{report.map(total => <TableRow key={total.unitate}><TableCell>{total.unitate}</TableCell>{(['tiparite','actual','utilizabile','scoase','surplus','ramase'] as const).map(key => <TableCell key={key} className={`text-right tabular-nums ${key === 'surplus' && total.surplus > 0 ? 'font-semibold text-destructive' : ''}`}>{quantity(total[key])}</TableCell>)}</TableRow>)}</TableBody>
+        </Table>
+        <p className="text-xs text-muted-foreground">Dedesubt vezi detaliile pe magazin sau grupă HoReCa. Surplusurile unui magazin nu acoperă automat lipsurile altuia. Evidența începe de la cantitățile salvate la tipărire; reducerile anterioare primei bife nu pot fi reconstruite.</p>
+      </section>}
+
       {isLoading && <div className="flex items-center justify-center gap-2 py-14 text-sm text-muted-foreground"><Loader2 className="h-5 w-5 animate-spin" /> Se încarcă comenzile…</div>}
       {isError && (
         <div className="flex flex-col items-center gap-3 rounded-lg border border-destructive/30 bg-destructive/5 p-6 text-center">
@@ -124,7 +144,7 @@ export default function LabelPrintOrders() {
       )}
 
       {groups.map(group => {
-        const progress = labelPrintSummary(group.orders.map(o => ({tiparita: o.modificare ? o.modificare.tiparita : o.tiparita})));
+        const progress = labelPrintSummary(group.orders.map(o => ({tiparita: balanceOf(o).ramase === 0})));
         const horeca = group.store.startsWith('HoReCa · ');
         const display = labelDisplayRows(group.orders, horeca);
         return (
@@ -143,7 +163,10 @@ export default function LabelPrintOrders() {
                   <TableHead className="h-9">Comandă</TableHead>
                   <TableHead className="h-9">Produs</TableHead>
                   <TableHead className="h-9">Etichetă din rețeta Senior</TableHead>
-                  <TableHead className="h-9 text-right">Cantitate</TableHead>
+                  <TableHead className="h-9 text-right">Comanda actuală</TableHead>
+                  <TableHead className="h-9 text-right">Tipărite</TableHead>
+                  <TableHead className="h-9 text-right">Scoase din comandă</TableHead>
+                  <TableHead className="h-9 text-right">În plus</TableHead>
                   <TableHead className="h-9">Baxare</TableHead>
                   <TableHead className="h-9">Stare tipărire</TableHead>
                   <TableHead className="h-9">Modificare / suplimentare</TableHead>
@@ -154,6 +177,8 @@ export default function LabelPrintOrders() {
                   const changed = row.orders.filter(o => o.modificare);
                   const delta = changed.reduce((n,o) => n + (o.modificare?.diferenta || 0),0);
                   const labelChanged = changed.some(o => o.modificare?.eticheta_schimbata);
+                  const total = labelDailyReport(row.orders)[0];
+                  const remaining = row.orders.reduce((n, o) => n + balanceOf(o).ramase, 0);
                   return <TableRow key={row.key} className={changed.length ? 'bg-accent/50' : row.orders.every(o => o.tiparita) ? 'bg-primary/5' : undefined}>
                     <TableCell className="py-2">{renderCheck(row.orders)}</TableCell>
                     <TableCell className="py-2 font-medium">{horeca ? 'Centralizat' : row.orders[0].numar_comanda || '—'}</TableCell>
@@ -162,6 +187,9 @@ export default function LabelPrintOrders() {
                     </TableCell>
                     <TableCell className="py-2 max-w-64">{row.label}</TableCell>
                     <TableCell className="py-2 text-right tabular-nums">{quantity(row.quantity)} {row.orders[0].unitate_masura || 'buc'}</TableCell>
+                    <TableCell className="py-2 text-right tabular-nums">{quantity(total.tiparite)} {total.unitate}</TableCell>
+                    <TableCell className="py-2 text-right tabular-nums">{quantity(total.scoase)} {total.unitate}</TableCell>
+                    <TableCell className={`py-2 text-right tabular-nums ${total.surplus > 0 ? 'font-semibold text-destructive' : ''}`}>{quantity(total.surplus)} {total.unitate}</TableCell>
                     <TableCell className="py-2 text-muted-foreground">{horeca ? '—' : row.orders[0].baxare || '—'}</TableCell>
                     <TableCell className="py-2">
                       <div className="space-y-1">{row.orders.map(o => <div key={o.id}>{horeca && <span className="text-xs text-muted-foreground">{o.magazin}: </span>}<MarkCell order={o} /></div>)}</div>
@@ -170,7 +198,7 @@ export default function LabelPrintOrders() {
                     <TableCell className={`py-2 ${changed.length ? 'bg-accent text-accent-foreground' : ''}`}>
                       {changed.length ? <div className="space-y-2"><div className="font-semibold text-xs">{delta > 0 ? `Suplimentare +${quantity(delta)}` : delta < 0 ? `Reducere ${quantity(delta)}` : 'Modificare'} {row.orders[0].unitate_masura}</div>
                         {labelChanged && <div className="text-xs">Etichetă schimbată — retipărire</div>}
-                        <div className="flex items-center gap-2">{renderCheck(changed,true)}<span className="text-xs">{changed.every(o => o.modificare?.tiparita) ? 'Modificare tipărită' : 'Modificare de tipărit'}</span></div>
+                        <div className="flex items-center gap-2">{renderCheck(changed,true)}<span className="text-xs">{remaining > 0 ? `De tipărit: ${quantity(remaining)} ${row.orders[0].unitate_masura}` : 'Nu necesită retipărire'}</span></div>
                       </div> : '—'}
                     </TableCell>
                   </TableRow>;

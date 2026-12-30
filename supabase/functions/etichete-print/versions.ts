@@ -2,7 +2,7 @@ import { seniorSqlAll } from '../_shared/senior.ts';
 import { pickVersions } from '../_shared/recipeCaseRules.ts';
 import { loadHorecaGroups } from '../_shared/horecaGroupConfig.ts';
 import { createHorecaClientLookup } from '../_shared/horecaRules.ts';
-import { labelSnapshot, labelChange, nextLabelFingerprint, labelVersionState } from '../_shared/labelPrintRules.ts';
+import { labelSnapshot, labelChange, nextLabelFingerprint, labelVersionState, labelQuantityBalance } from '../_shared/labelPrintRules.ts';
 
 export async function pageAll(make: () => any) {
   const rows: any[] = [];
@@ -72,6 +72,7 @@ export async function enrichOrders(legacy: any, cloud: any, orders: any[], oldMa
     const history = versions.filter(v => v.comanda_id === order.id);
     const latest = history.find(v => v.amprenta === hash)!;
     const { base, reference, changed } = labelVersionState(history, latest);
-    return { id: order.id, comanda_id: order.id, numar_comanda: String(order.numar_comanda || ''), magazin: order.magazin, punct_livrare: order.punct_livrare, produs_id: order.produs_id, produs_nume: product?.nume || 'Produs neprecizat', unitate_masura: snapshot.unitate_masura, cantitate: snapshot.cantitate, baxare: order.baxare, status: order.status, data_productie: order.data_productie, eticheta: snapshot.eticheta, horeca_group: lookup(order), versiune_id: base.id, tiparita: !!base.tiparita_la, tiparita_la: base.tiparita_la, tiparita_de: base.tiparita_de, modificare: changed ? { ...labelChange(reference.continut, snapshot), versiune_id: latest.id, tiparita: !!latest.tiparita_la, tiparita_la: latest.tiparita_la, tiparita_de: latest.tiparita_de } : null, istoric: history.map(v => ({ cantitate: v.continut.cantitate, eticheta: v.continut.eticheta, tiparita_la: v.tiparita_la, tiparita_de: v.tiparita_de })) };
-  });
+    const istoric = history.map(v => ({ cantitate: v.continut.cantitate, eticheta: v.continut.eticheta, tiparita_la: v.tiparita_la, tiparita_de: v.tiparita_de }));
+    return { id: order.id, comanda_id: order.id, numar_comanda: String(order.numar_comanda || ''), magazin: order.magazin, punct_livrare: order.punct_livrare, produs_id: order.produs_id, produs_nume: product?.nume || 'Produs neprecizat', unitate_masura: snapshot.unitate_masura, cantitate: snapshot.cantitate, baxare: order.baxare, status: order.status, data_productie: order.data_productie, eticheta: snapshot.eticheta, horeca_group: lookup(order), versiune_id: base.id, tiparita: !!base.tiparita_la, tiparita_la: base.tiparita_la, tiparita_de: base.tiparita_de, modificare: changed ? { ...labelChange(reference.continut, snapshot), versiune_id: latest.id, tiparita: !!latest.tiparita_la, tiparita_la: latest.tiparita_la, tiparita_de: latest.tiparita_de } : null, istoric, bilant: labelQuantityBalance(istoric, snapshot) };
+  }).filter(order => order.cantitate > 0 || order.tiparita || order.bilant.tiparite > 0);
 }

@@ -1,4 +1,5 @@
 export type LabelPrintOrder = {
+  bilant?: LabelQuantityBalance;
   eticheta?: string;
   horeca_group?: string | null;
   versiune_id?: string;
@@ -92,4 +93,34 @@ export function labelVersionState(history: any[], latest: any) {
   const base = history.find(v => v.tiparita_la) || latest;
   const reference = history.filter(v => v.tiparita_la && v.id !== latest.id).at(-1) || base;
   return { base, reference, changed: base.id !== latest.id };
+}
+
+export type LabelQuantityBalance = { tiparite: number; actual: number; scoase: number; surplus: number; ramase: number; utilizabile: number };
+
+/** Printed snapshots are targets, not repeated full print runs. Reductions never erase physical labels. */
+export function labelQuantityBalance(history: { cantitate: number; eticheta: string; tiparita_la: string | null }[], current: { cantitate: number; eticheta?: string }): LabelQuantityBalance {
+  const available = new Map<string, number>();
+  for (const version of history) {
+    if (!version.tiparita_la) continue;
+    const quantity = Math.max(0, Number(version.cantitate) || 0);
+    const label = version.eticheta || '';
+    available.set(label, Math.max(available.get(label) || 0, quantity));
+  }
+  const tiparite = [...available.values()].reduce((n, q) => n + q, 0);
+  const actual = Math.max(0, Number(current.cantitate) || 0);
+  const usable = available.get(current.eticheta || '') || 0;
+  const utilizabile = Math.min(actual, usable);
+  return { tiparite, actual, scoase: Math.max(0, usable - actual), surplus: tiparite - utilizabile, ramase: Math.max(0, actual - usable), utilizabile };
+}
+
+export function labelDailyReport(orders: LabelPrintOrder[]) {
+  const units = new Map<string, LabelQuantityBalance>();
+  for (const order of orders) {
+    const unit = order.unitate_masura || 'buc';
+    const balance = order.bilant || labelQuantityBalance(order.istoric || [], order);
+    const total = units.get(unit) || { tiparite: 0, actual: 0, scoase: 0, surplus: 0, ramase: 0, utilizabile: 0 };
+    for (const key of Object.keys(total) as (keyof LabelQuantityBalance)[]) total[key] += balance[key];
+    units.set(unit, total);
+  }
+  return [...units].map(([unitate, total]) => ({ unitate, ...total }));
 }
