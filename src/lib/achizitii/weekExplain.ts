@@ -3,12 +3,13 @@
 import { addDays } from './truckRadar';
 import type { ReviewDay, WeekReview } from './weekReview';
 
-export type CellKind = 'opening' | 'ordered' | 'received' | 'estimated' | 'actual' | 'closing'
-  | 't-suggested' | 't-ordered' | 't-received' | 't-estimated' | 't-actual' | 't-diff';
+export type CellKind = 'opening' | 'ordered' | 'received' | 'estimated' | 'order-demand' | 'actual' | 'closing'
+  | 't-suggested' | 't-ordered' | 't-received' | 't-estimated' | 't-order-demand' | 't-actual' | 't-diff';
 export interface ExplainLine { label: string; value: string; strong?: boolean; tone?: 'bad' | 'warn' }
 export interface Explanation { title: string; lines: ExplainLine[]; notes: string[]; /** Day whose documents can be opened. */ day?: string }
 interface ExplainRow { name: string; unit: string; actualConsumption?: Record<string, number>;
-  orderLines?: { day: string; supplier: string; qty: number; orderDate: string | null }[] }
+  orderLines?: { day: string; supplier: string; qty: number; orderDate: string | null }[];
+  plannedSources?: { day: string; source: string; detail: string; quantity: number }[] }
 
 const num = (n: number | null | undefined) => n == null ? '—' : n.toLocaleString('ro-RO', { maximumFractionDigits: 1 });
 const signed = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${num(Math.abs(n))}`;
@@ -54,6 +55,16 @@ export function explainCell(row: ExplainRow, review: WeekReview, kind: CellKind,
           { label: 'Media celor 4 zile = estimarea', value: q(d.estimated), strong: true }],
         notes: ['Este ce arăta proiecția în prima dimineață a perioadei pentru această zi: media consumului din aceeași zi a săptămânii, în cele 4 săptămâni dinainte.',
           'O zi fără consum intră în medie cu 0. Estimarea nu știe nimic din ce s-a aflat în timpul săptămânii (comenzi noi de la clienți, promoții, sărbători).'] };
+    }
+    case 'order-demand': {
+      const sources = (row.plannedSources || []).filter((s) => s.day === d.day);
+      return { title: title('Consum necesar din comenzi'), day: d.day,
+        lines: [...sources.map((s) => ({ label: `${s.source} · ${s.detail}`, value: q(s.quantity) })),
+          { label: 'Total necesar din comenzile zilei', value: q(d.orderDemand), strong: true }],
+        notes: [d.state === 'viitor' ? 'Ziua este în viitor: cifra este necesarul planificat din comenzile existente acum.' : 'Cifra este necesarul comenzilor clienților din acea zi, nu cantitatea consumată efectiv.',
+          'Se calculează din comenzile clienților × rețetele active, cu pierderea tehnologică (PT), fără a reduce necesarul când stocul a fost insuficient.',
+          'Avansul de producție intră doar pentru partea neacoperită de comenzile ferme, la fel ca în proiecție.',
+          ...(sources.length ? [] : ['Nu există un necesar calculat din rețete pentru această zi. Produsele finite fără rețetă activă nu pot contribui la această cifră.'])] };
     }
     case 'actual': {
       const diff = (d.actual || 0) - d.estimated, other = d.outbound - (d.actual || 0) - d.destruction;
@@ -106,6 +117,13 @@ export function explainCell(row: ExplainRow, review: WeekReview, kind: CellKind,
         t.receiptDiff < -0.5 ? 'A intrat mai puțin decât s-a comandat: furnizorul a livrat mai puțin, marfa a sosit în altă săptămână sau recepția nu a fost încă operată.'
           : t.receiptDiff > 0.5 ? 'A intrat mai mult decât s-a comandat: marfă comandată pentru altă săptămână, marfă fără comandă în aplicație sau livrare peste comandă.'
           : 'Ce a intrat corespunde cu ce s-a comandat.', ...partial] };
+    case 't-order-demand': return { title: title('Consum necesar din comenzi'),
+      lines: [...closed.map((x) => ({ label: dl(x.day), value: q(x.orderDemand) })),
+        { label: 'Total necesar din comenzile clienților', value: q(t.orderDemand), strong: true },
+        { label: 'Total consum real', value: q(t.actual) },
+        { label: 'Consum real − necesar din comenzi', value: `${signed(t.actual - t.orderDemand)} ${u}`, tone: t.actual < t.orderDemand - 0.5 ? 'warn' : t.actual > t.orderDemand + 0.5 ? 'bad' : undefined }],
+      notes: ['Necesarul vine din comenzile clienților × rețetele active, cu PT, indiferent de stocul disponibil. Consumul real arată ce a ieșit efectiv din depozit.',
+        'Dacă realul este sub necesar, comenzile puteau cere mai mult decât s-a consumat; verifică stocul și documentele zilei înainte de a trage o concluzie.', ...partial] };
     default: return { title: title(kind === 't-estimated' ? 'Consum estimat' : kind === 't-actual' ? 'Consum real' : 'Real − estimat'),
       lines: [...closed.map((x) => ({ label: `${dl(x.day)} · estimat ${num(x.estimated)} · real ${num(x.actual)}`, value: `${signed((x.actual || 0) - x.estimated)} ${u}` })),
         { label: 'Total estimat', value: q(t.estimated), strong: kind === 't-estimated' }, { label: 'Total real', value: q(t.actual), strong: kind === 't-actual' },

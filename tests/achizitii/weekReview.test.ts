@@ -48,6 +48,29 @@ describe("week review", () => {
     expect(r.totals).toMatchObject({ closedDays: 1, ordered: 100, received: 100, estimated: 100, actual: 100, flags: [] });
   });
 
+  it("shows the gross need from customer orders by day and on the closed-period total", () => {
+    const r = reviewWeek(row({
+      perDate: { [monday]: 500, "2026-12-15": 300, "2026-12-16": 900 },
+      actualConsumption: { ...history, [monday]: 200, "2026-12-15": 300 },
+    }), monday, "2026-12-16", 25);
+    expect(r.days.slice(0, 3).map((d) => d.orderDemand)).toEqual([500, 300, 900]);
+    expect(r.totals.orderDemand).toBe(800);
+    expect(hasActivity(reviewWeek(row({ perDate: { [monday]: 500 } }), monday, "2026-12-21", 25))).toBe(true);
+  });
+
+  it("explains order demand separately from the quantity actually consumed", () => {
+    const r = row({
+      perDate: { [monday]: 500 }, actualConsumption: { ...history, [monday]: 200 },
+      plannedSources: [{ day: monday, source: "Spanac 500 g", detail: "Lidl · 1.000 × 0,5 kg", quantity: 500 }],
+    });
+    const review = reviewWeek(r, monday, "2026-12-21", 25);
+    const daily = explainCell(r, review, "order-demand", monday);
+    expect(daily.lines[0]).toMatchObject({ label: expect.stringContaining("Lidl"), value: "500 kg" });
+    expect(daily.lines.at(-1)).toMatchObject({ value: "500 kg", strong: true });
+    const total = explainCell(r, review, "t-order-demand");
+    expect(total.lines.find((l) => l.label === "Consum real − necesar din comenzi")?.value).toBe("−300 kg");
+  });
+
   it("puts the launch snapshot on its delivery day and keeps a missing suggestion apart from zero", () => {
     const d = (o: Partial<OrderDecision>): OrderDecision => ({ id: "1", product_id: "p1", product_name: "Spanac", unit: "kg", supplier_name: null,
       delivery_date: monday, order_day: "2026-12-10", suggested_qty: 80, ordered_qty: 100, stock_now: 0, expected: [], source: "forecast", created_by: null, created_at: "", ...o });

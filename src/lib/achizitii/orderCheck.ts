@@ -16,6 +16,9 @@ export interface CheckRow {
   destruction?: Record<string, number>;
   outbound: Record<string, number>; commitments: Record<string, number>; orderedPerDate: Record<string, number>;
   transferAvg: number[]; actualConsumption: Record<string, number>;
+  /** Gross raw-material need from customer orders × active recipes, by production day (including PT). */
+  perDate?: Record<string, number>;
+  plannedSources?: { day: string; source: string; detail: string; quantity: number }[];
   buffer?: number; minOrder?: number; stock?: number;
 }
 export interface SurplusAlert {

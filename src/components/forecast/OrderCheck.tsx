@@ -39,7 +39,7 @@ const FLAGS: Record<WeekFlag, { label: string; tone: string }> = {
 type Line = { row: any; review: WeekReview };
 const why = 'tabular-nums cursor-help underline decoration-dotted decoration-muted-foreground/50 underline-offset-2 hover:decoration-solid hover:decoration-foreground';
 
-/** Achiziții → Verificare comenzi: a past week day by day — ordered, received, estimated and real consumption, real stock. */
+/** Achiziții → Verificare comenzi: a past week day by day — supplier orders, receipts, customer-order need, estimated and real consumption, real stock. */
 export default function OrderCheck({ inventoryType }: { inventoryType: DecisionInventoryType }) {
   const today = businessDay(new Date().toISOString());
   const thisWeek = mondayOf(today), oldest = addDays(thisWeek, -7 * MAX_WEEKS_BACK);
@@ -113,6 +113,7 @@ export default function OrderCheck({ inventoryType }: { inventoryType: DecisionI
         </td>
         <td className={cn(cell, short && 'text-destructive font-medium')}>{Why(l, 'received', 'recepționat', fmt(d.received), d.day)}</td>
         <td className={cn(cell, 'text-muted-foreground')}>{Why(l, 'estimated', 'consum estimat', fmt(d.estimated), d.day)}</td>
+        <td className={cn(cell, 'text-primary')}>{Why(l, 'order-demand', 'consum necesar din comenzi', fmt(d.orderDemand), d.day)}</td>
         <td className={cn(cell, off === 'plus' && 'text-destructive font-medium', off === 'minus' && 'text-amber-600 dark:text-amber-400 font-medium')}>
           {Why(l, 'actual', 'consum real', fmt(d.actual), d.day)}
           {d.destruction > 0 && <span className="block text-[10px] text-destructive whitespace-nowrap">{Why(l, 'actual', 'distrugere', `Distrugere ${fmt(d.destruction)}`, d.day)}</span>}
@@ -228,11 +229,11 @@ export default function OrderCheck({ inventoryType }: { inventoryType: DecisionI
                       <th rowSpan={2} className="sticky top-0 left-0 z-30 bg-background border-b border-r px-2 text-left min-w-[190px]">Produs</th>
                       <th rowSpan={2} className="sticky top-0 left-[190px] z-30 bg-background border-b border-r px-2 text-left w-[56px]">U.M.</th>
                       {days.map((d) => (
-                        <th key={d} colSpan={6} className={cn('sticky top-0 z-20 bg-background border-b border-r px-2 h-8 text-center whitespace-nowrap font-semibold', d >= today && 'text-muted-foreground')}>
+                        <th key={d} colSpan={7} className={cn('sticky top-0 z-20 bg-background border-b border-r px-2 h-8 text-center whitespace-nowrap font-semibold', d >= today && 'text-muted-foreground')}>
                           {dLabel(d)}{d === today ? ' · azi, în curs' : d > today ? ' · încă nu a trecut' : ''}
                         </th>
                       ))}
-                      <th colSpan={6} className="sticky top-0 z-20 bg-muted border-b px-2 h-8 text-center whitespace-nowrap font-semibold">
+                      <th colSpan={7} className="sticky top-0 z-20 bg-muted border-b px-2 h-8 text-center whitespace-nowrap font-semibold">
                         Total săptămână{closedDays < 7 ? ` · doar cele ${closedDays} zile încheiate` : ''}
                       </th>
                     </tr>
@@ -243,6 +244,7 @@ export default function OrderCheck({ inventoryType }: { inventoryType: DecisionI
                           <th className={cn(head, 'text-amber-600')}>Comandat</th>
                           <th className={cn(head, 'text-amber-700')}>Recepționat</th>
                           <th className={cn(head, 'text-muted-foreground')}>Consum estimat</th>
+                          <th className={cn(head, 'text-primary')}>Necesar comenzi</th>
                           <th className={cn(head, 'text-rose-600')}>Consum real</th>
                           <th className={cn(head, 'border-r text-emerald-600')}>Stoc final</th>
                         </React.Fragment>
@@ -251,6 +253,7 @@ export default function OrderCheck({ inventoryType }: { inventoryType: DecisionI
                       <th className={cn(head, 'bg-muted text-amber-600')}>Comandat</th>
                       <th className={cn(head, 'bg-muted text-amber-700')}>Recepționat</th>
                       <th className={cn(head, 'bg-muted text-muted-foreground')}>Consum estimat</th>
+                      <th className={cn(head, 'bg-muted text-primary')}>Necesar comenzi</th>
                       <th className={cn(head, 'bg-muted text-rose-600')}>Consum real</th>
                       <th className={cn(head, 'bg-muted')}>Real − estimat</th>
                     </tr>
@@ -278,6 +281,7 @@ export default function OrderCheck({ inventoryType }: { inventoryType: DecisionI
                             {Math.abs(t.receiptDiff) > 0.5 && <span className="block text-[10px] font-normal whitespace-nowrap">{signed(t.receiptDiff)} față de comandă</span>}
                           </td>
                           <td className={cn(cell, 'bg-muted/40 text-muted-foreground')}>{Why(l, 't-estimated', 'consum estimat', fmt(t.estimated))}</td>
+                          <td className={cn(cell, 'bg-muted/40 text-primary')}>{Why(l, 't-order-demand', 'consum necesar din comenzi', fmt(t.orderDemand))}</td>
                           <td className={cn(cell, 'bg-muted/40')}>
                             {Why(l, 't-actual', 'consum real', fmt(t.actual))}
                             {t.destruction > 0 && <span className="block text-[10px] text-destructive whitespace-nowrap">{Why(l, 't-actual', 'distrugere', `Distrugere ${fmt(t.destruction)}`)}</span>}
@@ -302,6 +306,7 @@ export default function OrderCheck({ inventoryType }: { inventoryType: DecisionI
         <div className="space-y-1">
           <p><b className="text-foreground">Stoc înc.</b> și <b className="text-foreground">Stoc final</b> sunt stocurile reale din dimineața zilei și din dimineața următoare. <b className="text-foreground">Comandat</b> = comenzile către furnizori cu livrare în ziua aceea (apasă pe cifră pentru furnizori); <b className="text-foreground">Recepționat</b> = ce a intrat de fapt.</p>
           <p><b className="text-foreground">Consum estimat</b> = media pe aceeași zi a săptămânii din cele 4 săptămâni dinaintea perioadei, calculată în prima ei dimineață. <b className="text-foreground">Consum real</b> = ce a plecat din depozit spre producție și picking. Sub el apare separat <b className="text-foreground">Distrugere</b>, când există, pe zi și pe total; apasă pentru detalii. Nu este inclusă în consumul pentru producție.</p>
+          <p><b className="text-foreground">Necesar comenzi</b> = consumul brut cerut de comenzile clienților, calculat din rețetele active cu pierderea tehnologică, fără să fie limitat de stoc. Poți compara astfel ce cereau comenzile cu ce s-a consumat efectiv.</p>
           <p><b className="text-foreground">Sugerat</b> = cât trebuia să sosească în săptămână, recalculat din stocul real din prima dimineață a perioadei și consumul estimat; sugestia reținută la lansarea comenzii apare dedesubt, doar la comenzile lansate de când există fila. <b className="text-foreground">Apasă pe orice cifră</b> ca să vezi din ce se compune. Roșu = a venit mai puțin decât s-a comandat sau s-a consumat mai mult decât se estima; galben = invers. Marchez de la o abatere de {pct}%.</p>
         </div>
       </div>
