@@ -1,5 +1,6 @@
 import { assertEquals } from "jsr:@std/assert@1";
-import { handleSkills, learnFromConversations, onlineIdeas, skillTools, type SkillAi } from "./skills.ts";
+import { handleSkills, learnFromConversations, onlineIdeas, skillAccess, skillTools, type SkillAi } from "./skills.ts";
+import { agentTools } from "./agents.ts";
 
 /** Minimal in-memory stand-in for the Cloud client: only what the skill library uses. */
 function fakeCloud(tables: Record<string, any[]>) {
@@ -100,4 +101,17 @@ Deno.test("a skill saved from the chat is refused when incomplete and active whe
   assertEquals(typeof (await tools.salveaza_skill.execute({ nume: "x", cand: "", pasi: "", imbunatateste: null })).eroare, "string");
   const ok = await tools.salveaza_skill.execute({ nume: "Rebut pe linii", cand: "când se cere rebutul pe linii", pasi: "1. Citește sesiunile de producție. 2. Împarte rebutul la kg.", imbunatateste: null });
   assertEquals([ok.salvat, t.argus_skills[0].status, t.argus_skills[0].source], [true, "active", "chat"]);
+});
+
+Deno.test("agents, voice and CEO AI can find and load skills but never save them", async () => {
+  const t = world();
+  t.argus_skills.push({ id: "s1", slug: "marja", name: "Marjă pe client", description: "când se cere marja", body: "pași", status: "active", uses: 0, improves: null }, { id: "s2", slug: "oprit", name: "Oprit", description: "d", body: "pași", status: "off", uses: 0, improves: null });
+  for (const use of ["agent", "voice", "ceo"] as const) {
+    const a = await skillAccess(fakeCloud(t), use);
+    assertEquals(Object.keys(a.tools).sort(), ["cauta_skill", "incarca_skill"]);
+    assertEquals([a.prompt.includes("marja: Marjă pe client"), a.prompt.includes("oprit:")], [true, false]); // only active skills are offered
+    assertEquals((await a.tools.incarca_skill.execute({ slug: "marja" })).pasi, "pași");
+  }
+  assertEquals(Object.keys(agentTools({ cloud: fakeCloud(t).cloud } as any, {})).includes("salveaza_skill"), false);
+  assertEquals(Object.keys(agentTools({ cloud: fakeCloud(t).cloud } as any, {})).includes("incarca_skill"), true);
 });

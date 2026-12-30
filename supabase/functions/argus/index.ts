@@ -11,7 +11,7 @@ import { createAnthropic } from "npm:@ai-sdk/anthropic@4";
 import { loadMemory, memoryTools, backfillMemory } from "./memory.ts";
 import { querySchema, readTools } from "./readTools.ts";
 import { instructions } from "./instructions.ts";
-import { handleSkills, skillIndexText, skillTools, skillsCron, type SkillAi } from "./skills.ts";
+import { handleSkills, skillIndexText, skillPrompt, skillTools, skillsCron, type SkillAi } from "./skills.ts";
 import { answerCopilot, copilotResponse } from "./copilot.ts";
 import {
   consumeStream,
@@ -253,7 +253,7 @@ async function handleChat(req: Request, c: ReturnType<typeof makeClients>, userI
   for (const [name, t] of Object.entries(tools)) {
     if (name !== 'reciteste_atasament') (t as any).toModelOutput = ({ output }: any) => ({ type: 'text', value: compactData(output) });
   }
-  const instructionsText = instructions(today) + (mode === "future" ? futureInstructions(today) : "") + `\nSKILL-URI (proceduri ale firmei, încărcate la cerere): înainte de o analiză sau de o cerere care nu e banală, verifică cuprinsul de mai jos; dacă un skill se potrivește, încarcă-l cu incarca_skill ÎNAINTE de celelalte citiri și urmează-i pașii (are prioritate față de improvizație, nu față de regulile de mai sus). Dacă niciunul nu se potrivește, lucrează normal, fără căutări inutile. Când utilizatorul îți cere să faci sau să schimbi un skill, propune numele, când se folosește și pașii, întreabă dacă îl vrea așa și salvează cu salveaza_skill doar după confirmare.\nCuprins skill-uri (slug: nume — când se folosește):\n${skills}\nMemorie permanentă Coral (reguli din toate conversațiile):\n${memory}\nConversația: ${threadId}. Memorie comprimată (detalii recuperabile):\n${context.summary}\nManifest documente:\n${compactData(manifest.map(f => ({ ...f, summary: attachmentManifest(context.recent).some(r => r.reference === f.reference) ? 'Context recent' : summaries.get(f.reference) ?? 'Nesintetizat; recitește originalul.' })))}`;
+  const instructionsText = instructions(today) + (mode === "future" ? futureInstructions(today) : "") + skillPrompt(skills, "chat") + `Memorie permanentă Coral (reguli din toate conversațiile):\n${memory}\nConversația: ${threadId}. Memorie comprimată (detalii recuperabile):\n${context.summary}\nManifest documente:\n${compactData(manifest.map(f => ({ ...f, summary: attachmentManifest(context.recent).some(r => r.reference === f.reference) ? 'Context recent' : summaries.get(f.reference) ?? 'Nesintetizat; recitește originalul.' })))}`;
   const baseMessages = await convertToModelMessages(history);
   // Long analyses never answer from partial data: when this server run's time is used up, the work
   // (with all data gathered so far) is saved and continued in a fresh run until the answer is complete.

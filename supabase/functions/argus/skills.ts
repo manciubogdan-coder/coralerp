@@ -29,6 +29,22 @@ export async function skillIndexText(c: C) {
   catch (e) { console.error("argus skills index", (e as Error).message); return "(cuprinsul skill-urilor nu a putut fi citit acum; caută cu cauta_skill)"; }
 }
 
+export type SkillUse = "chat" | "agent" | "voice" | "ceo";
+const USE_RULES: Record<SkillUse, string> = {
+  chat: "înainte de o analiză sau de o cerere care nu e banală, verifică cuprinsul de mai jos; dacă un skill se potrivește, încarcă-l cu incarca_skill ÎNAINTE de celelalte citiri și urmează-i pașii (are prioritate față de improvizație, nu față de regulile de mai sus). Dacă niciunul nu se potrivește, lucrează normal, fără căutări inutile. Când utilizatorul îți cere să faci sau să schimbi un skill, propune numele, când se folosește și pașii, întreabă dacă îl vrea așa și salvează cu salveaza_skill doar după confirmare.",
+  agent: "înainte de a strânge datele raportului, verifică cuprinsul de mai jos; dacă un skill se potrivește cu ce cere agentul, încarcă-l cu incarca_skill ÎNAINTE de celelalte citiri și urmează-i pașii de calcul și capcanele (are prioritate față de improvizație, nu față de regulile de mai sus, de instrucțiunile agentului sau de formatul JSON final). Dacă niciunul nu se potrivește, lucrează normal. Aici nu se salvează și nu se schimbă skill-uri.",
+  voice: "la o întrebare scurtă despre ce se vede acum, răspunde direct, fără skill-uri. Doar când întrebarea cere o analiză sau un calcul (cost, marjă, acoperire, rebut, furnizori) și un skill din cuprinsul de mai jos se potrivește, încarcă-l cu incarca_skill ÎNAINTE de celelalte citiri și urmează-i pașii de calcul; lungimea și forma răspunsului rămân cele cerute aici, nu cele din skill. Aici nu se salvează și nu se schimbă skill-uri.",
+  ceo: "înainte de o analiză sau de o verificare care nu e banală, verifică cuprinsul de mai jos; dacă un skill se potrivește, încarcă-l cu incarca_skill ÎNAINTE de celelalte citiri și urmează-i pașii (are prioritate față de improvizație, nu față de regulile de mai sus). Dacă niciunul nu se potrivește, lucrează normal, fără căutări inutile. Aici nu se salvează și nu se schimbă skill-uri; pentru asta trimite utilizatorul la Argus, fila Skill-uri.",
+};
+/** The same library section for every place Argus answers; only the chat may save skills. */
+export function skillPrompt(index: string, use: SkillUse) {
+  return `\nSKILL-URI (proceduri ale firmei, încărcate la cerere): ${USE_RULES[use]}\nCuprins skill-uri (slug: nume — când se folosește):\n${index}\n`;
+}
+/** Read-only library access for agents, voice and CEO AI: find and load, never save. */
+export async function skillAccess(c: C, use: Exclude<SkillUse, "chat">) {
+  return { tools: skillTools(c, "", false), prompt: skillPrompt(await skillIndexText(c), use) };
+}
+
 const mergeSources = (a: unknown, b: string[]) => [...new Set([...(Array.isArray(a) ? a : []), ...b])].slice(0, 12);
 
 /** Replaces an active skill's steps, keeping the previous version for one-step undo. */
