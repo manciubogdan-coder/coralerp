@@ -28,7 +28,7 @@ import { Shimmer } from "@/components/ai-elements/shimmer";
 import { ARGUS_URL, argusFetch, argusRequest } from "@/lib/argusApi";
 import argusLogo from "@/assets/argus-logo.png";
 import { ARGUS_ACCEPT, MAX_FILE_BYTES, prepareArgusFile } from '@/lib/argus/prepareFile';
-import { markPending, readPending, clearPending } from '@/lib/argus/backgroundWatch';
+import { markPending, readPending, clearPending, type PendingState } from '@/lib/argus/backgroundWatch';
 import { PendingAttachments, AttachFilesButton, AttachmentSubmit, SentAttachment } from './ArgusAttachments';
 import { useArgusVoice } from '@/hooks/useArgusVoice';
 import { readySpeech } from '@/lib/argus/voiceRules';
@@ -36,6 +36,8 @@ import { ArgusVoiceControls } from './ArgusVoiceControls';
 import { argusChatPath, type ArgusMode } from '../../../supabase/functions/_shared/futureConversationRules';
 
 type Thread = { id: string; title: string; updated_at: string; mode?: ArgusMode };
+/** What the server reports about a question still waiting for its answer. */
+type ServerWork = { state: PendingState; step: string | null };
 
 const TOOL_TITLES: Record<string, string> = {
   "tool-metrici_perioada": "Analiză pe perioadă",
@@ -143,7 +145,7 @@ function ReportCard({ output }: { output: any }) {
   );
 }
 
-function ChatWindow({ threadId, initial, onSaved, backgroundPending, mode }: { threadId: string; initial: UIMessage[]; onSaved: () => void; backgroundPending?: boolean; mode: ArgusMode }) {
+function ChatWindow({ threadId, initial, onSaved, backgroundPending, serverWork, mode }: { threadId: string; initial: UIMessage[]; onSaved: () => void; backgroundPending?: boolean; serverWork?: ServerWork | null; mode: ArgusMode }) {
   const submitVoice = useRef<(text: string) => void>(() => {});
   const voice = useArgusVoice(text => submitVoice.current(text));
   // Speech of the answer being written: starts on the first finished sentence, not at the end.
@@ -161,7 +163,8 @@ function ChatWindow({ threadId, initial, onSaved, backgroundPending, mode }: { t
   const { messages, sendMessage, status, stop, error, regenerate, clearError } = useChat({ id: threadId, messages: initial, transport, onFinish: ({ message, isAbort, isError, isDisconnect }) => {
     // A long analysis keeps running on the server; the watcher reloads the thread when the full answer is saved.
     if ((message.metadata as any)?.argusRun) markPending(threadId, 'Analiză lungă');
-    else if (!isAbort && !isError && !isDisconnect) clearPending(threadId);
+    // A refusal from the server (credits, invalid message) is final; only a dropped link leaves the server working.
+    else if (!isAbort && !isDisconnect) clearPending(threadId);
     onSaved();
     if (mode === 'future' && !isAbort && !isError && !isDisconnect && !(message.metadata as any)?.failed) {
       const answer = message.parts.filter(p => p.type === 'text').map(p => p.type === 'text' ? p.text : '').join('\n');
@@ -171,6 +174,9 @@ function ChatWindow({ threadId, initial, onSaved, backgroundPending, mode }: { t
     }
     if (mode === 'future') { armed.current = false; if (live.current?.stream) voice.feed(live.current.stream, '', true); live.current = null; }
   } });
+  useEffect(() => {
+    if (error && !/network|fetch|load failed|terminated|connection|aborted/i.test(error.message)) clearPending(threadId);
+  }, [error, threadId]);
   const [text, setText] = useState("");
   const [preparing, setPreparing] = useState(false);
   const [fileProgress, setFileProgress] = useState('');
@@ -259,7 +265,10 @@ function ChatWindow({ threadId, initial, onSaved, backgroundPending, mode }: { t
   useEffect(() => {
     if (longRun && status === "ready" && !readPending().some((p) => p.threadId === threadId)) markPending(threadId, 'Analiză lungă');
   }, [longRun, status, threadId]);
-  const emptyFinish = status === "ready" && !error && lastIsAssistant && !lastFailed && !longRun && !lastHasText && !last.parts.some((p: any) => p.type === "tool-genereaza_raport" || p.type === "tool-propune_actiune");
+  // The link to the page can drop (phone asleep, weak signal) while the server keeps working: never call that "no answer".
+  const waitingServer = !!backgroundPending && !busy;
+  const lost = waitingServer && serverWork?.state === "lost";
+  const emptyFinish = !waitingServer && status === "ready" && !error && lastIsAssistant && !lastFailed && !longRun && !lastHasText && !last.parts.some((p: any) => p.type === "tool-genereaza_raport" || p.type === "tool-propune_actiune");
 
   const textOf = (m: UIMessage) => m.parts.map((p: any) => (p.type === "text" ? p.text : "")).join("\n").trim();
   const lastToolParts: any[] = lastIsAssistant ? last.parts.filter((p: any) => typeof p.type === "string" && p.type.startsWith("tool-")) : [];
@@ -308,9 +317,16 @@ function ChatWindow({ threadId, initial, onSaved, backgroundPending, mode }: { t
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {backgroundPending && !busy && (
-        <div className="flex items-center gap-2 border-b bg-muted px-4 py-2 text-sm text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin" /> Argus lucrează în fundal la ultima întrebare. Răspunsul apare aici automat și primești notificare.
+      {waitingServer && !lost && (
+        <div role="status" className="flex items-center gap-2 border-b bg-muted px-4 py-2 text-sm text-muted-foreground">
+          <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+          <span>Argus lucrează pe server la ultima întrebare{serverWork?.step ? ` — ${serverWork.step}` : ""}. Răspunsul apare aici singur și primești notificare; poți închide pagina.</span>
+        </div>
+      )}
+      {lost && (
+        <div role="alert" className="flex flex-wrap items-center gap-2 border-b border-destructive/40 bg-destructive/10 px-4 py-2 text-sm">
+          <span className="text-destructive">Argus nu mai lucrează la ultima întrebare și nu a salvat un răspuns.</span>
+          <Button size="sm" variant="outline" onClick={() => { clearPending(threadId); void retry(); }} disabled={busy || preparing}>Întreabă din nou</Button>
         </div>
       )}
       {tables.length > 0 && (
@@ -453,7 +469,7 @@ function ChatWindow({ threadId, initial, onSaved, backgroundPending, mode }: { t
               <Button size="sm" variant="outline" onClick={retry} disabled={busy || preparing}>Încearcă din nou</Button>
             </div>
           )}
-          {error && (
+          {error && !waitingServer && (
             <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
               {error.message}
               <div>
@@ -506,6 +522,13 @@ export default function ArgusChat({ threadId, mode = 'general' }: { threadId?: s
   const loadThreads = () => argusFetch<Thread[]>("threads", { mode }).then(setThreads).catch((e) => setLoadErr(e.message));
   const [reloadKey, setReloadKey] = useState(0);
   const [bgPending, setBgPending] = useState(false);
+  const [serverWork, setServerWork] = useState<ServerWork | null>(null);
+  useEffect(() => {
+    setServerWork(null);
+    const progress = (e: Event) => { const d = (e as CustomEvent).detail; if (d?.threadId === threadId) setServerWork({ state: d.state, step: d.step }); };
+    window.addEventListener("argus-progress", progress);
+    return () => window.removeEventListener("argus-progress", progress);
+  }, [threadId]);
   useEffect(() => {
     const sync = () => setBgPending(!!threadId && readPending().some((p) => p.threadId === threadId));
     const done = (e: Event) => { if ((e as CustomEvent).detail === threadId) setReloadKey((k) => k + 1); loadThreads(); };
@@ -614,7 +637,7 @@ export default function ArgusChat({ threadId, mode = 'general' }: { threadId?: s
             <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
           </div>
         ) : (
-          <ChatWindow key={`${threadId}:${reloadKey}`} threadId={threadId} initial={initial} onSaved={loadThreads} backgroundPending={bgPending} mode={mode} />
+          <ChatWindow key={`${threadId}:${reloadKey}`} threadId={threadId} initial={initial} onSaved={loadThreads} backgroundPending={bgPending} serverWork={serverWork} mode={mode} />
         )}
         </div>
       </section>

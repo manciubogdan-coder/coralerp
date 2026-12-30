@@ -1,6 +1,7 @@
 // Time limits for one server run: the hosting worker is stopped after ~6 minutes, so a long analysis is split
 // into segments; each segment saves the gathered data and the next one continues until the answer is complete.
-export const TOOL_TIMEOUT_MS = 230_000;
+// One blocked read may not hold an answer for minutes: after this it returns an error and the model splits the read.
+export const TOOL_TIMEOUT_MS = 150_000;
 
 export async function withTimeout<T>(work: Promise<T>, ms = TOOL_TIMEOUT_MS): Promise<T | { eroare: string }> {
   let timer: number | undefined;
@@ -57,4 +58,17 @@ export function finalizeRunMessage(m: any, text: string, failed: string, cards: 
 export function periodTooLong(from: string, to: string, maxDays = 92) {
   const d = (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000 + 1;
   return !(d >= 1) || d > maxDays;
+}
+
+const STEP_NAMES: Record<string, string> = {
+  metrici_perioada: "tabloul pe perioadă", interogare_date: "date din aplicație", stoc_si_proiectie_achizitii: "stoc și proiecție",
+  senior_sql: "date din Senior", senior_cauta_tabele: "tabele Senior", senior_descrie_tabel: "structura unui tabel Senior",
+  calculeaza_pret: "fișa de preț", dosar_produs: "dosarul produsului", genereaza_raport: "raport Excel", incarca_skill: "un skill din bibliotecă",
+  cauta_skill: "biblioteca de skill-uri", cauta_conversatii: "conversații mai vechi", citeste_istoric: "o conversație mai veche", schema_context: "structura datelor",
+};
+/** Plain words for what a finished step did, shown while the answer is still being prepared. */
+export function stepNote(step: any) {
+  const names = [...new Set<string>((step?.toolCalls ?? []).map((t: any) => String(t?.toolName ?? "")).filter(Boolean))];
+  if (!names.length) return "Argus scrie răspunsul…";
+  return `A citit: ${names.map((n) => STEP_NAMES[n] ?? n.replaceAll("_", " ")).join(", ")}`;
 }

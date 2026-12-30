@@ -11,6 +11,7 @@ import { createAnthropic } from "npm:@ai-sdk/anthropic@4";
 import { loadMemory, memoryTools, backfillMemory } from "./memory.ts";
 import { querySchema, readTools } from "./readTools.ts";
 import { instructions } from "./instructions.ts";
+import { handleSkills, skillIndexText, skillTools, skillsCron, type SkillAi } from "./skills.ts";
 import { answerCopilot, copilotResponse } from "./copilot.ts";
 import {
   consumeStream,
@@ -42,7 +43,7 @@ import { validateHallLayout } from "../_shared/hallLayoutRules.ts";
 import { officeActivity, saveOfficeConfig } from "../_shared/officeActivity.ts";
 import { viziunePallets } from "../_shared/viziunePallets.ts";
 import { robotToken } from "../_shared/robotSession.ts";
-import { timeBoxTools, segmentOver, MAX_SEGMENTS, PENDING_TEXT, finalizeRunMessage, cardParts, withCards } from "./runBudget.ts";
+import { timeBoxTools, segmentOver, MAX_SEGMENTS, PENDING_TEXT, finalizeRunMessage, cardParts, withCards, stepNote } from "./runBudget.ts";
 import { cleanCopilotRequest, parseCopilotReply, voiceText, COPILOT_LIMITS, type CopilotRequest } from "../_shared/viziuneCopilotRules.ts";
 import { generateSpeech, streamSpeech, transcribeAudio, GatewayError } from "npm:@lovable.dev/ai-gateway@0.1.13";
 import type {} from "../_shared/generated/ai-gateway/models.d.ts";
@@ -95,6 +96,7 @@ const json = (body: unknown, status = 200) =>
 // All Argus calls (chat, compaction, summaries, memory backfill) run on one OpenAI reasoning model.
 const MODEL = "openai/gpt-6-astra";
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const WORKING_STALE_MS = 100_000;
 
 function gateway(run = createLovableAiGatewayRunIdFetch()) {
   const key = Deno.env.get("LOVABLE_API_KEY");
@@ -109,6 +111,39 @@ function brain(run: ReturnType<typeof createLovableAiGatewayRunIdFetch>) {
   const key = Deno.env.get("LOVABLE_API_KEY");
   if (!key) throw new Error("LOVABLE_API_KEY lipsește");
   return createAnthropic({ baseURL: "https://ai.gateway.lovable.dev/v1", apiKey: key, headers: { "Lovable-API-Key": key, "X-Lovable-AIG-SDK": "vercel-ai-sdk" }, fetch: run.fetch })(CHAT_MODEL);
+}
+
+/** Model calls of the skill library: distilling on the summaries model, web research on the chat model (as the future scan). */
+function skillAi(): SkillAi {
+  return {
+    distill: async (prompt) => {
+      const r = streamText({ model: gateway(), providerOptions: { openai: { store: false } }, prompt, maxOutputTokens: 8000, maxRetries: 1 });
+      return (await r.text).trim();
+    },
+    research: async (prompt) => {
+      const key = Deno.env.get("LOVABLE_API_KEY");
+      if (!key) throw new Error("LOVABLE_API_KEY lipsește");
+      const run = createLovableAiGatewayRunIdFetch();
+      const anthropic = createAnthropic({ baseURL: "https://ai.gateway.lovable.dev/v1", apiKey: key, headers: { "Lovable-API-Key": key, "X-Lovable-AIG-SDK": "vercel-ai-sdk" }, fetch: run.fetch });
+      const r = await generateText({ model: anthropic(CHAT_MODEL), prompt, tools: { web_search: anthropic.tools.webSearch_20250305({ maxUses: 10 }) } as any, stopWhen: isStepCount(14) } as any);
+      return r.text;
+    },
+  };
+}
+
+/** Heartbeat of a running answer: the page shows the step and knows the server is still working. */
+/** Keeps the heartbeat fresh while one long step (a slow read or a long answer) is running; returns the stop function. */
+function keepWorking(cloud: any, threadId: string) {
+  const timer = setInterval(() => {
+    cloud.from("argus_threads").update({ working_at: new Date().toISOString() }).eq("id", threadId).not("working_at", "is", null)
+      .then(({ error }: any) => { if (error) console.error("argus heartbeat", error.message); });
+  }, 30_000);
+  return () => clearInterval(timer);
+}
+
+async function markWorking(cloud: any, threadId: string, step: string | null, working = true) {
+  const { error } = await cloud.from("argus_threads").update({ working_at: working ? new Date().toISOString() : null, working_step: working ? step : null }).eq("id", threadId);
+  if (error) console.error("argus working mark", error.message);
 }
 
 function friendlyError(e: unknown): string {
@@ -128,6 +163,8 @@ async function handleChat(req: Request, c: ReturnType<typeof makeClients>, userI
   const { data: th } = await c.cloud.from("argus_threads").select("id,title,mode").eq("id", threadId).eq("user_id", userId).maybeSingle();
   if (!th) return json({ error: "Conversația nu există" }, 404);
   const mode = argusMode(th.mode);
+  await markWorking(c.cloud, threadId, cont ? "Continuă analiza în fundal…" : "Argus citește întrebarea…");
+  const stopBeat = keepWorking(c.cloud, threadId);
 
   const today = bucharestDay();
   const run = createLovableAiGatewayRunIdFetch();
@@ -145,7 +182,7 @@ async function handleChat(req: Request, c: ReturnType<typeof makeClients>, userI
   try {
     summaries = await attachmentSummaries(messages, c, userId, threadId, summarize);
     context = await rollingContext(messages, c, userId, threadId, summarize);
-  } catch (e) { return json({ error: friendlyError(e) }, (e as any)?.statusCode ?? 500); }
+  } catch (e) { stopBeat(); await markWorking(c.cloud, threadId, null, false); return json({ error: friendlyError(e) }, (e as any)?.statusCode ?? 500); }
   const manifest = attachmentManifest(messages);
   const tools = {
     ...readTools(c, threadId, messages),
@@ -179,8 +216,9 @@ async function handleChat(req: Request, c: ReturnType<typeof makeClients>, userI
     ...(mode === "future" ? {} : agentBuilderTools(c, userId, email)),
     ...(mode === "future" ? {} : actionTools(c, userId)),
     ...memoryTools(c, userId, threadId),
+    ...skillTools(c, email, mode !== "future"),
   };
-  const memory = await loadMemory(c);
+  const [memory, skills] = await Promise.all([loadMemory(c), skillIndexText(c)]);
   // One-time learning from all past conversations; never blocks the answer.
   (globalThis as any).EdgeRuntime?.waitUntil?.(backfillMemory(c, summarize).catch((e) => console.error("backfill", e)));
 
@@ -188,7 +226,7 @@ async function handleChat(req: Request, c: ReturnType<typeof makeClients>, userI
   // Send earlier turns as plain text only; tools run fresh in the current turn.
   let expanded: UIMessage[];
   try { expanded = await expandAttachments(context.recent, c, userId, threadId, summaries); }
-  catch (e) { return json({ error: (e as Error).message }, 400); }
+  catch (e) { stopBeat(); await markWorking(c.cloud, threadId, null, false); return json({ error: (e as Error).message }, 400); }
   const history: UIMessage[] = expanded
     .filter((m) => !(m.metadata as any)?.failed && !isEmptyAssistant(m as any))
     .map((m) => m.role !== "assistant" ? m : {
@@ -204,12 +242,12 @@ async function handleChat(req: Request, c: ReturnType<typeof makeClients>, userI
   for (const [name, t] of Object.entries(tools)) {
     if (name !== 'reciteste_atasament') (t as any).toModelOutput = ({ output }: any) => ({ type: 'text', value: compactData(output) });
   }
-  const instructionsText = instructions(today) + (mode === "future" ? futureInstructions(today) : "") + `\nMemorie permanentă Coral (reguli din toate conversațiile):\n${memory}\nConversația: ${threadId}. Memorie comprimată (detalii recuperabile):\n${context.summary}\nManifest documente:\n${compactData(manifest.map(f => ({ ...f, summary: attachmentManifest(context.recent).some(r => r.reference === f.reference) ? 'Context recent' : summaries.get(f.reference) ?? 'Nesintetizat; recitește originalul.' })))}`;
+  const instructionsText = instructions(today) + (mode === "future" ? futureInstructions(today) : "") + `\nSKILL-URI (proceduri ale firmei, încărcate la cerere): înainte de o analiză sau de o cerere care nu e banală, verifică cuprinsul de mai jos; dacă un skill se potrivește, încarcă-l cu incarca_skill ÎNAINTE de celelalte citiri și urmează-i pașii (are prioritate față de improvizație, nu față de regulile de mai sus). Dacă niciunul nu se potrivește, lucrează normal, fără căutări inutile. Când utilizatorul îți cere să faci sau să schimbi un skill, propune numele, când se folosește și pașii, întreabă dacă îl vrea așa și salvează cu salveaza_skill doar după confirmare.\nCuprins skill-uri (slug: nume — când se folosește):\n${skills}\nMemorie permanentă Coral (reguli din toate conversațiile):\n${memory}\nConversația: ${threadId}. Memorie comprimată (detalii recuperabile):\n${context.summary}\nManifest documente:\n${compactData(manifest.map(f => ({ ...f, summary: attachmentManifest(context.recent).some(r => r.reference === f.reference) ? 'Context recent' : summaries.get(f.reference) ?? 'Nesintetizat; recitește originalul.' })))}`;
   const baseMessages = await convertToModelMessages(history);
   // Long analyses never answer from partial data: when this server run's time is used up, the work
   // (with all data gathered so far) is saved and continued in a fresh run until the answer is complete.
   const stopWhen = [isStepCount(40), () => segmentOver(startedAt)];
-  if (cont) return await continueRun(c, cont, { model: smart, instructionsText, messages: [...baseMessages, ...(cont.steps ?? [])], tools, stopWhen });
+  if (cont) { try { return await continueRun(c, cont, { model: smart, instructionsText, messages: [...baseMessages, ...(cont.steps ?? [])], tools, stopWhen }); } finally { stopBeat(); } }
   const result = streamText({
     model: smart,
     maxOutputTokens: 32000,
@@ -218,6 +256,7 @@ async function handleChat(req: Request, c: ReturnType<typeof makeClients>, userI
     messages: baseMessages,
     tools,
     stopWhen,
+    onStepFinish: (step: any) => markWorking(c.cloud, threadId, stepNote(step)),
     prepareStep: ({ stepNumber }: { stepNumber: number }) =>
       mode === "future" && stepNumber === 0 ? { toolChoice: "required" as const }
         : purchasingProjectionStep(messageText([...messages].reverse().find(m => m.role === 'user')), stepNumber),
@@ -236,7 +275,8 @@ async function handleChat(req: Request, c: ReturnType<typeof makeClients>, userI
     consumeSseStream: ({ stream }) => { (globalThis as any).EdgeRuntime?.waitUntil?.(consumeStream({ stream })); },
     onError: (e) => { lastError = friendlyError(e); console.error("argus chat error", threadId, e); return lastError; },
     onFinish: async ({ messages: finished, isAborted }) => {
-      if (isAborted) return;
+      stopBeat();
+      if (isAborted) { await markWorking(c.cloud, threadId, null, false); return; }
       let unfinished = false;
       try { unfinished = !lastError && (await result.finishReason) === "tool-calls"; } catch { /* error path below */ }
       if (unfinished) {
@@ -272,6 +312,7 @@ async function handleChat(req: Request, c: ReturnType<typeof makeClients>, userI
       const { error: upErr } = await c.cloud.from("argus_threads").update(patch).eq("id", threadId);
       if (upErr) console.error("argus thread update", upErr);
       if (unfinished && !lastError) await triggerContinue(runId);
+      else await markWorking(c.cloud, threadId, null, false);
     },
   })), run);
 }
@@ -294,7 +335,8 @@ async function continueRun(c: ReturnType<typeof makeClients>, runRow: any, o: { 
   const readMessage = async () => (await c.cloud.from("argus_messages").select("id,message").eq("thread_id", runRow.thread_id).eq("sdk_id", runRow.message_id).maybeSingle()).data;
   let text = "", failed = "", cards: any[] = [];
   try {
-    const r = await generateText({ model: o.model, maxOutputTokens: 32000, instructions: o.instructionsText, maxRetries: 2, messages: o.messages, tools: o.tools, stopWhen: o.stopWhen } as any);
+    const r = await generateText({ model: o.model, maxOutputTokens: 32000, instructions: o.instructionsText, maxRetries: 2, messages: o.messages, tools: o.tools, stopWhen: o.stopWhen,
+      onStepFinish: (step: any) => markWorking(c.cloud, runRow.thread_id, `${stepNote(step)} · runda ${runRow.segments + 1}`) } as any);
     // Excel reports and actions to confirm made in this segment must reach the chat as cards, not only as model context.
     cards = cardParts(r.steps as any[]);
     if (r.finishReason === "tool-calls" && runRow.segments < MAX_SEGMENTS) {
@@ -326,7 +368,7 @@ async function continueRun(c: ReturnType<typeof makeClients>, runRow: any, o: { 
     const { error } = await c.cloud.from("argus_messages").update({ message: finalizeRunMessage(row.message, text, failed, cards) }).eq("id", row.id);
     if (error) console.error("argus run message", error);
   }
-  await c.cloud.from("argus_threads").update({ updated_at: new Date().toISOString() }).eq("id", runRow.thread_id);
+  await c.cloud.from("argus_threads").update({ updated_at: new Date().toISOString(), working_at: null, working_step: null }).eq("id", runRow.thread_id);
   await save({ status: failed ? "failed" : "done", error: failed || null });
   return json({ done: true });
 }
@@ -617,6 +659,11 @@ async function handleCron() {
   } finally {
     await c.cloud.from("argus_job_state").update({ locked_until: null }).eq("job", "agents");
   }
+  // Skill learning runs as its own server run, so slow agents cannot starve it.
+  const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (key) await fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/argus?action=skills_cron`, {
+    method: "POST", headers: { "content-type": "application/json", "x-argus-continue": key, apikey: Deno.env.get("SUPABASE_ANON_KEY") ?? "", Authorization: `Bearer ${Deno.env.get("SUPABASE_ANON_KEY") ?? ""}` }, body: "{}",
+  }).then((r) => r.text(), (e) => console.error("argus skills cron trigger", e));
   return json({ ran });
 }
 
@@ -626,6 +673,14 @@ Deno.serve(async (req) => {
     const url = new URL(req.url);
     const action = url.searchParams.get("action") ?? "";
     if (action === "cron_agents") return await handleCron();
+    if (action === "skills_cron") {
+      const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+      if (!key || req.headers.get("x-argus-continue") !== key) return json({ error: "Neautorizat" }, 401);
+      const job = skillsCron(makeClients(LEGACY_ANON), skillAi()).then((r) => console.log("argus skills cron", JSON.stringify(r)), (e) => console.error("argus skills cron", e));
+      const rt = (globalThis as any).EdgeRuntime;
+      if (rt?.waitUntil) { rt.waitUntil(job); return json({ accepted: true }, 202); }
+      await job; return json({ ok: true });
+    }
     if (action === "chat_continue") {
       const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
       if (!key || req.headers.get("x-argus-continue") !== key) return json({ error: "Neautorizat" }, 401);
@@ -655,6 +710,10 @@ Deno.serve(async (req) => {
     const c = makeClients(token);
     if (action.startsWith("agents_") || action.startsWith("agent_") || action === "live_save") return await handleAgents(action, url, req, c, userId, auth.user.email);
     if (action.startsWith("packaging_")) return await handlePackaging(action, url, req, c);
+    if (action.startsWith("skills_")) {
+      try { const r = await handleSkills(action, req, c, auth.user.email ?? "", skillAi()); return json(r.body, r.status ?? 200); }
+      catch (e) { return json({ error: friendlyError(e) }, (e as any)?.statusCode === 402 ? 402 : 400); }
+    }
 
 
     switch (action) {
@@ -1057,7 +1116,7 @@ Deno.serve(async (req) => {
         const mode = url.searchParams.has("mode") ? argusMode(url.searchParams.get("mode")) : null;
         const rows: unknown[] = [];
         for (let from = 0; ; from += 1000) {
-          let query = c.cloud.from("argus_threads").select("id,title,updated_at,mode").eq("user_id", userId);
+          let query = c.cloud.from("argus_threads").select("id,title,updated_at,mode,working_at,working_step").eq("user_id", userId);
           if (mode) query = query.eq("mode", mode);
           const { data, error } = await query.order("updated_at", { ascending: false }).order("id").range(from, from + 999);
           if (error) throw error;
@@ -1067,7 +1126,9 @@ Deno.serve(async (req) => {
         const { data: live } = await c.cloud.from("argus_long_runs").select("thread_id").eq("user_id", userId).eq("status", "running")
           .gt("updated_at", new Date(Date.now() - 20 * 60_000).toISOString());
         const running = new Set((live ?? []).map((r: any) => r.thread_id));
-        return json(rows.map((t: any) => running.has(t.id) ? { ...t, running: true } : t));
+        // A heartbeat older than the longest single read means that server run is gone.
+        const alive = (t: any) => !!t.working_at && Date.now() - new Date(t.working_at).getTime() < WORKING_STALE_MS;
+        return json(rows.map(({ working_at, working_step, ...t }: any) => running.has(t.id) || alive({ working_at }) ? { ...t, running: true, step: alive({ working_at }) ? working_step : "Continuă analiza în fundal…", working_at } : t));
       }
       case "create_thread": {
         if (req.method !== "POST") return json({ error: "Metodă invalidă." }, 405);

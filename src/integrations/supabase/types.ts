@@ -790,6 +790,119 @@ export type Database = {
         }
         Relationships: []
       }
+      argus_skill_settings: {
+        Row: {
+          auto_activate: boolean
+          auto_learn: boolean
+          auto_online: boolean
+          id: boolean
+          last_online_at: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          auto_activate?: boolean
+          auto_learn?: boolean
+          auto_online?: boolean
+          id?: boolean
+          last_online_at?: string | null
+          updated_at?: string
+        }
+        Update: {
+          auto_activate?: boolean
+          auto_learn?: boolean
+          auto_online?: boolean
+          id?: boolean
+          last_online_at?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      argus_skill_sources: {
+        Row: {
+          found: number
+          learned_at: string
+          thread_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          found?: number
+          learned_at?: string
+          thread_id: string
+        }
+        Update: {
+          found?: number
+          learned_at?: string
+          thread_id?: string
+        }
+        Relationships: []
+      }
+      argus_skills: {
+        Row: {
+          body: string
+          created_at: string
+          created_by: string
+          description: string
+          id: string
+          improves: string | null
+          last_used_at: string | null
+          name: string
+          previous_body: string | null
+          slug: string
+          source: string
+          sources: NonNullable<Json>
+          status: string
+          updated_at: string
+          uses: number
+          version: number
+        }
+        ComputedFields: never
+        Insert: {
+          body: string
+          created_at?: string
+          created_by?: string
+          description: string
+          id?: string
+          improves?: string | null
+          last_used_at?: string | null
+          name: string
+          previous_body?: string | null
+          slug: string
+          source?: string
+          sources?: NonNullable<Json>
+          status?: string
+          updated_at?: string
+          uses?: number
+          version?: number
+        }
+        Update: {
+          body?: string
+          created_at?: string
+          created_by?: string
+          description?: string
+          id?: string
+          improves?: string | null
+          last_used_at?: string | null
+          name?: string
+          previous_body?: string | null
+          slug?: string
+          source?: string
+          sources?: NonNullable<Json>
+          status?: string
+          updated_at?: string
+          uses?: number
+          version?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "argus_skills_improves_fkey"
+            columns: ["improves"]
+            isOneToOne: false
+            referencedRelation: "argus_skills"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       argus_threads: {
         Row: {
           created_at: string
@@ -798,6 +911,8 @@ export type Database = {
           title: string
           updated_at: string
           user_id: string
+          working_at: string | null
+          working_step: string | null
         }
         ComputedFields: never
         Insert: {
@@ -807,6 +922,8 @@ export type Database = {
           title?: string
           updated_at?: string
           user_id: string
+          working_at?: string | null
+          working_step?: string | null
         }
         Update: {
           created_at?: string
@@ -815,6 +932,8 @@ export type Database = {
           title?: string
           updated_at?: string
           user_id?: string
+          working_at?: string | null
+          working_step?: string | null
         }
         Relationships: []
       }
@@ -3657,6 +3776,7 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      argus_skill_used: { Args: { p_id: string }; Returns: undefined }
       ceo_ai_ensure_schedule: {
         Args: { p_secret: string; p_url: string }
         Returns: boolean

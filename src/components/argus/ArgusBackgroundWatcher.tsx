@@ -2,10 +2,10 @@ import { useEffect } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { argusFetch } from "@/lib/argusApi";
-import { clearPending, isDone, readPending } from "@/lib/argus/backgroundWatch";
+import { clearPending, pendingState, readPending } from "@/lib/argus/backgroundWatch";
 import { argusChatPath, type ArgusMode } from "../../../supabase/functions/_shared/futureConversationRules";
 
-type Thread = { id: string; title: string; updated_at: string; mode?: ArgusMode; running?: boolean };
+type Thread = { id: string; title: string; updated_at: string; mode?: ArgusMode; running?: boolean; step?: string };
 
 /** Polls pending Argus threads app-wide and notifies (toast + browser notification) with a link to the answer. */
 export default function ArgusBackgroundWatcher() {
@@ -22,7 +22,10 @@ export default function ArgusBackgroundWatcher() {
         const byId = new Map(threads.map((t) => [t.id, t]));
         for (const p of pending) {
           const t = byId.get(p.threadId);
-          if (!isDone(p, t?.updated_at, Date.now(), !!t?.running)) continue;
+          const state = pendingState(p, t?.updated_at, Date.now(), !!t?.running);
+          // The open conversation shows what the server is doing, or that nothing works on the question any more.
+          window.dispatchEvent(new CustomEvent("argus-progress", { detail: { threadId: p.threadId, state, step: t?.step ?? null } }));
+          if (state !== "done") continue;
           clearPending(p.threadId);
           window.dispatchEvent(new CustomEvent("argus-done", { detail: p.threadId }));
           const link = argusChatPath(t?.mode, p.threadId);

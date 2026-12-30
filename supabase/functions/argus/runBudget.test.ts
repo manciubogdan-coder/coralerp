@@ -34,3 +34,8 @@ Deno.test("report and action cards made in the background reach the chat", () =>
   assertEquals(done.parts.map((p: any) => p.toolCallId ?? p.text), ["b", "c", "Gata"]);
   assertEquals(done.parts[0].output, { url: "u" });
 });
+Deno.test("a finished step is described in plain words", async () => {
+  const { stepNote } = await import("./runBudget.ts");
+  assertEquals(stepNote({ toolCalls: [{ toolName: "senior_sql" }, { toolName: "senior_sql" }, { toolName: "incarca_skill" }] }), "A citit: date din Senior, un skill din bibliotecă");
+  assertEquals(stepNote({ toolCalls: [] }), "Argus scrie răspunsul…");
+});
