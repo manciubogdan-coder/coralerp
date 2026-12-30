@@ -38,7 +38,7 @@ export const REPLAY_DAYS = 21;
 export function dayDemand(row: RadarRow, day: string, today: string) {
   const avg = row.transferAvg[isoWeekday(day) - 1] || 0;
   if (day < today) return row.actualConsumption[day] || 0;
-  if (day === today) return Math.max(avg, row.actualConsumption[day] || 0);
+  if (day === today) return row.idleDays?.includes(day) ? (row.actualConsumption[day] || 0) : Math.max(avg, row.actualConsumption[day] || 0);
   return row.idleDays?.includes(day) ? 0 : avg;
 }
 

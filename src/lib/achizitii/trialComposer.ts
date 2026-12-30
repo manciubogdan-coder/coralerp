@@ -107,20 +107,12 @@ export function trialPlan(rows: (RadarRow & PalletSupplierRow)[], today: string,
 }
 
 /**
- * Future days on which the factory does not produce: no client order at all on that day while the days before and
- * right after have orders (1 January, Christmas). The weekday average would otherwise invent a full day of consumption.
- * Only gaps of one or two days count: a longer run without orders is just a period nobody has ordered for yet.
+ * Production closes only on 24 December and 1 January, regardless of any other holiday.
  */
-export function idleProductionDays(rows: { perDate?: Record<string, number>; commandedDemand?: Record<string, number> }[], today: string, until: string) {
-  const busy=new Set<string>();
-  rows.forEach(r=>[r.perDate,r.commandedDemand].forEach(m=>Object.entries(m||{}).forEach(([d,q])=>{ if(q>0)busy.add(d); })));
-  const out:string[]=[], has=(d:string)=>d===today||busy.has(d);
-  for(let d=addDays(today,1); d<=until; d=addDays(d,1)) {
-    if(has(d)||!has(addDays(d,-1))) continue;
-    // Gap of one or two empty days with ordered days on both sides.
-    const len=has(addDays(d,1))?1:has(addDays(d,2))?2:0;
-    for(let k=0;k<len;k++) if(addDays(d,k)<=until) out.push(addDays(d,k));
-  }
+export const CLOSED_PRODUCTION_DATES = new Set(['12-24', '01-01']);
+export function idleProductionDays(from: string, until: string) {
+  const out: string[] = [];
+  for (let d = from; d <= until; d = addDays(d, 1)) if (CLOSED_PRODUCTION_DATES.has(d.slice(5))) out.push(d);
   return out;
 }
 /** First arrival that can still be ordered: order day + advance days before loading + transit (after the cutoff, one day later). */

@@ -122,11 +122,10 @@ describe('trial plan around holidays and the order deadline', () => {
     expect(firstOpenArrival(t,'01:10',rule)).toBe('2027-01-03');
     expect(firstOpenArrival(t,'14:01',rule)).toBe('2027-01-04');
   });
-  it('finds days without any client order before later ordered days', () => {
-    expect(idleProductionDays([{perDate:{[t]:5,'2027-01-02':3}},{commandedDemand:{'2027-01-03':1}}],t,'2027-01-10')).toEqual(['2027-01-01']);
-    expect(idleProductionDays([{perDate:{[t]:5}}],t,'2027-01-10')).toEqual([]);
-    expect(idleProductionDays([{perDate:{[t]:5,'2027-01-03':3}}],t,'2027-01-10')).toEqual(['2027-01-01','2027-01-02']);
-    expect(idleProductionDays([{perDate:{[t]:5,'2027-01-08':3}}],t,'2027-01-10')).toEqual([]);
+  it('marks only 24 December and 1 January as closed production days regardless of other holidays', () => {
+    expect(idleProductionDays('2026-12-23','2027-01-06')).toEqual(['2026-12-24','2027-01-01']);
+    expect(idleProductionDays('2027-01-02','2027-01-10')).toEqual([]);
+    expect(idleProductionDays('2027-05-01','2027-05-10')).toEqual([]);
   });
   it('never proposes goods on a truck whose order deadline has passed', () => {
     const w=trialWeek([r()],t,'2027-01-01',{firstOpen:'2027-01-03'});
