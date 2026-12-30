@@ -13,7 +13,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { fetchLabelPrintOrders, setLabelPrinted } from '@/lib/etichetePrintApi';
-import { groupPrintOrdersByLabel } from '@/lib/labelPrintGrouping';
+import { groupPrintOrdersByLabel, labelPartnerDisplayRows } from '@/lib/labelPrintGrouping';
 import { groupLabelPartners, labelDailyReport, labelDisplayRows, labelPartner, labelPrintSummary, labelPrintedQuantity, labelQuantityBalance, type LabelPrintOrder } from '../../../supabase/functions/_shared/labelPrintRules';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -167,11 +167,11 @@ export default function LabelPrintOrders() {
         if (totals) {
           const total = totals[row.id];
           if (total === undefined) continue;
-          await setLabelPrinted(row.id, true, versionId, total);
+          await setLabelPrinted(row.comanda_id || row.id, true, versionId, total);
           continue;
         }
         if ((tiparita && mark?.tiparita) || (!tiparita && !mark?.tiparita && !(mark?.cantitate_tiparita || 0))) continue;
-        await setLabelPrinted(row.id, tiparita, versionId);
+        await setLabelPrinted(row.comanda_id || row.id, tiparita, versionId);
       }
     },
     onSuccess: () => setPartial(null),
@@ -199,7 +199,7 @@ export default function LabelPrintOrders() {
         if (checked !== true && hasAnyPrint && !data?.can_unmark) return;
         mutation.mutate({ rows: applicable, tiparita: checked === true, changed });
       }}
-      aria-label={`${changed ? 'Modificare tipărită' : 'Etichetă tipărită'} pentru ${rows[0].produs_nume}, comanda ${rows.map(order => order.numar_comanda).join(', ')}`} />;
+      aria-label={`${changed ? 'Modificare tipărită' : 'Etichetă tipărită'} pentru ${rows[0].produs_nume}, comanda ${rows.map(order => order.numar_comanda).join(', ')}, ${rows[0].eticheta || 'etichetă neidentificată'}, ${orderPartner(rows[0])}`} />;
   };
   const renderPartial = (rows: LabelPrintOrder[], changed = false) => {
     const applicable = rows.filter(order => {
@@ -249,7 +249,7 @@ export default function LabelPrintOrders() {
             <CalendarDays className="h-4 w-4" /> Data producției
           </Label>
           <Input id="etichete-print-date" type="date" value={day} onChange={event => setDay(event.target.value)} className="w-full bg-background md:w-44" />
-          <p className="text-xs text-muted-foreground">{byLabel ? 'Etichetele sunt pliate. Deschide un tip de etichetă pentru toate comenzile lui; partenerii și magazinele rămân în detalii.' : 'Partenerii sunt pliați. Deschide un partener pentru produse; magazinele rămân în detalii.'} Bifa = tot, „Parțial” = doar cantitatea introdusă.</p>
+          <p className="text-xs text-muted-foreground">{byLabel ? 'Etichetele sunt pliate. Deschide un tip de etichetă pentru comenzile separate pe partener central; magazinele rămân în detalii.' : 'Partenerii sunt pliați. Deschide un partener pentru produse; magazinele rămân în detalii.'} Fiecare etichetă are bifă separată. Cantitatea reprezintă comanda acoperită, nu numărul fizic de etichete de bax. Bifa = tot, „Parțial” = doar cantitatea introdusă.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant="outline">{groups.length} {byLabel ? 'tipuri de etichete' : 'parteneri'}</Badge>
@@ -331,7 +331,8 @@ export default function LabelPrintOrders() {
 
       {groups.map(group => {
         const progress = labelPrintSummary(group.orders.map(order => ({ tiparita: balanceOf(order).ramase === 0 })));
-        const display = labelDisplayRows(group.orders, true);
+        const display = (byLabel ? labelPartnerDisplayRows(group.orders) : [[group.partner, group.orders] as [string, LabelPrintOrder[]]])
+          .flatMap(([partner, orders]) => labelDisplayRows(orders, true).map(row => ({ ...row, key: `${partner}:${row.key}`, partner })));
         return (
           <Collapsible key={`${byLabel ? 'eticheta' : 'partener'}:${group.partner}`} defaultOpen={groups.length === 1 || partnerFilter !== 'all' || labelFilter !== 'all' || !!search.trim()} className="overflow-hidden rounded-lg border bg-card">
             <div className="flex items-center gap-2 border-b bg-muted/30 px-3 py-2.5">
@@ -350,6 +351,7 @@ export default function LabelPrintOrders() {
                   <TableHeader>
                     <TableRow>
                       <TableHead className="h-9 w-32">Tipărire</TableHead>
+                      {byLabel && <TableHead className="h-9">Partener central</TableHead>}
                       <TableHead className="h-9">Comandă</TableHead>
                       <TableHead className="h-9">Produs</TableHead>
                       <TableHead className="h-9">Etichetă din rețeta Senior</TableHead>
@@ -372,6 +374,7 @@ export default function LabelPrintOrders() {
                       const baxare = [...new Set(row.orders.map(order => order.baxare || '').filter(Boolean))];
                       return <TableRow key={row.key} className={changed.length ? 'bg-accent/50' : row.orders.every(order => order.tiparita) ? 'bg-primary/5' : undefined}>
                         <TableCell className="py-2"><div className="flex flex-col items-start gap-1">{renderCheck(row.orders)}{renderPartial(row.orders)}</div></TableCell>
+                        {byLabel && <TableCell className="py-2 font-semibold">{row.partner}</TableCell>}
                         <TableCell className="py-2 font-medium">{row.orders.length > 1 ? 'Centralizat' : row.orders[0].numar_comanda || '—'}</TableCell>
                         <TableCell className="py-2">{row.name}
                           {row.orders.length > 1 && <details className="mt-1 text-xs text-muted-foreground"><summary>Magazine și comenzi ({row.orders.length})</summary>{row.orders.map(order => <div key={order.id}>{order.magazin} · {order.numar_comanda}: {quantity(order.cantitate)} {order.unitate_masura}</div>)}</details>}

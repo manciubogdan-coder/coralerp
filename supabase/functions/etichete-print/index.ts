@@ -102,8 +102,9 @@ Deno.serve(async req => {
         const currentOrder = full.find(o => o.id === comanda_id);
         if (!currentOrder) return json({ error: 'Comanda s-a modificat. Actualizează lista.' }, 409);
         const enriched = await enrichOrders(legacy, cloud, [currentOrder], await printMarks(cloud, [comanda_id]));
-        const current = enriched[0];
-        if (!version.tiparita_la && (!current || current.bilant.ramase <= 0)) return json({ error: 'Nu sunt etichete suplimentare de tipărit. Reducerea rămâne în raport.' }, 409);
+        const current = enriched.find(row => row.eticheta_id === version.continut.eticheta_id);
+        if (!current) return json({ error: 'Eticheta s-a modificat. Actualizează lista.' }, 409);
+        if (!version.tiparita_la && current.bilant.ramase <= 0) return json({ error: 'Nu sunt etichete suplimentare de tipărit. Reducerea rămâne în raport.' }, 409);
         if ((current.modificare?.versiune_id || current.versiune_id) !== versiune_id && !version.tiparita_la) return json({ error: 'Comanda s-a modificat. Tipărește versiunea actuală.' }, 409);
         const target = Math.max(0, Number(version.continut.cantitate) || 0);
         if (cantitate_tiparita !== undefined) {

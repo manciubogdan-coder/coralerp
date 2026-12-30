@@ -1,4 +1,6 @@
 export type LabelPrintOrder = {
+  comanda_id?: string;
+  eticheta_id?: string;
   bilant?: LabelQuantityBalance;
   eticheta?: string;
   partener?: string;
@@ -123,7 +125,7 @@ export function labelPrintSummary(orders: { tiparita: boolean }[]) {
 
 export function canUnmarkLabel(isAdmin: boolean) { return isAdmin; }
 export function labelSnapshot(order: any) {
-  return { cantitate: Number(order.cantitate), eticheta: String(order.eticheta || ''), unitate_masura: String(order.unitate_masura || 'buc'), magazin: String(order.magazin || ''), punct_livrare: String(order.punct_livrare || ''), data_productie: String(order.data_productie || ''), baxare: String(order.baxare || '') };
+  return { cantitate: Number(order.cantitate), eticheta: String(order.eticheta || ''), ...(order.eticheta_id === undefined ? {} : { eticheta_id: String(order.eticheta_id) }), unitate_masura: String(order.unitate_masura || 'buc'), magazin: String(order.magazin || ''), punct_livrare: String(order.punct_livrare || ''), data_productie: String(order.data_productie || ''), baxare: String(order.baxare || '') };
 }
 export function labelChange(before: ReturnType<typeof labelSnapshot>, after: ReturnType<typeof labelSnapshot>) {
   return { diferenta: after.cantitate - before.cantitate, eticheta_schimbata: before.eticheta !== after.eticheta };
