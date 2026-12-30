@@ -209,3 +209,5 @@
 
 - [x] Test Achiziții după regulile camioanelor: fără sosire luni din Italia (doar cu comandă reală italiană), camionul de mâine închis, camion doar pentru marfă urgentă și completat spre 26 pal, sub 3 paleți/sub 22 → pe camionul dinainte dacă are loc și prospețimea permite, altfel marcat „sub 22”; zile fără camion. 18 teste trec, build OK, texte verificate cu date de probă; cont real neverificat, nepublicat.
 - [x] Sărbători în planul de test: Bogdan confirmă încărcare Lu–Sâ, sosire Ma–Du, excepțiile apar doar prin comenzi reale; fără calendar de sărbători.
+
+- [ ] Avertisment Necesar comenzi: identificare exactă a liniilor lipsă și completare din Senior, fără substituirea acceptatului sau schimbări de producție.

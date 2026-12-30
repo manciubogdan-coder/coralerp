@@ -470,6 +470,13 @@
       "when": 1798662541688,
       "tag": "0066_argus_skills_schedule",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1798671006952,
+      "tag": "0067_commanded_quantity_repair_stage",
+      "breakpoints": true
     }
   ]
 }

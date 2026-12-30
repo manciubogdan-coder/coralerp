@@ -1219,6 +1219,34 @@ export type Database = {
           },
         ]
       }
+      commanded_quantity_repair_stage: {
+        Row: {
+          cantitate: number | null
+          data_productie: string | null
+          extern_nr_aviz: string | null
+          id: string
+          numar_comanda: string | null
+          produs_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          cantitate?: number | null
+          data_productie?: string | null
+          extern_nr_aviz?: string | null
+          id: string
+          numar_comanda?: string | null
+          produs_id?: string | null
+        }
+        Update: {
+          cantitate?: number | null
+          data_productie?: string | null
+          extern_nr_aviz?: string | null
+          id?: string
+          numar_comanda?: string | null
+          produs_id?: string | null
+        }
+        Relationships: []
+      }
       crm_automated_alerts: {
         Row: {
           body: string
