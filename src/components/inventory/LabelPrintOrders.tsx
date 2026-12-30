@@ -154,6 +154,7 @@ export default function LabelPrintOrders() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [partial, setPartial] = useState<PartialSelection | null>(null);
   const [changesOpen, setChangesOpen] = useState(false);
+  const [printDetails, setPrintDetails] = useState<LabelPrintOrder[] | null>(null);
   const queryClient = useQueryClient();
   const currentDay = today();
   const requestedDay = searchParams.get('data');
@@ -392,7 +393,7 @@ export default function LabelPrintOrders() {
                       <TableHead className="h-9 text-right">În plus</TableHead>
                       <TableHead className="h-9">Baxare (buc/bax)</TableHead>
                       <TableHead className="h-9 text-right">Nr. baxuri</TableHead>
-                      <TableHead className="h-9">Stare tipărire</TableHead>
+                      <TableHead className="h-9 min-w-44 whitespace-nowrap">Stare tipărire</TableHead>
                       <TableHead className="h-9">Modificare / suplimentare</TableHead>
                     </TableRow>
                   </TableHeader>
@@ -421,9 +422,10 @@ export default function LabelPrintOrders() {
                         <TableCell className={`py-2 text-right tabular-nums ${total.surplus > 0 ? 'font-semibold text-destructive' : ''}`}>{physical.missing ? '—' : labelCountText(physical.surplus)}</TableCell>
                         <TableCell className="py-2 text-muted-foreground">{packaging.sizes.length > 0 ? packaging.sizes.map(size => `${quantity(size)} buc/bax`).join(' · ') : '—'}{packaging.missingSize && <div className="text-xs">Baxare nespecificată{row.orders.length > 1 ? ' la unele magazine' : ''}</div>}</TableCell>
                         <TableCell className="py-2 text-right tabular-nums">{packaging.cases === null ? '—' : `${quantity(packaging.cases)} baxuri`}</TableCell>
-                        <TableCell className="py-2">
-                          <div className="space-y-1">{row.orders.map(order => <div key={order.id}>{row.orders.length > 1 && <span className="text-xs text-muted-foreground">{order.magazin}: </span>}<MarkCell order={order} /></div>)}</div>
-                          {row.orders.some(order => (order.istoric?.length || 0) > 1) && <details className="mt-1 text-xs"><summary>Istoric tipărire</summary>{row.orders.flatMap(order => (order.istoric || []).map((version, index) => <div key={`${order.id}-${version.id || index}`}>{quantity(version.cantitate)} {order.unitate_masura} · {version.eticheta || '—'} · {version.tiparita_la ? `Tipărită ${markedAt(version.tiparita_la)}` : version.cantitate_tiparita ? `Parțial ${quantity(version.cantitate_tiparita)}` : 'Netipărită'}{version.tiparita_de ? ` · ${version.tiparita_de}` : ''}</div>))}</details>}
+                        <TableCell className="min-w-44 whitespace-nowrap py-2">
+                          <button type="button" className="whitespace-nowrap text-xs font-medium underline decoration-dotted underline-offset-4" aria-label={`Detalii tipărire pentru ${row.name}, ${row.label}, ${row.partner}`} onClick={() => setPrintDetails(row.orders)}>
+                            {row.orders.every(order => order.tiparita) ? 'Tipărită' : row.orders.every(order => !order.tiparita && balanceOf(order).tiparite <= 0) ? 'Netipărită' : physical.missing ? 'Parțial' : `Parțial · ${quantity(physical.tiparite)}/${quantity(physical.actual)}`}
+                          </button>
                         </TableCell>
                         <TableCell className={`py-2 ${changed.length ? 'bg-accent text-accent-foreground' : ''}`}>
                           {changed.length ? <div className="space-y-2"><div className="text-xs font-semibold">{delta > 0 ? `Suplimentare +${quantity(delta)}` : delta < 0 ? `Reducere ${quantity(delta)}` : 'Modificare'} {row.orders[0].unitate_masura}</div>
@@ -467,6 +469,18 @@ export default function LabelPrintOrders() {
               })}</TableBody>
             </Table>
           </div>
+          <DialogFooter><DialogClose asChild><Button type="button" variant="outline">Închide</Button></DialogClose></DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!printDetails} onOpenChange={open => { if (!open) setPrintDetails(null); }}>
+        <DialogContent className="max-h-[85vh] max-w-2xl overflow-y-auto">
+          <DialogHeader><DialogTitle>Detalii tipărire</DialogTitle><DialogDescription>Starea pe fiecare magazin, persoana care a tipărit și istoricul păstrat.</DialogDescription></DialogHeader>
+          <div className="space-y-3">{printDetails?.map(order => <div key={order.id} className="space-y-2 rounded-md border p-3">
+            <div className="text-sm font-semibold">{order.magazin} · {order.numar_comanda || '—'} · {order.produs_nume}</div>
+            <MarkCell order={order} />
+            {!!order.istoric?.length && <div className="space-y-1 text-xs"><strong>Istoric tipărire</strong>{order.istoric.map((version, index) => <div key={version.id || index}>{quantity(version.cantitate)} {order.unitate_masura} · {version.eticheta || '—'} · {version.tiparita_la ? `Tipărită ${markedAt(version.tiparita_la)}` : version.cantitate_tiparita ? `Parțial ${quantity(version.cantitate_tiparita)}` : 'Netipărită'}{version.tiparita_de ? ` · ${version.tiparita_de}` : ''}</div>)}</div>}
+          </div>)}</div>
           <DialogFooter><DialogClose asChild><Button type="button" variant="outline">Închide</Button></DialogClose></DialogFooter>
         </DialogContent>
       </Dialog>
