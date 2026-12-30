@@ -2,7 +2,7 @@ import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { z } from 'npm:zod@3.25.76';
 import { LEGACY_URL, LEGACY_ANON } from '../_shared/appData.ts';
-import { canReadFleet, freshGps } from './rules.ts';
+import { canReadFleet, freshGps, truckTrip } from './rules.ts';
 const headers = { ...corsHeaders, 'Access-Control-Allow-Headers': `${corsHeaders['Access-Control-Allow-Headers']}, x-app-token`, 'Content-Type': 'application/json' };
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { headers, status });
 const schema = z.object({ action: z.enum(['fleet', 'route']), inventoryType: z.enum(['materii-prime', 'ambalaje', 'etichete']), plate: z.string().min(2).max(30).optional() });
@@ -47,6 +47,6 @@ Deno.serve(async req => {
     const response = await fetch(`https://router.project-osrm.org/route/v1/driving/${v.Longitude},${v.Latitude};${destination.lon},${destination.lat}?overview=full&geometries=geojson`, { signal: AbortSignal.timeout(15_000) });
     if (!response.ok) return json({ route: null, reason: 'Estimarea traseului nu este disponibilă.' });
     const result = await response.json(), route = result.routes?.[0];
-    return json({ route: route ? { km: route.distance / 1000, minutes: Math.ceil(route.duration / 60), coordinates: route.geometry.coordinates } : null, reason: route ? undefined : 'Nu există traseu rutier disponibil.' });
+    return json({ route: route ? { km: route.distance / 1000, ...truckTrip(route.distance / 1000, route.duration / 60), coordinates: route.geometry.coordinates } : null, reason: route ? undefined : 'Nu există traseu rutier disponibil.' });
   } catch (error) { return json({ error: error instanceof z.ZodError ? 'Date iTrack neașteptate.' : error instanceof Error ? error.message : 'Harta nu este disponibilă.' }, 503); }
 });

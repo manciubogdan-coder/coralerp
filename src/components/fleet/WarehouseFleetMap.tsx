@@ -62,7 +62,8 @@ export default function WarehouseFleetMap() {
     setSelected(v.plate);
     if (v.lat !== null && v.lon !== null) map.current?.setView([v.lat, v.lon], 10);
   }
-  const duration = route.data?.route?.minutes;
+  const trip = route.data?.route;
+  const hm = (m: number) => `${Math.floor(m / 60)} h ${m % 60} min`;
   return <section className="relative isolate w-full min-w-0" aria-label="Hartă camioane LRD">
     <div className="mb-2 flex items-center gap-2">
       <div className="relative min-w-0 flex-1 max-w-xs"><Search className="absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" /><Input className="pl-8" aria-label="Caută mașina" placeholder="Număr mașină" value={search} onChange={e => setSearch(e.target.value)} /></div>
@@ -78,7 +79,7 @@ export default function WarehouseFleetMap() {
         <p className="text-sm">{vehicle.status} · {vehicle.speed} km/h</p>
         <p className="mt-1 text-xs text-muted-foreground">Ultima poziție: {vehicle.updatedAt.replace('T', ' ')}</p>
         <div className="mt-2 border-t border-border pt-2 text-sm">
-          {!vehicle.fresh ? 'GPS neactualizat · timpul de sosire indisponibil' : !query.data?.destination ? 'Sosire la Coral: așteaptă stabilirea porții de descărcare' : route.isFetching ? 'Se calculează traseul până la Coral…' : route.data?.route ? <><strong>{duration !== undefined ? `${Math.floor(duration / 60)} h ${duration % 60} min` : ''} · {Math.round(route.data.route.km)} km</strong><p className="text-xs text-muted-foreground mt-1">Până la sediul Coral · estimare rutieră, fără pauze, vamă sau trafic live; nu confirmă destinația cursei.</p></> : route.error?.message ?? route.data?.reason ?? 'Estimare indisponibilă'}
+          {!vehicle.fresh ? 'GPS neactualizat · timpul de sosire indisponibil' : !query.data?.destination ? 'Sosire la Coral: așteaptă stabilirea porții de descărcare' : route.isFetching ? 'Se calculează traseul până la Coral…' : route.data?.route ? <><strong>{trip ? `${hm(trip.minutes)} · ${Math.round(trip.km)} km` : ''}</strong>{trip && <p className="text-sm">Sosire estimată: {new Date(Date.now() + trip.minutes * 60_000).toLocaleString('ro-RO', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</p>}{trip && <p className="text-xs text-muted-foreground mt-1">Condus {hm(trip.drivingMinutes)} (medie de camion, cel mult 70 km/h){trip.breakMinutes + trip.restMinutes > 0 ? ` + pauze ${hm(trip.breakMinutes)}${trip.restMinutes ? ` + odihnă ${hm(trip.restMinutes)}` : ''}` : ''}.</p>}<p className="text-xs text-muted-foreground mt-1">Până la sediul Coral · un șofer odihnit la plecare, fără vamă, încărcări sau trafic live; nu confirmă destinația cursei.</p></> : route.error?.message ?? route.data?.reason ?? 'Estimare indisponibilă'}
         </div>
       </div>}
     </div>
