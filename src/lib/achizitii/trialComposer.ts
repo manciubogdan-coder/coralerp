@@ -139,15 +139,13 @@ export interface TrialWeekOptions extends NonNullable<Parameters<typeof trialPla
   firstOpen?: string;
   /** Days without production: no consumption projected. */
   idleDays?: string[];
-  /** Arrival days the buyer ruled out (no loading the day before); real orders still count. */
-  skip?: string[];
 }
 export function trialWeek(input: OriginRow[],today:string,from:string,options:TrialWeekOptions={}): TrialDay[] {
   const target=options.target||26, end=addDays(from,6), firstOpen=options.firstOpen||addDays(today,2);
   const rows=options.idleDays?.length?input.map(r=>({...r,idleDays:options.idleDays})):input;
   const all:string[]=[]; for(let d=addDays(today,1);d<=addDays(end,3);d=addDays(d,1))all.push(d);
   const own=new Map(all.map(d=>{const e=existingLoad(rows,d,options);return [d,e.pallets>EPS||e.unknown.size>0] as const;}));
-  const base=all.filter(d=>own.get(d)||(!options.skip?.includes(d)&&(options.country!=='Italia'||isArrivalDay(d))));
+  const base=all.filter(d=>own.get(d)||options.country!=='Italia'||isArrivalDay(d));
   const closed=new Set<string>(), forced=new Set<string>(), merged=new Map<string,{to:string;pallets:number}>();
   const run=(stopAfter?:string)=>{
     const working=rows.map(r=>({...r,orderedPerDate:{...r.orderedPerDate},orderLines:[...(r.orderLines||[])]}));

@@ -139,10 +139,4 @@ describe('trial plan around holidays and the order deadline', () => {
     expect(w[2].plan.lines[0].pastShortage).toBe(0);
     expect(w[2].plan.lines[0].quantity).toBeGreaterThan(0);
   });
-  it('runs no truck on a day the buyer ruled out and brings the goods on another truck', () => {
-    const w=trialWeek([r()],t,'2027-01-01',{firstOpen:'2027-01-03',skip:['2027-01-03']});
-    expect(w[2].status).toBe('noload');
-    expect(w[2].plan.pallets).toBe(0);
-    expect(w.find(d=>d.plan.lines.some(l=>l.quantity>0))?.day).toBe('2027-01-04');
-  });
 });
