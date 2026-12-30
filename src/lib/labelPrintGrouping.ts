@@ -1,5 +1,27 @@
 import { labelPartner, type LabelPrintOrder, type LabelPrintPartnerGroup } from '../../supabase/functions/_shared/labelPrintRules';
 import { labelKind } from '../../supabase/functions/_shared/labelPhysicalQuantity';
+import { physicalLabelCount } from '../../supabase/functions/_shared/labelPhysicalQuantity';
+import { packagingUnits } from '../../supabase/functions/_shared/packagingRules';
+
+/** Separate the case size from the case count, including legacy total-only values. */
+export function labelPackagingDisplay(orders: LabelPrintOrder[]) {
+  const sizes = orders.map(order => {
+    const units = packagingUnits(order.baxare);
+    if (units) return units.split('+').reduce((sum, value) => sum + Number(value), 0);
+    const ratio = Number(order.etichete_per_bucata);
+    return labelKind(order) === 'bax' && ratio > 0 && ratio <= 1 ? 1 / ratio : null;
+  });
+  const counts = orders.map(order => physicalLabelCount({ ...order, tip_eticheta: 'bax' }));
+  return {
+    sizes: [...new Set(sizes.filter((size): size is number => size !== null))],
+    missingSize: sizes.some(size => size === null),
+    cases: counts.some(count => count === null) ? null : counts.reduce((sum, count) => sum + count!, 0),
+  };
+}
+
+export function visibleLabelOrders(orders: LabelPrintOrder[], hideHoreca: boolean) {
+  return hideHoreca ? orders.filter(order => !String(order.horeca_group || '').trim() && !/^HoReCa\s*·/i.test(order.partener || '')) : orders;
+}
 
 export type LabelKindGroup = LabelPrintPartnerGroup & { kind: 'produs' | 'bax' };
 

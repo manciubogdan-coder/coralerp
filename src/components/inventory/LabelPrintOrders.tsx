@@ -14,7 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { fetchLabelPrintOrders, setLabelPrinted } from '@/lib/etichetePrintApi';
 import { coveredQuantityForLabels, physicalLabelCount, physicalLabelBalance, physicalLabelSubtotal, physicalLabelSubtotalByKind, labelKind, hasLabelsToPrint } from '../../../supabase/functions/_shared/labelPhysicalQuantity';
-import { groupPrintOrdersByLabel, labelPartnerDisplayRows } from '@/lib/labelPrintGrouping';
+import { groupPrintOrdersByLabel, labelPartnerDisplayRows, labelPackagingDisplay, visibleLabelOrders } from '@/lib/labelPrintGrouping';
 import { groupLabelPartners, labelDailyReport, labelDisplayRows, labelPartner, labelPrintSummary, labelPrintedQuantity, labelQuantityBalance, type LabelPrintOrder } from '../../../supabase/functions/_shared/labelPrintRules';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -223,23 +223,25 @@ export default function LabelPrintOrders() {
   };
 
   const orders = data?.orders ?? [];
+  const hideHoreca = searchParams.get('etichete_ascunde_horeca') === '1';
+  const visibleOrders = useMemo(() => visibleLabelOrders(orders, hideHoreca), [orders, hideHoreca]);
   const partnerFilter = searchParams.get('etichete_partener') || 'all';
   const labelFilter = searchParams.get('etichete_eticheta') || 'all';
   const search = searchParams.get('etichete_cautare') || '';
-  const partnerOptions = useMemo(() => [...new Set(orders.map(orderPartner))].sort((a, b) => a.localeCompare(b, 'ro')), [orders]);
-  const labelOptions = useMemo(() => [...new Set(orders.map(order => String(order.eticheta || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ro')), [orders]);
-  const filteredOrders = useMemo(() => orders.filter(order => {
+  const partnerOptions = useMemo(() => [...new Set(visibleOrders.map(orderPartner))].sort((a, b) => a.localeCompare(b, 'ro')), [visibleOrders]);
+  const labelOptions = useMemo(() => [...new Set(visibleOrders.map(order => String(order.eticheta || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ro')), [visibleOrders]);
+  const filteredOrders = useMemo(() => visibleOrders.filter(order => {
     if (partnerFilter !== 'all' && orderPartner(order) !== partnerFilter) return false;
     if (labelFilter !== 'all' && String(order.eticheta || '') !== labelFilter) return false;
     if (!search.trim()) return true;
     const needle = searchText(search.trim());
     return searchText([orderPartner(order), order.magazin, order.produs_nume, order.eticheta, order.numar_comanda].join(' ')).includes(needle);
-  }), [orders, partnerFilter, labelFilter, search]);
+  }), [visibleOrders, partnerFilter, labelFilter, search]);
   const byLabel = searchParams.get('etichete_grupare') === 'eticheta';
   const groups = useMemo(() => byLabel ? groupPrintOrdersByLabel(filteredOrders) : groupLabelPartners(filteredOrders), [filteredOrders, byLabel]);
   const summary = labelPrintSummary(filteredOrders.map(order => ({ tiparita: physicalLabelBalance(order)?.ramase === 0 })));
-  const report = labelDailyReport(orders);
-  const changedOrders = orders.filter(order => order.modificare);
+  const report = labelDailyReport(visibleOrders);
+  const changedOrders = visibleOrders.filter(order => order.modificare);
   const physicalTotal = physicalLabelSubtotal(filteredOrders);
   const kindTotal = physicalLabelSubtotalByKind(filteredOrders);
   const showReport = searchParams.get('etichete_view') === 'raport';
@@ -309,12 +311,14 @@ export default function LabelPrintOrders() {
         <Button aria-pressed={!showReport && !byLabel} variant={!showReport && !byLabel ? 'default' : 'outline'} onClick={() => setSearchParams(previous => { const next = new URLSearchParams(previous); next.delete('etichete_view'); next.delete('etichete_grupare'); return next; }, { replace: true })}>Comenzi pe parteneri</Button>
         <Button aria-pressed={!showReport && byLabel} variant={!showReport && byLabel ? 'default' : 'outline'} onClick={() => setSearchParams(previous => { const next = new URLSearchParams(previous); next.delete('etichete_view'); next.set('etichete_grupare', 'eticheta'); return next; }, { replace: true })}>Comenzi pe tip de etichetă</Button>
         <Button variant={showReport ? 'default' : 'outline'} onClick={() => setParam('etichete_view', 'raport')}>Raport zilnic etichete</Button>
+        <Button aria-pressed={hideHoreca} variant={hideHoreca ? 'default' : 'outline'} onClick={() => setParam('etichete_ascunde_horeca', hideHoreca ? null : '1')}>{hideHoreca ? 'Arată HoReCa' : 'Ascunde HoReCa'}</Button>
       </div>
+      {hideHoreca && <p className="text-xs text-muted-foreground">HoReCa este ascunsă din listă, alertă și totalurile afișate, inclusiv din raportul zilnic. Comenzile și tipăririle rămân păstrate.</p>}
 
       {showReport && !isLoading && !isError && <section className="space-y-3 rounded-lg border bg-card p-3">
         <h3 className="font-semibold">Raport zilnic etichete · {day}</h3>
         <p className="text-xs text-muted-foreground">Pentru comenzile din data producției aleasă, indiferent de ziua tipăririi. Tipărite = cantitățile confirmate integral sau parțial, inclusiv suplimentările, fără a număra din nou comanda întreagă. Surplus = tipărite care nu mai corespund necesarului actual, inclusiv etichete schimbate. Nu reprezintă o măsurătoare a imprimantei.</p>
-        <Table aria-label="Raport număr etichete"><TableHeader><TableRow><TableHead>Etichetă</TableHead><TableHead>Tip</TableHead><TableHead>Necesare</TableHead><TableHead>Tipărite</TableHead><TableHead>De tipărit</TableHead><TableHead>În plus</TableHead></TableRow></TableHeader><TableBody>{groupPrintOrdersByLabel(orders).map(group => { const t = physicalLabelSubtotal(group.orders); return <TableRow key={`${group.kind}:${group.partner}`}><TableCell>{group.partner}</TableCell><TableCell><KindBadge kind={group.kind} /></TableCell><TableCell>{t.missing ? 'Incomplet' : labelCountText(t.actual)}</TableCell><TableCell>{labelCountText(t.tiparite)}</TableCell><TableCell>{labelCountText(t.ramase)}</TableCell><TableCell>{labelCountText(t.surplus)}</TableCell></TableRow>; })}</TableBody></Table>
+        <Table aria-label="Raport număr etichete"><TableHeader><TableRow><TableHead>Etichetă</TableHead><TableHead>Tip</TableHead><TableHead>Necesare</TableHead><TableHead>Tipărite</TableHead><TableHead>De tipărit</TableHead><TableHead>În plus</TableHead></TableRow></TableHeader><TableBody>{groupPrintOrdersByLabel(visibleOrders).map(group => { const t = physicalLabelSubtotal(group.orders); return <TableRow key={`${group.kind}:${group.partner}`}><TableCell>{group.partner}</TableCell><TableCell><KindBadge kind={group.kind} /></TableCell><TableCell>{t.missing ? 'Incomplet' : labelCountText(t.actual)}</TableCell><TableCell>{labelCountText(t.tiparite)}</TableCell><TableCell>{labelCountText(t.ramase)}</TableCell><TableCell>{labelCountText(t.surplus)}</TableCell></TableRow>; })}</TableBody></Table>
         <p className="text-xs text-muted-foreground">Mai jos: cantități de comandă acoperite, nu etichete. Bucățile și kg sunt separate. Pentru comenzile în kg, raportul arată cantitatea acoperită, nu numărul fizic de etichete.</p>
         <Table>
           <TableHeader><TableRow><TableHead>UM</TableHead><TableHead className="text-right">Tipărite</TableHead><TableHead className="text-right">Comanda actuală</TableHead><TableHead className="text-right">Utilizabile</TableHead><TableHead className="text-right">Scoase din comandă</TableHead><TableHead className="text-right">În plus</TableHead><TableHead className="text-right">De tipărit</TableHead></TableRow></TableHeader>
@@ -386,7 +390,8 @@ export default function LabelPrintOrders() {
                       <TableHead className="h-9 text-right">Tipărite</TableHead>
                       <TableHead className="h-9 text-right">Scoase din comandă</TableHead>
                       <TableHead className="h-9 text-right">În plus</TableHead>
-                      <TableHead className="h-9">Baxare</TableHead>
+                      <TableHead className="h-9">Baxare (buc/bax)</TableHead>
+                      <TableHead className="h-9 text-right">Nr. baxuri</TableHead>
                       <TableHead className="h-9">Stare tipărire</TableHead>
                       <TableHead className="h-9">Modificare / suplimentare</TableHead>
                     </TableRow>
@@ -399,7 +404,7 @@ export default function LabelPrintOrders() {
                       const total = labelDailyReport(row.orders)[0];
                       const physical = physicalLabelSubtotal(row.orders);
                       const remaining = physical.ramase;
-                      const baxare = [...new Set(row.orders.map(order => order.baxare || '').filter(Boolean))];
+                      const packaging = labelPackagingDisplay(row.orders);
                       return <TableRow key={row.key} className={changed.length ? 'bg-accent/50' : row.orders.every(order => order.tiparita) ? 'bg-primary/5' : undefined}>
                         <TableCell className="py-2"><div className="flex flex-col items-start gap-1">{renderCheck(row.orders)}{renderPartial(row.orders)}</div></TableCell>
                         {byLabel && <TableCell className="py-2 font-semibold">{row.partner}</TableCell>}
@@ -414,7 +419,8 @@ export default function LabelPrintOrders() {
                         <TableCell className="py-2 text-right tabular-nums">{physical.missing ? '—' : labelCountText(physical.tiparite)}</TableCell>
                         <TableCell className="py-2 text-right tabular-nums">{physical.missing ? '—' : labelCountText(row.orders.reduce((sum, order) => sum + (physicalLabelBalance(order)?.scoase ?? 0), 0))}</TableCell>
                         <TableCell className={`py-2 text-right tabular-nums ${total.surplus > 0 ? 'font-semibold text-destructive' : ''}`}>{physical.missing ? '—' : labelCountText(physical.surplus)}</TableCell>
-                        <TableCell className="py-2 text-muted-foreground">{baxare.length === 1 ? (/BAX/i.test(baxare[0]) ? baxare[0] : `${baxare[0]} buc/bax`) : 'Vezi magazinele'}</TableCell>
+                        <TableCell className="py-2 text-muted-foreground">{packaging.sizes.length > 0 ? packaging.sizes.map(size => `${quantity(size)} buc/bax`).join(' · ') : '—'}{packaging.missingSize && <div className="text-xs">Baxare nespecificată{row.orders.length > 1 ? ' la unele magazine' : ''}</div>}</TableCell>
+                        <TableCell className="py-2 text-right tabular-nums">{packaging.cases === null ? '—' : `${quantity(packaging.cases)} baxuri`}</TableCell>
                         <TableCell className="py-2">
                           <div className="space-y-1">{row.orders.map(order => <div key={order.id}>{row.orders.length > 1 && <span className="text-xs text-muted-foreground">{order.magazin}: </span>}<MarkCell order={order} /></div>)}</div>
                           {row.orders.some(order => (order.istoric?.length || 0) > 1) && <details className="mt-1 text-xs"><summary>Istoric tipărire</summary>{row.orders.flatMap(order => (order.istoric || []).map((version, index) => <div key={`${order.id}-${version.id || index}`}>{quantity(version.cantitate)} {order.unitate_masura} · {version.eticheta || '—'} · {version.tiparita_la ? `Tipărită ${markedAt(version.tiparita_la)}` : version.cantitate_tiparita ? `Parțial ${quantity(version.cantitate_tiparita)}` : 'Netipărită'}{version.tiparita_de ? ` · ${version.tiparita_de}` : ''}</div>))}</details>}

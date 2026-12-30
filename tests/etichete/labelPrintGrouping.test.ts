@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { groupPrintOrdersByLabel, labelPartnerDisplayRows } from '../../src/lib/labelPrintGrouping';
+import { groupPrintOrdersByLabel, labelPartnerDisplayRows, labelPackagingDisplay, visibleLabelOrders } from '../../src/lib/labelPrintGrouping';
 import { labelDisplayRows } from '../../supabase/functions/_shared/labelPrintRules';
 
 test('groups the same label across partners without changing original marks or mixing units', () => {
@@ -30,4 +30,21 @@ test('label view exposes the central partner and keeps its quantities and marks 
   const partners = labelPartnerDisplayRows(groupPrintOrdersByLabel(rows)[0].orders);
   expect(partners.map(([partner, orders]) => [partner, labelDisplayRows(orders, true)[0].quantity])).toEqual([['LIDL', 300], ['METRO RO', 50]]);
   expect(partners[0][1].map(row => row.comanda_id)).toEqual(['1', '3']);
+});
+
+test('case size and case count stay separate for modern and legacy packaging', () => {
+  const base = { id: '1', magazin: 'SELGROS', produs_nume: 'Menta', numar_comanda: '1', status: 'pending', data_productie: '2026-12-31', tiparita: false, unitate_masura: 'buc', cantitate: 200 };
+  expect(labelPackagingDisplay([{ ...base, baxare: '4' }])).toEqual({ sizes: [4], missingSize: false, cases: 50 });
+  expect(labelPackagingDisplay([{ ...base, baxare: '50 BAX' }])).toEqual({ sizes: [], missingSize: true, cases: 50 });
+  expect(labelPackagingDisplay([{ ...base, baxare: '50 BAX', tip_eticheta: 'bax', etichete_per_bucata: 0.25 }])).toEqual({ sizes: [4], missingSize: false, cases: 50 });
+  expect(labelPackagingDisplay([{ ...base, cantitate: 201, baxare: '4' }, { ...base, id: '2', cantitate: 20, baxare: '6' }])).toEqual({ sizes: [4, 6], missingSize: false, cases: 55 });
+  expect(labelPackagingDisplay([{ ...base, baxare: null }]).cases).toBeNull();
+});
+
+test('hide HoReCa excludes assigned groups without changing orders or print marks', () => {
+  const base = { magazin: 'CLIENT', produs_nume: 'Menta', numar_comanda: '1', status: 'pending', data_productie: '2026-12-31', tiparita: true, cantitate: 20 };
+  const rows = [{ ...base, id: '1', horeca_group: 'Mircea' }, { ...base, id: '2', horeca_group: 'Caterin' }, { ...base, id: '3', partener: 'HoReCa · Alt grup' }, { ...base, id: '4', partener: 'SELGROS', horeca_group: ' ' }];
+  expect(visibleLabelOrders(rows, true)).toEqual([rows[3]]);
+  expect(visibleLabelOrders(rows, false)).toBe(rows);
+  expect(rows.every(row => row.tiparita)).toBe(true);
 });
