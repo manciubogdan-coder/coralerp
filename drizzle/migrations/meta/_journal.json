@@ -449,6 +449,13 @@
       "when": 1798619421055,
       "tag": "0063_productie_comenzi_comandat",
       "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1798620455031,
+      "tag": "0064_protect_commanded_quantities",
+      "breakpoints": true
     }
   ]
 }

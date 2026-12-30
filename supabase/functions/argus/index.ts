@@ -876,6 +876,22 @@ Deno.serve(async (req) => {
         try { return json(await saveTruckLoad(c.cloud, await req.json(), auth.user.email ?? userId)); }
         catch (e) { return json({ error: (e as Error).message }, 400); }
       }
+      case 'order_commanded': {
+        if (req.method !== 'POST') return json({ error: 'Metodă invalidă.' }, 405);
+        const body = await req.json().catch(() => ({}));
+        const validDay = (v: unknown) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(new Date(v).getTime());
+        if (!validDay(body.from) || !validDay(body.to) || body.from > body.to) return json({ error: 'Interval invalid.' }, 400);
+        const rows: any[] = [];
+        for (let off = 0; ; ) {
+          const { data, error } = await c.cloud.from('productie_comenzi_comandat')
+            .select('comanda_id,cantitate_comandata').gte('data_productie', body.from).lte('data_productie', body.to)
+            .order('comanda_id').range(off, off + 999);
+          if (error) return json({ error: error.message }, 500);
+          if (!data?.length) break;
+          rows.push(...data); off += data.length;
+        }
+        return json({ rows });
+      }
       case 'order_decisions': {
         if (req.method !== 'POST') return json({ error: 'Metodă invalidă.' }, 405);
         try { return json(await listOrderDecisions(c.cloud, await req.json())); }

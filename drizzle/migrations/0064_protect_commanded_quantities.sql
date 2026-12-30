@@ -1,0 +1,1 @@
+REVOKE ALL ON public.productie_comenzi_comandat FROM anon, authenticated; DROP POLICY "Commanded quantities readable like the production catalog" ON public.productie_comenzi_comandat; CREATE INDEX productie_comenzi_comandat_day_idx ON public.productie_comenzi_comandat(data_productie,comanda_id);

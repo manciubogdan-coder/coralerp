@@ -581,6 +581,13 @@ Deno.serve(async (req) => {
         const existing = existingByKey.get(externKey);
         if (existing && absorbed.has(String(existing.id))) { skipped++; continue; }
 
+        // Retain ordered quantity even when accepted is zero; never change the production plan.
+        if (existing) {
+          const ordered = commandedRow({ id: existing.id, numar: aviz.nr_aviz, produs: produsId, day: dataOnly,
+            comandata: cantitateComandata, acceptata });
+          if (ordered) commandedRows.set(ordered.comanda_id, ordered);
+        }
+
         // Skip retururi (cantitate <= 0)
         if (cantitate <= 0) {
           if (existing && !isErpCancellationApplied(existing)) {

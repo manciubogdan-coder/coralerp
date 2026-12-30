@@ -20,8 +20,8 @@ export function commandedRow(input: {
 }): CommandedRow | null {
   const id = input.id == null ? '' : String(input.id);
   const comandata = Number(input.comandata);
-  if (!id || !Number.isFinite(comandata) || comandata <= 0) return null;
-  const acceptata = Number(input.acceptata);
+  if (!id || !Number.isFinite(comandata) || comandata < 0) return null;
+  const acceptata = input.acceptata == null ? NaN : Number(input.acceptata);
   return {
     comanda_id: id,
     numar_comanda: input.numar == null ? null : String(input.numar),

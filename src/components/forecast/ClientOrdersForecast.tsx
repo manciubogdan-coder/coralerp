@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { supabaseCloud } from "@/integrations/supabase/cloudClient";
+import { argusFetch } from "@/lib/argusApi";
 import { toast } from "@/hooks/use-custom-toast";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -129,7 +129,7 @@ const toKg = (q: number, u?: string) => {
   }
 };
 
-const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "", onRows, historyFrom }) => {
+const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "", onRows, historyFrom: reviewHistoryFrom }) => {
   const [editingPurchaseOrder, setEditingPurchaseOrder] = useState<PurchaseOrderSelection | null>(null);
   const [mode, setMode] = useState<"live" | "istoric">("live");
   const [preset, setPreset] = useState<string>("7");
@@ -154,7 +154,7 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
   const weekly = inventoryType !== "materii-prime";
   const [view, setView] = useState<"total" | "weekday" | "proiectie">(weekly ? "proiectie" : "weekday");
   // Perioada de proiecție (viitor) — independentă de perioada de referință
-  const [projFrom, setProjFrom] = useState<Date>(() => startOfDay(historyFrom ? new Date(`${historyFrom}T12:00:00`) : new Date()));
+  const [projFrom, setProjFrom] = useState<Date>(() => startOfDay(reviewHistoryFrom ? new Date(`${reviewHistoryFrom}T12:00:00`) : new Date()));
   const [projTo, setProjTo] = useState<Date>(startOfDay(addDays(new Date(), weekly ? 27 : 6)));
   // Grupe minimizate în tabel
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
@@ -322,24 +322,23 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
       const futOrders = await fetchAll(() =>
         supabase
           .from("productie_comenzi")
-          .select("id, produs_id, cantitate, data_productie, status, magazin, tip_comanda")
+          .select("id, produs_id, cantitate, data_productie, status, magazin, tip_comanda, sursa")
           .gte("data_productie", futFrom)
           .lte("data_productie", futTo)
           .order("id")
       );
-      // Necesarul din comenzi se calculează după cantitatea comandată în Senior, nu după cea acceptată.
-      // Comenzile importate înainte ca aplicația să o salveze rămân pe cantitatea planificată.
+      // Only the order-check report changes basis; operational projections retain accepted quantities.
       let commanded = new Map<string, number>();
-      try {
-        const commandedRows = await readPages(() => supabaseCloud.from('productie_comenzi_comandat')
-          .select('comanda_id, cantitate_comandata')
-          .gte('data_productie', futFrom).lte('data_productie', futTo).order('comanda_id'));
-        commanded = commandedQuantityMap(commandedRows);
-      } catch (_) { /* fără comandat: coloana rămâne pe cantitatea planificată */ }
+      if (reviewHistoryFrom) {
+        const response = await argusFetch<{ rows: any[] }>('order_commanded', {}, { from: futFrom, to: futTo });
+        commanded = commandedQuantityMap(response.rows);
+        const missing = futOrders.filter(o => o.sursa === 'senior-erp' && Number(o.cantitate) > 0 && !commanded.has(String(o.id)));
+        if (missing.length) toast({ title: 'Necesar comenzi incomplet', description: `${missing.length} linii nu au încă o cantitate comandată verificată în Senior. Nu sunt înlocuite cu acceptatul.`, variant: 'destructive' });
+      }
       const futNeed = new Map<string, Record<string, number>>();
       const plannedByName: Record<string, ConsumptionSource[]> = {};
       const datesWithOrders = new Set<string>();
-      effectiveOrderQuantities(commandedOrderQuantities(futOrders as any[], commanded)).forEach(({ order: o, quantity, advance }: any) => {
+      effectiveOrderQuantities(reviewHistoryFrom ? commandedOrderQuantities(futOrders as any[], commanded) : futOrders).forEach(({ order: o, quantity, advance }: any) => {
         const dk = String(o.data_productie).slice(0, 10);
         datesWithOrders.add(dk);
         const recipe = recipeByProduct.get(o.produs_id);
