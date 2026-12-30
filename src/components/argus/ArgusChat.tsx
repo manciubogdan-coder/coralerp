@@ -163,8 +163,8 @@ function ChatWindow({ threadId, initial, onSaved, backgroundPending, serverWork,
   const { messages, sendMessage, status, stop, error, regenerate, clearError } = useChat({ id: threadId, messages: initial, transport, onFinish: ({ message, isAbort, isError, isDisconnect }) => {
     // A long analysis keeps running on the server; the watcher reloads the thread when the full answer is saved.
     if ((message.metadata as any)?.argusRun) markPending(threadId, 'Analiză lungă');
-    // A refusal from the server (credits, invalid message) is final; only a dropped link leaves the server working.
-    else if (!isAbort && !isDisconnect) clearPending(threadId);
+    // A dropped link is reported as an error on some browsers; refusals are cleared by the error effect below.
+    else if (!isAbort && !isError && !isDisconnect) clearPending(threadId);
     onSaved();
     if (mode === 'future' && !isAbort && !isError && !isDisconnect && !(message.metadata as any)?.failed) {
       const answer = message.parts.filter(p => p.type === 'text').map(p => p.type === 'text' ? p.text : '').join('\n');

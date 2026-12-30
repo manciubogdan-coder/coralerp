@@ -131,6 +131,17 @@ function skillAi(): SkillAi {
   };
 }
 
+/** Keeps the nightly learning job in step with the owner's switches; a failure here never blocks the page. */
+async function ensureSkillsSchedule(cloud: any) {
+  const secret = Deno.env.get("ARGUS_SKILLS_JOB_SECRET");
+  if (!secret) return;
+  try {
+    const { data } = await cloud.from("argus_skill_settings").select("auto_learn,auto_online").eq("id", true).maybeSingle();
+    const { error } = await cloud.rpc("argus_skills_ensure_schedule", { p_url: `${Deno.env.get("SUPABASE_URL")}/functions/v1/argus?action=skills_cron`, p_secret: secret, p_enabled: !!(data?.auto_learn || data?.auto_online) });
+    if (error) console.error("argus skills schedule", error.message);
+  } catch (e) { console.error("argus skills schedule", e); }
+}
+
 /** Heartbeat of a running answer: the page shows the step and knows the server is still working. */
 /** Keeps the heartbeat fresh while one long step (a slow read or a long answer) is running; returns the stop function. */
 function keepWorking(cloud: any, threadId: string) {
@@ -659,11 +670,6 @@ async function handleCron() {
   } finally {
     await c.cloud.from("argus_job_state").update({ locked_until: null }).eq("job", "agents");
   }
-  // Skill learning runs as its own server run, so slow agents cannot starve it.
-  const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-  if (key) await fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/argus?action=skills_cron`, {
-    method: "POST", headers: { "content-type": "application/json", "x-argus-continue": key, apikey: Deno.env.get("SUPABASE_ANON_KEY") ?? "", Authorization: `Bearer ${Deno.env.get("SUPABASE_ANON_KEY") ?? ""}` }, body: "{}",
-  }).then((r) => r.text(), (e) => console.error("argus skills cron trigger", e));
   return json({ ran });
 }
 
@@ -674,8 +680,9 @@ Deno.serve(async (req) => {
     const action = url.searchParams.get("action") ?? "";
     if (action === "cron_agents") return await handleCron();
     if (action === "skills_cron") {
-      const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-      if (!key || req.headers.get("x-argus-continue") !== key) return json({ error: "Neautorizat" }, 401);
+      // Its own nightly schedule sends this secret; no other caller can start unattended learning.
+      const secret = Deno.env.get("ARGUS_SKILLS_JOB_SECRET");
+      if (!secret || req.headers.get("x-argus-skills-job") !== secret) return json({ error: "Neautorizat" }, 401);
       const job = skillsCron(makeClients(LEGACY_ANON), skillAi()).then((r) => console.log("argus skills cron", JSON.stringify(r)), (e) => console.error("argus skills cron", e));
       const rt = (globalThis as any).EdgeRuntime;
       if (rt?.waitUntil) { rt.waitUntil(job); return json({ accepted: true }, 202); }
@@ -711,7 +718,11 @@ Deno.serve(async (req) => {
     if (action.startsWith("agents_") || action.startsWith("agent_") || action === "live_save") return await handleAgents(action, url, req, c, userId, auth.user.email);
     if (action.startsWith("packaging_")) return await handlePackaging(action, url, req, c);
     if (action.startsWith("skills_")) {
-      try { const r = await handleSkills(action, req, c, auth.user.email ?? "", skillAi()); return json(r.body, r.status ?? 200); }
+      try {
+        const r = await handleSkills(action, req, c, auth.user.email ?? "", skillAi());
+        if (action === "skills_list" || action === "skills_settings") await ensureSkillsSchedule(c.cloud);
+        return json(r.body, r.status ?? 200);
+      }
       catch (e) { return json({ error: friendlyError(e) }, (e as any)?.statusCode === 402 ? 402 : 400); }
     }
 

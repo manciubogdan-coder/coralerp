@@ -3777,6 +3777,10 @@ export type Database = {
     }
     Functions: {
       argus_skill_used: { Args: { p_id: string }; Returns: undefined }
+      argus_skills_ensure_schedule: {
+        Args: { p_enabled: boolean; p_secret: string; p_url: string }
+        Returns: boolean
+      }
       ceo_ai_ensure_schedule: {
         Args: { p_secret: string; p_url: string }
         Returns: boolean
