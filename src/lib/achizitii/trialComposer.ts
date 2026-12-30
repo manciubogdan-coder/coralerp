@@ -106,6 +106,28 @@ export function trialPlan(rows: (RadarRow & PalletSupplierRow)[], today: string,
     unknown: [...new Set([...unknownExisting,...lines.filter(l => l.quantity > 0 && !l.per).map(l => l.row.name)])] };
 }
 
+/**
+ * Future days on which the factory does not produce: no client order at all on that day while the days before and
+ * right after have orders (1 January, Christmas). The weekday average would otherwise invent a full day of consumption.
+ * Only gaps of one or two days count: a longer run without orders is just a period nobody has ordered for yet.
+ */
+export function idleProductionDays(rows: { perDate?: Record<string, number>; commandedDemand?: Record<string, number> }[], today: string, until: string) {
+  const busy=new Set<string>();
+  rows.forEach(r=>[r.perDate,r.commandedDemand].forEach(m=>Object.entries(m||{}).forEach(([d,q])=>{ if(q>0)busy.add(d); })));
+  const out:string[]=[], has=(d:string)=>d===today||busy.has(d);
+  for(let d=addDays(today,1); d<=until; d=addDays(d,1)) {
+    if(has(d)||!has(addDays(d,-1))) continue;
+    // Gap of one or two empty days with ordered days on both sides.
+    const len=has(addDays(d,1))?1:has(addDays(d,2))?2:0;
+    for(let k=0;k<len;k++) if(addDays(d,k)<=until) out.push(addDays(d,k));
+  }
+  return out;
+}
+/** First arrival that can still be ordered: order day + advance days before loading + transit (after the cutoff, one day later). */
+export function firstOpenArrival(today: string, nowTime: string, rule: { advanceDays: number; transitDays: number; cutoff: string }) {
+  return addDays(today, rule.advanceDays + rule.transitDays + (nowTime > rule.cutoff ? 1 : 0));
+}
+
 export type TrialStatus = 'run' | 'under' | 'none' | 'merged' | 'closed' | 'noload';
 export interface TrialDay { day: string; plan: TrialPlan; trucks: number; status: TrialStatus;
   /** Urgent pallets that ride on an earlier truck instead of running this one. */
@@ -116,15 +138,24 @@ const blank = (target: number): TrialPlan => ({ lines: [], days: 0, pallets: 0, 
 
 /**
  * Successive trucks with the purchasing rules: Italy loads Mon–Sat (no Monday arrival unless really ordered),
- * trucks arriving today/tomorrow are closed, a truck runs only for urgent goods and is then filled towards 26
+ * trucks arriving before the first day that can still be ordered are closed, idle production days consume nothing, a truck runs only for urgent goods and is then filled towards 26
  * pallets with the need of the next days; urgent goods under 3 pallets or a truck under the 22 minimum ride on
  * the previous truck when it has room (≤26.5) and the goods would not be too old; otherwise it is shown under minimum.
  */
-export function trialWeek(rows: OriginRow[],today:string,from:string,options:Parameters<typeof trialPlan>[3]={}): TrialDay[] {
-  const target=options.target||26, end=addDays(from,6), firstOpen=addDays(today,2);
+export interface TrialWeekOptions extends NonNullable<Parameters<typeof trialPlan>[3]> {
+  /** First arrival that can still be ordered (default: the day after tomorrow). */
+  firstOpen?: string;
+  /** Days without production: no consumption projected. */
+  idleDays?: string[];
+  /** Arrival days the buyer ruled out (no loading the day before); real orders still count. */
+  skip?: string[];
+}
+export function trialWeek(input: OriginRow[],today:string,from:string,options:TrialWeekOptions={}): TrialDay[] {
+  const target=options.target||26, end=addDays(from,6), firstOpen=options.firstOpen||addDays(today,2);
+  const rows=options.idleDays?.length?input.map(r=>({...r,idleDays:options.idleDays})):input;
   const all:string[]=[]; for(let d=addDays(today,1);d<=addDays(end,3);d=addDays(d,1))all.push(d);
   const own=new Map(all.map(d=>{const e=existingLoad(rows,d,options);return [d,e.pallets>EPS||e.unknown.size>0] as const;}));
-  const base=all.filter(d=>options.country!=='Italia'||isArrivalDay(d)||own.get(d));
+  const base=all.filter(d=>own.get(d)||(!options.skip?.includes(d)&&(options.country!=='Italia'||isArrivalDay(d))));
   const closed=new Set<string>(), forced=new Set<string>(), merged=new Map<string,{to:string;pallets:number}>();
   const run=(stopAfter?:string)=>{
     const working=rows.map(r=>({...r,orderedPerDate:{...r.orderedPerDate},orderLines:[...(r.orderLines||[])]}));
@@ -173,7 +204,7 @@ export function trialWeek(rows: OriginRow[],today:string,from:string,options:Par
   for(let d=from;d<=end;d=addDays(d,1)) {
     const plan=plans.get(d), m=merged.get(d);
     if(!base.includes(d)) week.push({day:d,plan:blank(target),trucks:0,status:'noload'});
-    else if(!plan) week.push({day:d,plan:blank(target),trucks:0,status:m?'merged':'none',mergedInto:m?.to,moved:m?.pallets});
+    else if(!plan) week.push({day:d,plan:blank(target),trucks:0,status:d<firstOpen?'closed':m?'merged':'none',mergedInto:m?.to,moved:m?.pallets});
     else week.push({day:d,plan,trucks:trucksOf(plan.pallets),
       status:d<firstOpen?'closed':plan.pallets<=EPS?'none':plan.pallets<TRUCK_MIN-EPS?'under':'run'});
   }

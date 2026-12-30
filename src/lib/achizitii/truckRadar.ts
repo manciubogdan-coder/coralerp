@@ -18,6 +18,8 @@ export interface RadarRow {
   leadTime?: number;
   /** Product range from the forecast (Salate, Aromate, Folii, ...). */
   group?: string;
+  /** Future days without production (set only by the trial truck plan): no consumption is projected on them. */
+  idleDays?: string[];
 }
 export interface RadarOrder { id: string; product_id: string | null; quantity: number; delivery_date: string; order_date: string | null; status: string }
 export interface OrderVersion { order_id: string; quantity: number; delivery_date: string | null; status: string | null; seen_at: string }
@@ -37,7 +39,7 @@ export function dayDemand(row: RadarRow, day: string, today: string) {
   const avg = row.transferAvg[isoWeekday(day) - 1] || 0;
   if (day < today) return row.actualConsumption[day] || 0;
   if (day === today) return Math.max(avg, row.actualConsumption[day] || 0);
-  return avg;
+  return row.idleDays?.includes(day) ? 0 : avg;
 }
 
 /** Projected opening/closing per day with the given deliveries (negative balances kept, to measure shortages). */

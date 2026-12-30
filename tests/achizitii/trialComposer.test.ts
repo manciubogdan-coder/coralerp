@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { trialPlan, trialWeek } from '@/lib/achizitii/trialComposer';
+import { trialPlan, trialWeek, idleProductionDays, firstOpenArrival } from '@/lib/achizitii/trialComposer';
 import type { RadarRow } from '@/lib/achizitii/truckRadar';
 const today = '2026-12-30', arrival = '2026-12-31';
 const row = (name: string, daily: number, stock: number): RadarRow & {defaultSupplierName:string} => ({ key:name, name, productId:name, unit:'kg', defaultSupplierName:'Alphacom',
@@ -112,5 +112,38 @@ describe('truck rules in the trial plan',()=>{
   it('shows a truck under the minimum when demand cannot fill it, never as a normal truck',()=>{
     const w=trialWeek([row('Indivia riccia',1000,4000),row('Rucola',330,1200)],today,'2027-01-01',{country:'Italia',days:4});
     expect(w.filter(d=>d.trucks>0).every(d=>d.status==='under')).toBe(true);
+  });
+});
+
+describe('trial plan around holidays and the order deadline', () => {
+  const t='2026-12-31', rule={advanceDays:2,transitDays:1,cutoff:'14:00'};
+  const r=()=>({...row('Indivia riccia',400,1200),snapshots:{[t]:1200}});
+  it('opens the first truck three days ahead and one day later after the cutoff', () => {
+    expect(firstOpenArrival(t,'01:10',rule)).toBe('2027-01-03');
+    expect(firstOpenArrival(t,'14:01',rule)).toBe('2027-01-04');
+  });
+  it('finds days without any client order before later ordered days', () => {
+    expect(idleProductionDays([{perDate:{[t]:5,'2027-01-02':3}},{commandedDemand:{'2027-01-03':1}}],t,'2027-01-10')).toEqual(['2027-01-01']);
+    expect(idleProductionDays([{perDate:{[t]:5}}],t,'2027-01-10')).toEqual([]);
+    expect(idleProductionDays([{perDate:{[t]:5,'2027-01-03':3}}],t,'2027-01-10')).toEqual(['2027-01-01','2027-01-02']);
+    expect(idleProductionDays([{perDate:{[t]:5,'2027-01-08':3}}],t,'2027-01-10')).toEqual([]);
+  });
+  it('never proposes goods on a truck whose order deadline has passed', () => {
+    const w=trialWeek([r()],t,'2027-01-01',{firstOpen:'2027-01-03'});
+    expect(w.slice(0,2).map(d=>d.status)).toEqual(['closed','closed']);
+    expect(w.slice(0,2).every(d=>d.plan.lines.every(l=>l.quantity===0))).toBe(true);
+    expect(w[2].plan.lines[0].earlyShortage).toBe(true);
+  });
+  it('projects no consumption on a day without production, so no false shortage', () => {
+    const w=trialWeek([r()],t,'2027-01-01',{firstOpen:'2027-01-03',idleDays:['2027-01-01']});
+    expect(w[2].plan.lines[0].earlyShortage).toBe(false);
+    expect(w[2].plan.lines[0].pastShortage).toBe(0);
+    expect(w[2].plan.lines[0].quantity).toBeGreaterThan(0);
+  });
+  it('runs no truck on a day the buyer ruled out and brings the goods on another truck', () => {
+    const w=trialWeek([r()],t,'2027-01-01',{firstOpen:'2027-01-03',skip:['2027-01-03']});
+    expect(w[2].status).toBe('noload');
+    expect(w[2].plan.pallets).toBe(0);
+    expect(w.find(d=>d.plan.lines.some(l=>l.quantity>0))?.day).toBe('2027-01-04');
   });
 });
