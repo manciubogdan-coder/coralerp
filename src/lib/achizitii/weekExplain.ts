@@ -62,7 +62,7 @@ export function explainCell(row: ExplainRow, review: WeekReview, kind: CellKind,
         lines: [...sources.map((s) => ({ label: `${s.source} · ${s.detail}`, value: q(s.quantity) })),
           { label: 'Total necesar din comenzile zilei', value: q(d.orderDemand), strong: true }],
         notes: [d.state === 'viitor' ? 'Ziua este în viitor: cifra este necesarul planificat din comenzile existente acum.' : 'Cifra este necesarul comenzilor clienților din acea zi, nu cantitatea consumată efectiv.',
-          'Se calculează din comenzile clienților × rețetele active, cu pierderea tehnologică (PT), fără a reduce necesarul când stocul a fost insuficient.',
+          'Se calculează din comenzile clienților × rețetele active, cu pierderea tehnologică (PT), după cantitatea comandată în Senior, nu după cea acceptată, și fără a reduce necesarul când stocul a fost insuficient.',
           'Avansul de producție intră doar pentru partea neacoperită de comenzile ferme, la fel ca în proiecție.',
           ...(sources.length ? [] : ['Nu există un necesar calculat din rețete pentru această zi. Produsele finite fără rețetă activă nu pot contribui la această cifră.'])] };
     }
@@ -123,6 +123,7 @@ export function explainCell(row: ExplainRow, review: WeekReview, kind: CellKind,
         { label: 'Total consum real', value: q(t.actual) },
         { label: 'Consum real − necesar din comenzi', value: `${signed(t.actual - t.orderDemand)} ${u}`, tone: t.actual < t.orderDemand - 0.5 ? 'warn' : t.actual > t.orderDemand + 0.5 ? 'bad' : undefined }],
       notes: ['Necesarul vine din comenzile clienților × rețetele active, cu PT, indiferent de stocul disponibil. Consumul real arată ce a ieșit efectiv din depozit.',
+        'Baza este cantitatea comandată în Senior („Cantitate”), nu cea acceptată: așa se vede și ce a cerut clientul peste ce s-a putut produce.',
         'Dacă realul este sub necesar, comenzile puteau cere mai mult decât s-a consumat; verifică stocul și documentele zilei înainte de a trage o concluzie.', ...partial] };
     default: return { title: title(kind === 't-estimated' ? 'Consum estimat' : kind === 't-actual' ? 'Consum real' : 'Real − estimat'),
       lines: [...closed.map((x) => ({ label: `${dl(x.day)} · estimat ${num(x.estimated)} · real ${num(x.actual)}`, value: `${signed((x.actual || 0) - x.estimated)} ${u}` })),

@@ -14,6 +14,7 @@ import { applyInheritance, loadInheritanceCatalog, readAll } from '../_shared/pr
 import { packagingStoreKey, packagingUnits } from '../_shared/packagingRules.ts';
 import { plannedQuantity } from '../_shared/erpQuantity.ts';
 import { cancellationPatch, isErpCancellationApplied } from './cancellation.ts';
+import { commandedRow, saveCommandedRows, type CommandedRow } from './commanded.ts';
 import { canonicalOrders, customerOrderLinesSql } from './customerOrders.ts';
 import { findCarton, expandCarton, type MixedCarton } from '../_shared/mixedCartons.ts';
 import { cartonNameUnit } from './cartonUnit.ts';
@@ -345,6 +346,8 @@ Deno.serve(async (req) => {
 
   // Baxarea Senior pe produs+magazin se scrie o singură dată la final (ultima valoare câștigă).
   const packagingRows = new Map<string, Record<string, unknown>>();
+  // Cantitatea comandată în Senior, per linie importată: se scrie în bloc la final, ca baxarea.
+  const commandedRows = new Map<string, CommandedRow>();
 
   // Rezolvă (sau creează) un client pornind de la aviz. Returnează { nume, punct } sau null.
   async function resolveMagazin(aviz: Aviz): Promise<{ nume: string; punct: string } | null> {
@@ -680,6 +683,11 @@ Deno.serve(async (req) => {
           } else {
             skipped++;
           }
+          const commandedExisting = commandedRow({
+            id: ex.id, numar: aviz.nr_aviz, produs: produsId, day: dataOnly,
+            comandata: cantitateComandata, acceptata: acceptata,
+          });
+          if (commandedExisting) commandedRows.set(commandedExisting.comanda_id, commandedExisting);
           await tryAbsorb(String(ex.id), String(aviz.nr_aviz), numeMagazin, String(produsId), dataOnly, cantitate);
           continue;
         }
@@ -773,6 +781,11 @@ Deno.serve(async (req) => {
                 .update({ numar_comanda: aviz.nr_aviz, data_productie: dataOnly })
                 .eq("id", inserted.id);
             }
+            const commandedNew = commandedRow({
+              id: inserted.id, numar: aviz.nr_aviz, produs: produsId, day: dataOnly,
+              comandata: cantitateComandata, acceptata: acceptata,
+            });
+            if (commandedNew) commandedRows.set(commandedNew.comanda_id, commandedNew);
             await tryAbsorb(String(inserted.id), String(aviz.nr_aviz), numeMagazin, String(produsId), dataOnly, cantitate);
           }
           lines++;
@@ -840,6 +853,12 @@ Deno.serve(async (req) => {
       const { error } = await retried(() => cloud.from('productie_baxare_magazine').upsert(rows.slice(i, i + 500), { onConflict: 'produs_id,magazin_key' }));
       if (error) errors.push({ baxare: error.message });
     }
+  }
+
+  // Cantitatea comandată în Senior: aceeași scriere în bloc, niciodată câte una per linie.
+  {
+    const rows = [...commandedRows.values()];
+    for (const message of await saveCommandedRows(cloud, rows)) errors.push({ comandat: message });
   }
 
   // ------------------------------------------------------------------
@@ -1013,5 +1032,3 @@ Deno.serve(async (req) => {
     erori: errors,
   });
 });
-
-

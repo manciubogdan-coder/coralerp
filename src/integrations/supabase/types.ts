@@ -2502,6 +2502,37 @@ export type Database = {
         }
         Relationships: []
       }
+      productie_comenzi_comandat: {
+        Row: {
+          cantitate_acceptata: number | null
+          cantitate_comandata: number
+          comanda_id: string
+          data_productie: string | null
+          numar_comanda: string | null
+          produs_id: string | null
+          synced_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          cantitate_acceptata?: number | null
+          cantitate_comandata: number
+          comanda_id: string
+          data_productie?: string | null
+          numar_comanda?: string | null
+          produs_id?: string | null
+          synced_at?: string
+        }
+        Update: {
+          cantitate_acceptata?: number | null
+          cantitate_comandata?: number
+          comanda_id?: string
+          data_productie?: string | null
+          numar_comanda?: string | null
+          produs_id?: string | null
+          synced_at?: string
+        }
+        Relationships: []
+      }
       productie_direct_picking: {
         Row: {
           created_at: string

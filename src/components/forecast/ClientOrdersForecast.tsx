@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { supabaseCloud } from "@/integrations/supabase/cloudClient";
 import { toast } from "@/hooks/use-custom-toast";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -36,6 +37,7 @@ import type { ProductionUsage } from '@/lib/forecastReconciliation';
 import ProductionUsageBreakdown from '@/components/production/ProductionUsageBreakdown';
 import { averageReferenceDays, projectionDemand } from '../../../supabase/functions/_shared/forecastProjectionRules';
 import { rowsWithSuggestedOrder } from '@/lib/achizitii/weeklySuggestions';
+import { commandedOrderQuantities, commandedQuantityMap } from '@/lib/achizitii/orderDemandBasis';
 
 interface Props {
   inventoryType: "materii-prime" | "ambalaje" | "etichete";
@@ -325,10 +327,19 @@ const ClientOrdersForecast: React.FC<Props> = ({ inventoryType, searchTerm = "",
           .lte("data_productie", futTo)
           .order("id")
       );
+      // Necesarul din comenzi se calculează după cantitatea comandată în Senior, nu după cea acceptată.
+      // Comenzile importate înainte ca aplicația să o salveze rămân pe cantitatea planificată.
+      let commanded = new Map<string, number>();
+      try {
+        const commandedRows = await readPages(() => supabaseCloud.from('productie_comenzi_comandat')
+          .select('comanda_id, cantitate_comandata')
+          .gte('data_productie', futFrom).lte('data_productie', futTo).order('comanda_id'));
+        commanded = commandedQuantityMap(commandedRows);
+      } catch (_) { /* fără comandat: coloana rămâne pe cantitatea planificată */ }
       const futNeed = new Map<string, Record<string, number>>();
       const plannedByName: Record<string, ConsumptionSource[]> = {};
       const datesWithOrders = new Set<string>();
-      effectiveOrderQuantities(futOrders).forEach(({ order: o, quantity, advance }: any) => {
+      effectiveOrderQuantities(commandedOrderQuantities(futOrders as any[], commanded)).forEach(({ order: o, quantity, advance }: any) => {
         const dk = String(o.data_productie).slice(0, 10);
         datesWithOrders.add(dk);
         const recipe = recipeByProduct.get(o.produs_id);
