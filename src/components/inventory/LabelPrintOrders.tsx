@@ -13,6 +13,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { fetchLabelPrintOrders, setLabelPrinted } from '@/lib/etichetePrintApi';
+import { groupPrintOrdersByLabel } from '@/lib/labelPrintGrouping';
 import { groupLabelPartners, labelDailyReport, labelDisplayRows, labelPartner, labelPrintSummary, labelPrintedQuantity, labelQuantityBalance, type LabelPrintOrder } from '../../../supabase/functions/_shared/labelPrintRules';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -224,7 +225,8 @@ export default function LabelPrintOrders() {
     const needle = searchText(search.trim());
     return searchText([orderPartner(order), order.magazin, order.produs_nume, order.eticheta, order.numar_comanda].join(' ')).includes(needle);
   }), [orders, partnerFilter, labelFilter, search]);
-  const groups = useMemo(() => groupLabelPartners(filteredOrders), [filteredOrders]);
+  const byLabel = searchParams.get('etichete_grupare') === 'eticheta';
+  const groups = useMemo(() => byLabel ? groupPrintOrdersByLabel(filteredOrders) : groupLabelPartners(filteredOrders), [filteredOrders, byLabel]);
   const summary = labelPrintSummary(filteredOrders.map(order => ({ tiparita: balanceOf(order).ramase === 0 })));
   const report = labelDailyReport(orders);
   const changedOrders = orders.filter(order => order.modificare);
@@ -247,10 +249,10 @@ export default function LabelPrintOrders() {
             <CalendarDays className="h-4 w-4" /> Data producției
           </Label>
           <Input id="etichete-print-date" type="date" value={day} onChange={event => setDay(event.target.value)} className="w-full bg-background md:w-44" />
-          <p className="text-xs text-muted-foreground">Partenerii sunt pliați. Deschide un partener pentru produse; magazinele rămân în detalii. Bifa = tot, „Parțial” = doar cantitatea introdusă.</p>
+          <p className="text-xs text-muted-foreground">{byLabel ? 'Etichetele sunt pliate. Deschide un tip de etichetă pentru toate comenzile lui; partenerii și magazinele rămân în detalii.' : 'Partenerii sunt pliați. Deschide un partener pentru produse; magazinele rămân în detalii.'} Bifa = tot, „Parțial” = doar cantitatea introdusă.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="outline">{groups.length} parteneri</Badge>
+          <Badge variant="outline">{groups.length} {byLabel ? 'tipuri de etichete' : 'parteneri'}</Badge>
           <Badge variant="secondary">{summary.printed} tipărite</Badge>
           <Badge variant="outline">{summary.remaining} de tipărit</Badge>
           <Button type="button" variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching}>
@@ -292,7 +294,8 @@ export default function LabelPrintOrders() {
       </div>}
 
       <div className="flex flex-wrap gap-2" aria-label="Vizualizare etichete">
-        <Button variant={showReport ? 'outline' : 'default'} onClick={() => setParam('etichete_view', null)}>Comenzi pe parteneri</Button>
+        <Button aria-pressed={!showReport && !byLabel} variant={!showReport && !byLabel ? 'default' : 'outline'} onClick={() => setSearchParams(previous => { const next = new URLSearchParams(previous); next.delete('etichete_view'); next.delete('etichete_grupare'); return next; }, { replace: true })}>Comenzi pe parteneri</Button>
+        <Button aria-pressed={!showReport && byLabel} variant={!showReport && byLabel ? 'default' : 'outline'} onClick={() => setSearchParams(previous => { const next = new URLSearchParams(previous); next.delete('etichete_view'); next.set('etichete_grupare', 'eticheta'); return next; }, { replace: true })}>Comenzi pe tip de etichetă</Button>
         <Button variant={showReport ? 'default' : 'outline'} onClick={() => setParam('etichete_view', 'raport')}>Raport zilnic etichete</Button>
       </div>
 
@@ -330,9 +333,9 @@ export default function LabelPrintOrders() {
         const progress = labelPrintSummary(group.orders.map(order => ({ tiparita: balanceOf(order).ramase === 0 })));
         const display = labelDisplayRows(group.orders, true);
         return (
-          <Collapsible key={group.partner} defaultOpen={groups.length === 1 || partnerFilter !== 'all' || !!search.trim()} className="overflow-hidden rounded-lg border bg-card">
+          <Collapsible key={`${byLabel ? 'eticheta' : 'partener'}:${group.partner}`} defaultOpen={groups.length === 1 || partnerFilter !== 'all' || labelFilter !== 'all' || !!search.trim()} className="overflow-hidden rounded-lg border bg-card">
             <div className="flex items-center gap-2 border-b bg-muted/30 px-3 py-2.5">
-              <CollapsibleTrigger className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left" aria-label={`Deschide partenerul ${group.partner}`}>
+              <CollapsibleTrigger className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left" aria-label={`Deschide ${byLabel ? 'eticheta' : 'partenerul'} ${group.partner}`}>
                 <span className="min-w-0">
                   <span className="block truncate font-semibold">{group.partner}</span>
                   <span className="block text-xs text-muted-foreground">{display.length} produse · {progress.total} rânduri originale</span>
