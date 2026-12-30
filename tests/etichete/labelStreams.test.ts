@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { recipeLabels, splitLegacyVersions, labelStream } from '../../supabase/functions/etichete-print/labelStreams';
+import { recipeLabels, alignLabelKinds, splitLegacyVersions, labelStream } from '../../supabase/functions/etichete-print/labelStreams';
 import { labelQuantityBalance, labelSnapshot, nextLabelFingerprint } from '../../supabase/functions/_shared/labelPrintRules';
 
 const labels = [{ id: 'product', name: 'ETICHETE BABY SPANAC LIDL' }, { id: 'case', name: 'ETICHETE BAX LIDL MA' }];
@@ -42,4 +42,12 @@ test('legacy prints are split only once even when a later recipe removes or chan
   expect(splitLegacyVersions([old, ...copies], [])).toEqual([]);
   expect(splitLegacyVersions([old, ...copies], [{ id: 'replacement', name: labels[0].name }])).toEqual([]);
   expect(copies.map(v => v.cantitate_tiparita)).toEqual([200, 200]);
+});
+test('recipe quantities mark the thermal label as case label and keep it so for one-piece cases', () => {
+  const menta30 = recipeLabels([{ id: 4541, name: 'Etichete menta TGQ', q: 4, vq: 4 }, { id: 2240, name: 'ETICHETE TERMICE ALBE 58X43', q: 1, vq: 4 }]);
+  const menta250 = recipeLabels([{ id: 4541, name: 'Etichete menta TGQ', q: 1, vq: 1 }, { id: 2240, name: 'ETICHETE TERMICE ALBE 58X43', q: 1, vq: 1 }]);
+  expect(menta30.map(l => [l.id, l.kind, l.perUnit])).toEqual([['4541', 'produs', 1], ['2240', 'bax', 0.25]]);
+  expect(menta250.map(l => l.kind)).toEqual(['produs', 'produs']);
+  alignLabelKinds([menta30, menta250]);
+  expect(menta250.map(l => [l.id, l.kind, l.perUnit])).toEqual([['4541', 'produs', 1], ['2240', 'bax', 1]]);
 });

@@ -2,7 +2,7 @@ import { seniorSqlAll } from '../_shared/senior.ts';
 import { pickVersions } from '../_shared/recipeCaseRules.ts';
 import { loadHorecaGroups } from '../_shared/horecaGroupConfig.ts';
 import { createHorecaClientLookup } from '../_shared/horecaRules.ts';
-import { recipeLabels, splitLegacyVersions, labelStream, type RecipeLabel } from './labelStreams.ts';
+import { recipeLabels, recipeLabelKind, alignLabelKinds, splitLegacyVersions, labelStream, type RecipeLabel } from './labelStreams.ts';
 import { labelSnapshot, labelChange, nextLabelFingerprint, labelVersionState, labelQuantityBalance, labelPartner } from '../_shared/labelPrintRules.ts';
 import { resolveStorePackaging } from '../_shared/packagingRules.ts';
 
@@ -29,6 +29,7 @@ export async function liveLabels(legacy: any, cloud: any, orders: any[]) {
       labels.set(String(picked[0].pcode).trim(), recipeLabels(picked));
     }
   }
+  alignLabelKinds(labels.values());
   const byProduct = new Map<string, RecipeLabel[]>();
   for (const id of ids) {
     const values = [...new Set(relevant.filter(m => m.produs_id === id).map(m => JSON.stringify(labels.get(String(m.cod_extern).trim()) || [])))];
@@ -76,7 +77,7 @@ export async function enrichOrders(legacy: any, cloud: any, orders: any[], oldMa
       const removed = !(label.id === 'name:' && recipe.length === 0) && !recipe.some(l => l.id === label.id);
       const snapshot = labelSnapshot({ ...order, baxare: resolveStorePackaging(order.produs_id, order.magazin, packaging) ?? order.baxare, cantitate: removed ? 0 : order.cantitate, eticheta: label.name, eticheta_id: label.id, unitate_masura: product?.unitate_masura || 'buc' });
       const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(snapshot))))].map(n => n.toString(16).padStart(2, '0')).join('');
-      current.push({ order, product, snapshot, hash });
+      current.push({ order, product, snapshot, hash, label });
     }
   }
   // Reverting A→B→A is still a new change, never the old printed A.
@@ -91,7 +92,7 @@ export async function enrichOrders(legacy: any, cloud: any, orders: any[], oldMa
   });
   await saveVersions(inserts);
   const versions = await readVersions();
-  return current.map(({ order, product, snapshot, hash }) => {
+  return current.map(({ order, product, snapshot, hash, label }) => {
     const history = labelStream(versions.filter(v => v.comanda_id === order.id), String(snapshot.eticheta_id));
     const latest = history.find(v => v.amprenta === hash)!;
     const { base, reference, changed } = labelVersionState(history, latest);
@@ -104,7 +105,7 @@ export async function enrichOrders(legacy: any, cloud: any, orders: any[], oldMa
       cantitate_anterioara: Number(reference.continut.cantitate || 0), cantitate_actuala: snapshot.cantitate,
       eticheta_anterioara: String(reference.continut.eticheta || ''), eticheta_actuala: snapshot.eticheta,
     } : null;
-    return { id: `${order.id}:${snapshot.eticheta_id}`, comanda_id: order.id, eticheta_id: snapshot.eticheta_id, numar_comanda: String(order.numar_comanda || ''), magazin: order.magazin, punct_livrare: order.punct_livrare, produs_id: order.produs_id, produs_nume: product?.nume || 'Produs neprecizat', unitate_masura: snapshot.unitate_masura, cantitate: snapshot.cantitate, baxare: snapshot.baxare, status: order.status, data_productie: order.data_productie, eticheta: snapshot.eticheta, partener: labelPartner({ magazin: order.magazin, horeca_group: horecaGroup }), horeca_group: horecaGroup, versiune_id: base.id, tiparita: !!base.tiparita_la, tiparita_la: base.tiparita_la, tiparita_de: base.tiparita_de, cantitate_tiparita: Number(base.cantitate_tiparita || 0), ultima_tiparire_la: base.ultima_tiparire_la || base.tiparita_la, modificare: modification, istoric, bilant: labelQuantityBalance(istoric, snapshot) };
+    return { id: `${order.id}:${snapshot.eticheta_id}`, comanda_id: order.id, eticheta_id: snapshot.eticheta_id, numar_comanda: String(order.numar_comanda || ''), magazin: order.magazin, punct_livrare: order.punct_livrare, produs_id: order.produs_id, produs_nume: product?.nume || 'Produs neprecizat', unitate_masura: snapshot.unitate_masura, cantitate: snapshot.cantitate, baxare: snapshot.baxare, status: order.status, data_productie: order.data_productie, eticheta: snapshot.eticheta, tip_eticheta: label.kind || recipeLabelKind(label.name), etichete_per_bucata: label.perUnit ?? null, partener: labelPartner({ magazin: order.magazin, horeca_group: horecaGroup }), horeca_group: horecaGroup, versiune_id: base.id, tiparita: !!base.tiparita_la, tiparita_la: base.tiparita_la, tiparita_de: base.tiparita_de, cantitate_tiparita: Number(base.cantitate_tiparita || 0), ultima_tiparire_la: base.ultima_tiparire_la || base.tiparita_la, modificare: modification, istoric, bilant: labelQuantityBalance(istoric, snapshot) };
   }).filter(order => order.cantitate > 0 || order.tiparita || order.bilant.tiparite > 0);
 }
 

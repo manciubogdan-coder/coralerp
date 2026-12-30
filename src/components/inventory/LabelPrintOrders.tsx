@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { AlertCircle, CalendarDays, ChevronDown, Loader2, PackageOpen, RefreshCw, Search } from 'lucide-react';
@@ -13,7 +13,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { fetchLabelPrintOrders, setLabelPrinted } from '@/lib/etichetePrintApi';
-import { coveredQuantityForLabels, physicalLabelCount, physicalLabelBalance, physicalLabelSubtotal, hasLabelsToPrint } from '../../../supabase/functions/_shared/labelPhysicalQuantity';
+import { coveredQuantityForLabels, physicalLabelCount, physicalLabelBalance, physicalLabelSubtotal, physicalLabelSubtotalByKind, labelKind, hasLabelsToPrint } from '../../../supabase/functions/_shared/labelPhysicalQuantity';
 import { groupPrintOrdersByLabel, labelPartnerDisplayRows } from '@/lib/labelPrintGrouping';
 import { groupLabelPartners, labelDailyReport, labelDisplayRows, labelPartner, labelPrintSummary, labelPrintedQuantity, labelQuantityBalance, type LabelPrintOrder } from '../../../supabase/functions/_shared/labelPrintRules';
 
@@ -30,6 +30,15 @@ const markedAt = (value?: string | null) => value
   : '';
 const searchText = (value: unknown) => String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('ro-RO');
 const labelCountText = (value: number | null) => value === null ? 'Baxare / UM de verificat' : `${quantity(value)} etichete`;
+const KIND_TITLE = { produs: 'Etichete de produs', bax: 'Etichete de bax' } as const;
+const KIND_HINT = { produs: 'una pe fiecare bucată', bax: 'una pe fiecare bax' } as const;
+function KindBadge({ kind }: { kind: 'produs' | 'bax' }) {
+  return <Badge variant={kind === 'bax' ? 'default' : 'secondary'} className="whitespace-nowrap">{kind === 'bax' ? 'Etichetă de bax' : 'Etichetă de produs'}</Badge>;
+}
+function KindTotals({ rows }: { rows: LabelPrintOrder[] }) {
+  const totals = physicalLabelSubtotalByKind(rows);
+  return <>{(['produs', 'bax'] as const).filter(kind => rows.some(row => labelKind(row) === kind)).map(kind => <span key={kind} className="block text-xs font-semibold">{KIND_TITLE[kind]}: {quantity(totals[kind].actual)} necesare · {quantity(totals[kind].ramase)} de tipărit{totals[kind].missing > 0 ? ' · incomplet (baxare de verificat)' : ''}</span>)}</>;
+}
 const orderPartner = (order: LabelPrintOrder) => order.partener || labelPartner(order);
 
 function MarkCell({ order }: { order: LabelPrintOrder }) {
@@ -232,6 +241,7 @@ export default function LabelPrintOrders() {
   const report = labelDailyReport(orders);
   const changedOrders = orders.filter(order => order.modificare);
   const physicalTotal = physicalLabelSubtotal(filteredOrders);
+  const kindTotal = physicalLabelSubtotalByKind(filteredOrders);
   const showReport = searchParams.get('etichete_view') === 'raport';
   const setParam = (key: string, value: string | null) => setSearchParams(previous => {
     const next = new URLSearchParams(previous);
@@ -251,7 +261,7 @@ export default function LabelPrintOrders() {
             <CalendarDays className="h-4 w-4" /> Data producției
           </Label>
           <Input id="etichete-print-date" type="date" value={day} onChange={event => setDay(event.target.value)} className="w-full bg-background md:w-44" />
-          <p className="text-xs text-muted-foreground">{byLabel ? 'Etichetele sunt pliate. Deschide un tip de etichetă pentru comenzile separate pe partener central; magazinele rămân în detalii.' : 'Partenerii sunt pliați. Deschide un partener pentru produse; magazinele rămân în detalii.'} Fiecare etichetă are bifă separată. Produs: o etichetă pe bucată. Bax: o etichetă pe bax (inclusiv baxul incomplet), după baxarea produsului și magazinului. Bifa = tot, „Parțial” = doar cantitatea introdusă.</p>
+          <p className="text-xs text-muted-foreground">{byLabel ? 'Etichetele sunt pliate. Deschide un tip de etichetă pentru comenzile separate pe partener central; magazinele rămân în detalii.' : 'Partenerii sunt pliați. Deschide un partener pentru produse; magazinele rămân în detalii.'} Fiecare etichetă are bifă separată și scrie dacă este de produs sau de bax, după rețeta din Senior. Etichetă de produs: una pe bucată. Etichetă de bax: una pe bax (inclusiv baxul incomplet), după baxarea produsului și magazinului. Cele două nu se adună între ele. Bifa = tot, „Parțial” = doar cantitatea introdusă.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant="outline">{groups.length} {byLabel ? 'tipuri de etichete' : 'parteneri'}</Badge>
@@ -304,7 +314,7 @@ export default function LabelPrintOrders() {
       {showReport && !isLoading && !isError && <section className="space-y-3 rounded-lg border bg-card p-3">
         <h3 className="font-semibold">Raport zilnic etichete · {day}</h3>
         <p className="text-xs text-muted-foreground">Pentru comenzile din data producției aleasă, indiferent de ziua tipăririi. Tipărite = cantitățile confirmate integral sau parțial, inclusiv suplimentările, fără a număra din nou comanda întreagă. Surplus = tipărite care nu mai corespund necesarului actual, inclusiv etichete schimbate. Nu reprezintă o măsurătoare a imprimantei.</p>
-        <Table aria-label="Raport număr etichete"><TableHeader><TableRow><TableHead>Etichetă</TableHead><TableHead>Necesare</TableHead><TableHead>Tipărite</TableHead><TableHead>De tipărit</TableHead><TableHead>În plus</TableHead></TableRow></TableHeader><TableBody>{groupPrintOrdersByLabel(orders).map(group => { const t = physicalLabelSubtotal(group.orders); return <TableRow key={group.partner}><TableCell>{group.partner}</TableCell><TableCell>{t.missing ? 'Incomplet' : labelCountText(t.actual)}</TableCell><TableCell>{labelCountText(t.tiparite)}</TableCell><TableCell>{labelCountText(t.ramase)}</TableCell><TableCell>{labelCountText(t.surplus)}</TableCell></TableRow>; })}</TableBody></Table>
+        <Table aria-label="Raport număr etichete"><TableHeader><TableRow><TableHead>Etichetă</TableHead><TableHead>Tip</TableHead><TableHead>Necesare</TableHead><TableHead>Tipărite</TableHead><TableHead>De tipărit</TableHead><TableHead>În plus</TableHead></TableRow></TableHeader><TableBody>{groupPrintOrdersByLabel(orders).map(group => { const t = physicalLabelSubtotal(group.orders); return <TableRow key={`${group.kind}:${group.partner}`}><TableCell>{group.partner}</TableCell><TableCell><KindBadge kind={group.kind} /></TableCell><TableCell>{t.missing ? 'Incomplet' : labelCountText(t.actual)}</TableCell><TableCell>{labelCountText(t.tiparite)}</TableCell><TableCell>{labelCountText(t.ramase)}</TableCell><TableCell>{labelCountText(t.surplus)}</TableCell></TableRow>; })}</TableBody></Table>
         <p className="text-xs text-muted-foreground">Mai jos: cantități de comandă acoperite, nu etichete. Bucățile și kg sunt separate. Pentru comenzile în kg, raportul arată cantitatea acoperită, nu numărul fizic de etichete.</p>
         <Table>
           <TableHeader><TableRow><TableHead>UM</TableHead><TableHead className="text-right">Tipărite</TableHead><TableHead className="text-right">Comanda actuală</TableHead><TableHead className="text-right">Utilizabile</TableHead><TableHead className="text-right">Scoase din comandă</TableHead><TableHead className="text-right">În plus</TableHead><TableHead className="text-right">De tipărit</TableHead></TableRow></TableHeader>
@@ -332,20 +342,29 @@ export default function LabelPrintOrders() {
         <div className="rounded-lg border border-dashed py-10 text-center text-sm text-muted-foreground">Nicio comandă nu corespunde filtrelor alese.</div>
       )}
 
-      <div className="rounded-lg border bg-muted/30 p-3 text-sm" aria-label="Total etichete filtrate"><strong>Total selecție: {quantity(physicalTotal.actual)} etichete necesare</strong> · {quantity(physicalTotal.tiparite)} tipărite · {quantity(physicalTotal.ramase)} de tipărit · {quantity(physicalTotal.surplus)} în plus{physicalTotal.missing > 0 && <p className="text-destructive">Total incomplet: {physicalTotal.missing} rânduri cu baxare / UM de verificat.</p>}</div>
+      <div className="rounded-lg border bg-muted/30 p-3 text-sm" aria-label="Total etichete filtrate"><strong>Total selecție</strong>{(['produs', 'bax'] as const).map(kind => <div key={kind}><strong>{KIND_TITLE[kind]}: {quantity(kindTotal[kind].actual)} necesare</strong> · {quantity(kindTotal[kind].tiparite)} tipărite · {quantity(kindTotal[kind].ramase)} de tipărit · {quantity(kindTotal[kind].surplus)} în plus</div>)}{physicalTotal.missing > 0 && <p className="text-destructive">Total incomplet: {physicalTotal.missing} rânduri cu baxare / UM de verificat.</p>}</div>
 
-      {groups.map(group => {
+      {groups.map((group, index) => {
+        const kind = byLabel ? (group as { kind?: 'produs' | 'bax' }).kind : undefined;
+        const previousKind = index > 0 ? (groups[index - 1] as { kind?: 'produs' | 'bax' }).kind : undefined;
+        const sectionRows = kind ? filteredOrders.filter(order => labelKind(order) === kind) : [];
         const subtotal = physicalLabelSubtotal(group.orders);
         const progress = labelPrintSummary(group.orders.map(order => ({ tiparita: physicalLabelBalance(order)?.ramase === 0 })));
         const display = (byLabel ? labelPartnerDisplayRows(group.orders) : [[group.partner, group.orders] as [string, LabelPrintOrder[]]])
-          .flatMap(([partner, orders]) => labelDisplayRows(orders, true).map(row => ({ ...row, key: `${partner}:${row.key}`, partner })));
+          .flatMap(([partner, orders]) => labelDisplayRows(orders, true).map(row => ({ ...row, key: `${partner}:${row.key}`, partner, kind: labelKind(row.orders[0]) })))
+          .sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'produs' ? -1 : 1));
         return (
-          <Collapsible key={`${byLabel ? 'eticheta' : 'partener'}:${group.partner}`} defaultOpen={groups.length === 1 || partnerFilter !== 'all' || labelFilter !== 'all' || !!search.trim()} className="overflow-hidden rounded-lg border bg-card">
+          <Fragment key={`${byLabel ? `eticheta:${kind}` : 'partener'}:${group.partner}`}>
+          {kind && kind !== previousKind && <div className="rounded-lg border-l-4 border-primary bg-muted/40 px-3 py-2" role="heading" aria-level={3}>
+            <div className="text-base font-bold">{KIND_TITLE[kind]} <span className="text-xs font-normal text-muted-foreground">— {KIND_HINT[kind]}</span></div>
+            <KindTotals rows={sectionRows} />
+          </div>}
+          <Collapsible defaultOpen={groups.length === 1 || partnerFilter !== 'all' || labelFilter !== 'all' || !!search.trim()} className="overflow-hidden rounded-lg border bg-card">
             <div className="flex items-center gap-2 border-b bg-muted/30 px-3 py-2.5">
               <CollapsibleTrigger className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left" aria-label={`Deschide ${byLabel ? 'eticheta' : 'partenerul'} ${group.partner}`}>
                 <span className="min-w-0">
-                  <span className="block truncate font-semibold">{group.partner}</span>
-                  <span className="block text-xs text-muted-foreground">{display.length} produse · {progress.total} rânduri originale</span><span className="block text-xs font-semibold">Subtotal: {quantity(subtotal.actual)} etichete · {quantity(subtotal.ramase)} de tipărit{subtotal.missing > 0 ? ' · incomplet' : ''}</span>
+                  <span className="flex min-w-0 items-center gap-2"><span className="truncate font-semibold">{group.partner}</span>{kind && <KindBadge kind={kind} />}</span>
+                  <span className="block text-xs text-muted-foreground">{display.length} produse · {progress.total} rânduri originale</span>{kind ? <span className="block text-xs font-semibold">Subtotal: {quantity(subtotal.actual)} etichete de {kind} · {quantity(subtotal.ramase)} de tipărit{subtotal.missing > 0 ? ' · incomplet (baxare de verificat)' : ''}</span> : <KindTotals rows={group.orders} />}
                 </span>
                 <ChevronDown className="h-4 w-4 shrink-0 transition-transform data-[state=open]:rotate-180" />
               </CollapsibleTrigger>
@@ -388,7 +407,7 @@ export default function LabelPrintOrders() {
                         <TableCell className="py-2">{row.name}
                           {row.orders.length > 1 && <details className="mt-1 text-xs text-muted-foreground"><summary>Magazine și comenzi ({row.orders.length})</summary>{row.orders.map(order => <div key={order.id}>{order.magazin} · {order.numar_comanda}: {quantity(order.cantitate)} {order.unitate_masura}</div>)}</details>}
                         </TableCell>
-                        <TableCell className="max-w-64 py-2">{row.label}</TableCell>
+                        <TableCell className="max-w-64 py-2"><div className="space-y-1"><KindBadge kind={row.kind} /><div>{row.label}</div></div></TableCell>
                         <TableCell className="py-2 text-right tabular-nums">{quantity(row.quantity)} {row.orders[0].unitate_masura || 'buc'}</TableCell>
                         <TableCell className="py-2 text-right font-semibold tabular-nums">{physical.missing ? 'Baxare / UM de verificat' : labelCountText(physical.actual)}</TableCell>
                         <TableCell className="py-2 text-right font-semibold text-primary tabular-nums">{physical.missing ? '—' : labelCountText(physical.ramase)}</TableCell>
@@ -413,6 +432,7 @@ export default function LabelPrintOrders() {
               </div>
             </CollapsibleContent>
           </Collapsible>
+          </Fragment>
         );
       })}
 

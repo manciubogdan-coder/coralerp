@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { physicalLabelCount, physicalLabelBalance, coveredQuantityForLabels, physicalLabelSubtotal, hasLabelsToPrint } from '../../supabase/functions/_shared/labelPhysicalQuantity';
+import { physicalLabelCount, physicalLabelBalance, coveredQuantityForLabels, physicalLabelSubtotal, physicalLabelSubtotalByKind, hasLabelsToPrint } from '../../supabase/functions/_shared/labelPhysicalQuantity';
 const row = { id:'1', produs_id:'p', produs_nume:'Menta', magazin:'SELGROS', numar_comanda:'1', status:'pending', data_productie:'2026-12-31', tiparita:false, cantitate:248, unitate_masura:'buc', baxare:'4', eticheta:'ETICHETE BAX LIDL' };
 test('248 units require 248 product labels and 62 case labels', () => {
  expect(physicalLabelCount({...row, eticheta:'ETICHETE MENTA'})).toBe(248);
@@ -38,4 +38,14 @@ test("a smaller case size permits extra printing even when covered quantity is u
  expect(hasLabelsToPrint(changed)).toBe(true);
  expect(physicalLabelBalance(changed)?.ramase).toBe(20);
  expect(hasLabelsToPrint({...changed,cantitate:100})).toBe(false);
+});
+
+test('Senior recipe role decides product or case label, not the label name', () => {
+ const order = {...row, cantitate:332, baxare:'83 BAX'};
+ expect(physicalLabelCount({...order, eticheta:'ETICHETE TERMICE ALBE 58X43', tip_eticheta:'bax'})).toBe(83);
+ expect(physicalLabelCount({...order, eticheta:'Etichete menta TGQ', tip_eticheta:'produs'})).toBe(332);
+ expect(physicalLabelCount({...order, baxare:'', eticheta:'ETICHETE TERMICE ALBE 58X43', tip_eticheta:'bax', etichete_per_bucata:0.25})).toBe(83);
+ expect(physicalLabelCount({...order, baxare:'6', eticheta:'ETICHETE TERMICE ALBE 58X43', tip_eticheta:'bax', etichete_per_bucata:0.25})).toBe(56);
+ const totals = physicalLabelSubtotalByKind([{...order, id:'a', eticheta:'ETICHETE TERMICE ALBE 58X43', tip_eticheta:'bax'}, {...order, id:'b', eticheta:'Etichete menta TGQ', tip_eticheta:'produs'}]);
+ expect([totals.produs.actual, totals.bax.actual]).toEqual([332, 83]);
 });

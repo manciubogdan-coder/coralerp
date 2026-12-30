@@ -1,6 +1,9 @@
 export type LabelPrintOrder = {
   comanda_id?: string;
   eticheta_id?: string;
+  /** Role of the label in the Senior recipe: one per piece or one per case. */
+  tip_eticheta?: 'produs' | 'bax' | null;
+  etichete_per_bucata?: number | null;
   bilant?: LabelQuantityBalance;
   eticheta?: string;
   partener?: string;
