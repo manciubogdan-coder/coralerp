@@ -1,7 +1,7 @@
 import { addDays, dayDemand, project, type RadarRow } from './truckRadar';
 import { forecastGroupOf, palletQuantityFor, type PalletSupplierRow } from '../forecastGroups';
 import { proposedSupplier, supplierCountry, type OriginRow, type TransportOrigin } from './truckOrigins';
-import { isArrivalDay } from './truckBuilder';
+import { isArrivalDay, TINY, TRUCK_MAX, TRUCK_MIN } from './truckBuilder';
 
 export interface TrialLine {
   row: OriginRow; supplier: string; per: number | null; step: number;
@@ -9,17 +9,16 @@ export interface TrialLine {
   immediate: number; cumulative: number; quantity: number; pallets: number;
   urgent: boolean; earlyShortage: boolean; coveredUntil: string | null; rounding: number;
   pastShortage: number;
+  /** Days after arrival the goods may still be used (leaves/herbs 3, heads 5). */
+  limit: number;
 }
 export interface TrialPlan { lines: TrialLine[]; days: number; pallets: number; existingPallets: number; target: number; gap: number; urgentPallets: number; unknown: string[]; unavailable: string[]; overflow: boolean }
 const EPS = 1e-7;
-/** Read-only experiment: one global stock projection, never country-split stock or invented deliveries. */
-export function trialPlan(rows: (RadarRow & PalletSupplierRow)[], today: string, arrival: string,
-  options: { target?: number; days?: number; half?: boolean; country?: string; origins?: TransportOrigin[]; mandatoryDays?: number } = {}): TrialPlan {
-  const target = options.target ?? 26, maxDays = Math.min(5, Math.max(1, options.days ?? 4));
-  const dates: string[] = [];
-  for (let d = today; d <= addDays(arrival, 14); d = addDays(d, 1)) dates.push(d);
-  let existingPallets = 0;
-  const unknownExisting = new Set<string>();
+/** Pallets already ordered for one arrival day from the chosen country (real orders only). */
+export function existingLoad(rows: (RadarRow & PalletSupplierRow)[], arrival: string,
+  options: { country?: string; origins?: TransportOrigin[] } = {}) {
+  let pallets = 0;
+  const unknown = new Set<string>();
   for (const row of rows) {
     const r=row as OriginRow, lines=(r.orderLines||[]).filter(l=>l.day===arrival&&['pending','ordered'].includes(l.status));
     let remaining=Math.max(0,row.orderedPerDate[arrival]||0);
@@ -27,14 +26,24 @@ export function trialPlan(rows: (RadarRow & PalletSupplierRow)[], today: string,
       const take=Math.min(remaining,Math.max(0,l.qty)); remaining-=take;
       const per=palletQuantityFor(row.name,row.unit,l.supplier);
       if(!options.country||supplierCountry(l.supplierId,l.supplier,options.origins||[])===options.country) {
-        if(per) existingPallets+=take/per; else if(take>0) unknownExisting.add(row.name);
+        if(per) pallets+=take/per; else if(take>0) unknown.add(row.name);
       }
     }
     const s=proposedSupplier(r), per=palletQuantityFor(row.name,row.unit,s.supplier);
     if(remaining&&(!options.country||supplierCountry(s.supplierId,s.supplier,options.origins||[])===options.country)) {
-      if(per) existingPallets+=remaining/per; else unknownExisting.add(row.name);
+      if(per) pallets+=remaining/per; else unknown.add(row.name);
     }
   }
+  return { pallets, unknown };
+}
+/** Read-only experiment: one global stock projection, never country-split stock or invented deliveries. */
+export function trialPlan(rows: (RadarRow & PalletSupplierRow)[], today: string, arrival: string,
+  options: { target?: number; days?: number; half?: boolean; country?: string; origins?: TransportOrigin[]; mandatoryDays?: number; frozen?: boolean } = {}): TrialPlan {
+  const target = options.target ?? 26, maxDays = Math.min(5, Math.max(1, options.days ?? 4));
+  const dates: string[] = [];
+  for (let d = today; d <= addDays(arrival, 14); d = addDays(d, 1)) dates.push(d);
+  const existing = existingLoad(rows, arrival, options);
+  const existingPallets = existing.pallets, unknownExisting = existing.unknown;
   const prepared = rows.flatMap(row => {
     const r = row as OriginRow, supplier = proposedSupplier(r);
     if (options.country && supplierCountry(supplier.supplierId, supplier.supplier, options.origins || []) !== options.country) return [];
@@ -54,8 +63,9 @@ export function trialPlan(rows: (RadarRow & PalletSupplierRow)[], today: string,
   });
   const quantity = (need: number, step: number) => need > EPS ? Math.ceil((need - EPS) / step) * step : 0;
   const compose = (days: number): TrialLine[] => prepared.map(p => {
-    const cumulative = p.immediate > EPS || existingPallets > EPS ? Math.max(p.immediate, ...p.daily.slice(0, Math.min(days, p.limit)).map(d => d.need)) : 0;
-    const qty = quantity(cumulative, p.step);
+    const cumulative = Math.max(p.immediate, ...p.daily.slice(0, Math.min(days, p.limit)).map(d => d.need));
+    // A truck loading today or tomorrow is closed: it keeps what is ordered and takes nothing new.
+    const qty = options.frozen ? 0 : quantity(cumulative, p.step);
     const daily = p.daily.map(d => ({ ...d, after: d.before == null ? null : d.before + qty }));
     let coveredUntil: string | null = null;
     for (const d of daily) { if (d.after == null || d.after < -EPS) break; coveredUntil = d.day; }
@@ -91,33 +101,81 @@ export function trialPlan(rows: (RadarRow & PalletSupplierRow)[], today: string,
     }
   }
   const pallets = total(lines);
-  return { lines, days, pallets, existingPallets, target, gap: target - pallets, urgentPallets, overflow: pallets > target + EPS,
+  return { lines, days, pallets, existingPallets, target, gap: target - pallets, urgentPallets, overflow: pallets > TRUCK_MAX + EPS,
     unavailable: lines.filter(l=>l.daily.some(d=>d.before==null)).map(l=>l.row.name),
     unknown: [...new Set([...unknownExisting,...lines.filter(l => l.quantity > 0 && !l.per).map(l => l.row.name)])] };
 }
 
-/** Plan the prefix too: changing the displayed start must not forget preceding proposed loads. */
-export function trialWeek(rows: OriginRow[],today:string,from:string,options:Parameters<typeof trialPlan>[3]={}) {
-  const working=rows.map(r=>({...r,orderedPerDate:{...r.orderedPerDate},orderLines:[...(r.orderLines||[])]}));
-  const week: {day:string;plan:TrialPlan;trucks:number}[]=[];
-  const end=addDays(from,6);
-  for(let d=addDays(today,1);d<=end;d=addDays(d,1)) {
-    const open=options.country!=='Italia'||isArrivalDay(d)||rows.some(r=>(r.orderedPerDate[d]||0)>0);
-    if(!open) {
-      if(d>=from)week.push({day:d,plan:{lines:[],days:0,pallets:0,existingPallets:0,target:options.target||26,gap:0,urgentPallets:0,unknown:[],unavailable:[],overflow:false},trucks:0});
-      continue;
+export type TrialStatus = 'run' | 'under' | 'none' | 'merged' | 'closed' | 'noload';
+export interface TrialDay { day: string; plan: TrialPlan; trucks: number; status: TrialStatus;
+  /** Urgent pallets that ride on an earlier truck instead of running this one. */
+  mergedInto?: string; moved?: number }
+const diff = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
+const trucksOf = (pallets: number) => pallets > EPS ? Math.ceil((pallets - EPS) / TRUCK_MAX) : 0;
+const blank = (target: number): TrialPlan => ({ lines: [], days: 0, pallets: 0, existingPallets: 0, target, gap: 0, urgentPallets: 0, unknown: [], unavailable: [], overflow: false });
+
+/**
+ * Successive trucks with the purchasing rules: Italy loads Mon–Sat (no Monday arrival unless really ordered),
+ * trucks arriving today/tomorrow are closed, a truck runs only for urgent goods and is then filled towards 26
+ * pallets with the need of the next days; urgent goods under 3 pallets or a truck under the 22 minimum ride on
+ * the previous truck when it has room (≤26.5) and the goods would not be too old; otherwise it is shown under minimum.
+ */
+export function trialWeek(rows: OriginRow[],today:string,from:string,options:Parameters<typeof trialPlan>[3]={}): TrialDay[] {
+  const target=options.target||26, end=addDays(from,6), firstOpen=addDays(today,2);
+  const all:string[]=[]; for(let d=addDays(today,1);d<=addDays(end,3);d=addDays(d,1))all.push(d);
+  const own=new Map(all.map(d=>{const e=existingLoad(rows,d,options);return [d,e.pallets>EPS||e.unknown.size>0] as const;}));
+  const base=all.filter(d=>options.country!=='Italia'||isArrivalDay(d)||own.get(d));
+  const closed=new Set<string>(), forced=new Set<string>(), merged=new Map<string,{to:string;pallets:number}>();
+  const run=(stopAfter?:string)=>{
+    const working=rows.map(r=>({...r,orderedPerDate:{...r.orderedPerDate},orderLines:[...(r.orderLines||[])]}));
+    const open=base.filter(d=>!closed.has(d)), out=new Map<string,TrialPlan>();
+    for(let i=0;i<open.length;i++) {
+      const d=open[i], mandatoryDays=diff(d,open[i+1]??addDays(d,1));
+      const plan=trialPlan(working,today,d,{...options,mandatoryDays,frozen:d<firstOpen});
+      for(const l of plan.lines) {
+        const r=working.find(r=>r.key===l.row.key)!;
+        // A past shortage is unserved demand, not stock to buy again; disclose it on its own day.
+        if(l.pastShortage>0)r.snapshots={...r.snapshots,[today]:(r.snapshots[today]||0)+l.pastShortage};
+        if(l.quantity>0)r.orderedPerDate[d]=(r.orderedPerDate[d]||0)+l.quantity;
+      }
+      out.set(d,plan);
+      if(stopAfter&&d>=stopAfter)break;
     }
-    let next=addDays(d,1);
-    while(options.country==='Italia'&&!isArrivalDay(next))next=addDays(next,1);
-    const mandatoryDays=Math.round((Date.parse(next)-Date.parse(d))/86400000);
-    const plan=trialPlan(working,today,d,{...options,mandatoryDays});
-    for(const l of plan.lines) {
-      const r=working.find(r=>r.key===l.row.key)!;
-      // A past shortage is unserved demand, not stock to buy again; disclose it on its own day.
-      if(l.pastShortage>0)r.snapshots={...r.snapshots,[today]:(r.snapshots[today]||0)+l.pastShortage};
-      if(l.quantity>0)r.orderedPerDate[d]=(r.orderedPerDate[d]||0)+l.quantity;
+    return out;
+  };
+  let plans=run();
+  for(let changed=true;changed;) {
+    changed=false;
+    const open=[...plans.keys()];
+    for(let i=0;i<open.length&&!changed;i++) {
+      const d=open[i], p=plans.get(d)!;
+      if(d<firstOpen||d>end||forced.has(d)||own.get(d)||p.pallets<=EPS) continue;
+      const urgent=p.urgentPallets;
+      // Nothing urgent: no truck. Urgent but tiny or under the minimum: try the previous truck.
+      if(urgent>EPS&&urgent>=TINY&&p.pallets>=TRUCK_MIN-EPS) continue;
+      let j=i-1; while(j>=0&&plans.get(open[j])!.pallets<=EPS)j--;
+      const prev=open[j], next=open[i+1], lastDue=next??addDays(d,1);
+      const fresh=urgent<=EPS||(prev>=firstOpen&&p.lines.every(l=>l.immediate<=EPS||diff(prev,lastDue)<=l.limit));
+      const trial=open.slice(j+1,i+1);
+      let ok=fresh;
+      if(ok) {
+        trial.forEach(x=>closed.add(x));
+        const after=run(next??d);
+        if(urgent>EPS) ok=trucksOf(after.get(prev)!.urgentPallets)<=Math.max(1,trucksOf(plans.get(prev)!.pallets));
+        if(ok&&next) ok=trucksOf(after.get(next)!.urgentPallets)<=Math.max(1,trucksOf(plans.get(next)!.urgentPallets));
+        if(!ok) trial.forEach(x=>closed.delete(x));
+      }
+      if(ok) { if(urgent>EPS)merged.set(d,{to:prev,pallets:urgent}); plans=run(); changed=true; }
+      else forced.add(d);
     }
-    if(d>=from)week.push({day:d,plan,trucks:plan.pallets>EPS?Math.ceil((plan.pallets-EPS)/26):0});
+  }
+  const week:TrialDay[]=[];
+  for(let d=from;d<=end;d=addDays(d,1)) {
+    const plan=plans.get(d), m=merged.get(d);
+    if(!base.includes(d)) week.push({day:d,plan:blank(target),trucks:0,status:'noload'});
+    else if(!plan) week.push({day:d,plan:blank(target),trucks:0,status:m?'merged':'none',mergedInto:m?.to,moved:m?.pallets});
+    else week.push({day:d,plan,trucks:trucksOf(plan.pallets),
+      status:d<firstOpen?'closed':plan.pallets<=EPS?'none':plan.pallets<TRUCK_MIN-EPS?'under':'run'});
   }
   return week;
 }

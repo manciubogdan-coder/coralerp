@@ -206,3 +206,6 @@
 - [x] Achiziții: filă separată „Comandă cumulată · Test”, date din proiecția zilnică, cumulare 3/4 zile, țintă 26/52 paleți, norme pe furnizor și țări separate, paleți deja comandați incluși, calcule zilnice verificabile; fără lansări reale. 152 teste Achiziții trec, build OK și browser desktop/mobil cu date controlate; contul operațional real indisponibil, nepublicat.
 
 - [x] Corectare test Achiziții: plan succesiv pe 7 zile, propuneri anterioare scăzute, lipsuri anterioare separate și camioane 0/1/mai multe; cumularea opțională nu depășește 26 pal, urgentul poate necesita mai multe camioane. 156 teste trec; browser desktop/mobil cu date controlate confirmă 26 pal zilnic, 52 duminică și luni fără camion. Cont real neverificat, nepublicat.
+
+- [x] Test Achiziții după regulile camioanelor: fără sosire luni din Italia (doar cu comandă reală italiană), camionul de mâine închis, camion doar pentru marfă urgentă și completat spre 26 pal, sub 3 paleți/sub 22 → pe camionul dinainte dacă are loc și prospețimea permite, altfel marcat „sub 22”; zile fără camion. 18 teste trec, build OK, texte verificate cu date de probă; cont real neverificat, nepublicat.
+- [ ] Sărbători în planul de test (ex. încărcare 1 ianuarie) — așteaptă răspunsul lui Bogdan.

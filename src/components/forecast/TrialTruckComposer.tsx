@@ -10,11 +10,19 @@ import { useTruckOrigins } from '@/hooks/useTruckOrigins';
 import { businessDay } from '@/lib/forecastReconciliation';
 import { addDays } from '@/lib/achizitii/truckRadar';
 import { proposedSupplier, supplierCountry, type OriginRow } from '@/lib/achizitii/truckOrigins';
-import { trialWeek, type TrialLine } from '@/lib/achizitii/trialComposer';
+import { trialWeek, type TrialLine, type TrialDay } from '@/lib/achizitii/trialComposer';
+import { TRUCK_MAX, TRUCK_MIN } from '@/lib/achizitii/truckBuilder';
 import ClientOrdersForecast from './ClientOrdersForecast';
 const fmt=(n:number|null) => n==null?'—':n.toLocaleString('ro-RO',{maximumFractionDigits:1});
 const date=(d:string|null)=>d?`${d.slice(8,10)}.${d.slice(5,7)}.${d.slice(0,4)}`:'—';
 const HiddenForecast=React.memo(ClientOrdersForecast);
+const WEEKDAYS=['Du','Lu','Ma','Mi','Jo','Vi','Sâ'];
+const wd=(d:string)=>WEEKDAYS[new Date(`${d}T12:00:00Z`).getUTCDay()];
+const short=(d:string)=>`${wd(d)} ${d.slice(8,10)}.${d.slice(5,7)}`;
+/** What one day of the plan means, in the buyer's words. */
+const dayLabel=(d:TrialDay)=>d.status==='noload'?'Nu se încarcă':d.status==='none'?'Fără camion':d.status==='merged'?`Fără camion · ${fmt(d.moved??0)} pal pe ${short(d.mergedInto!)}`
+  :d.status==='closed'?(d.plan.pallets>0?`Închis · ${fmt(d.plan.pallets)} pal comandați`:'Închis')
+  :d.status==='under'?`${fmt(d.plan.pallets)} pal · sub ${TRUCK_MIN}`:`${d.trucks} ${d.trucks===1?'camion':'camioane'} · ${fmt(d.plan.pallets)} pal`;
 
 /** A read-only trial beside the established forecast; no order, stock or load mutations. */
 export default function TrialTruckComposer({ suppliedRows, suppliedOrigins }: { suppliedRows?: OriginRow[]; suppliedOrigins?: ReturnType<typeof useTruckOrigins>['origins'] } = {}) {
@@ -54,11 +62,17 @@ export default function TrialTruckComposer({ suppliedRows, suppliedOrigins }: { 
       <Button variant="outline" disabled={loading} onClick={()=>{setRows([]);setState({loading:true,error:null});setTick(t=>t+1);void originsRead.reload();}}>Actualizează datele</Button>
     </div>
     {loading?<p role="status">Se citește proiecția zilnică…</p>:error?<p role="alert" className="text-destructive">{error}</p>:<>
-      <div className="flex flex-wrap gap-2" aria-label="Plan pe 7 zile">{week.map(d=><Button key={d.day} variant={d.day===day?'default':'outline'} className="h-auto flex-col items-start py-2" onClick={()=>{put('test_zi',d.day);setDetail(null);}} aria-label={`Plan ${date(d.day)}`}><span>{date(d.day)}</span><span>{d.trucks===0?'Fără camion':`${d.trucks} ${d.trucks===1?'camion':'camioane'} · ${fmt(d.plan.pallets)} pal`}</span></Button>)}</div>
+      <div className="flex flex-wrap gap-2" aria-label="Plan pe 7 zile">{week.map(d=><Button key={d.day} variant={d.day===day?'default':'outline'} className={`h-auto flex-col items-start py-2 ${d.status==='under'&&d.day!==day?'border-destructive text-destructive':''} ${d.trucks===0&&d.day!==day?'text-muted-foreground':''}`} onClick={()=>{put('test_zi',d.day);setDetail(null);}} aria-label={`Plan ${date(d.day)}`}><span>{short(d.day)}</span><span>{dayLabel(d)}</span></Button>)}</div>
       <div className="rounded-lg border bg-muted/30 p-4 space-y-2">
-        <p className="text-lg font-semibold">{date(day)} · {selected.trucks} {selected.trucks===1?'camion':'camioane'} · {fmt(plan.pallets)} paleți</p>
-        <p className="text-sm">Deja comandat pentru sosire: {fmt(plan.existingPallets)} paleți. Prima zi, cu aceștia incluși: {fmt(plan.urgentPallets)} paleți. {plan.gap>0?`Mai lipsesc ${fmt(plan.gap)} paleți; nu adăugăm marfă fără necesar în intervalul sigur.`:plan.overflow?`Necesarul acestei zile cere ${selected.trucks} camioane; nu este pus într-un singur camion.`:'Ținta este acoperită.'}</p>
-        <p className="text-xs text-muted-foreground">Se scad stocul, livrările deja comandate și TOATE propunerile zilelor anterioare din plan. Nu se adună din nou aceeași marfă. Frunze și aromate: maximum 3 zile de necesar; căpățâni: până la 4. Aromatele rămân la kg întregi. Jumătățile se aplică normei de 220 kg/palet.</p>
+        <p className="text-lg font-semibold">{wd(day)} {date(day)} · {dayLabel(selected)}</p>
+        {selected.trucks>0&&selected.status!=='closed'&&<p className="text-sm text-muted-foreground">Încărcare {short(addDays(day,-1))}, sosire {short(day)}, în producție din {short(addDays(day,1))}.</p>}
+        <p className="text-sm">{selected.status==='noload'?'În ziua dinainte nu se încarcă în Italia, deci nu sosește camion. Necesarul acestor zile este pe camionul dinainte.'
+          :selected.status==='none'?'Nimic urgent pentru această sosire: marfa necesară vine cu camioanele dinainte.'
+          :selected.status==='merged'?`Erau urgenți doar ${fmt(selected.moved??0)} paleți. Au fost puși pe camionul de ${short(selected.mergedInto!)}, care avea loc.`
+          :selected.status==='closed'?`Camionul acesta este deja închis (se încarcă azi sau mâine). Se arată doar ce este comandat: ${fmt(plan.existingPallets)} paleți; nu se propune nimic nou.`
+          :selected.status==='under'?`Urgent până la următorul camion: ${fmt(plan.urgentPallets-plan.existingPallets)} paleți; deja comandat: ${fmt(plan.existingPallets)}. În zilele următoare nu mai este necesar care să poată veni mai devreme, iar camionul dinainte nu îl poate prelua. Rămâne sub minimul de ${TRUCK_MIN} paleți — hotărăști tu dacă îl aduci așa.`
+          :`Deja comandat: ${fmt(plan.existingPallets)} paleți. Urgent până la următorul camion, cu aceștia: ${fmt(plan.urgentPallets)} paleți. ${plan.overflow?`Urgentul depășește ${fmt(TRUCK_MAX)} paleți și camioanele dinainte sunt pline: forțat într-un camion sau ${selected.trucks} camioane.`:plan.pallets>plan.urgentPallets+0.05?'Restul este necesarul zilelor următoare, adus acum ca să umple camionul.':''}`}</p>
+        <p className="text-xs text-muted-foreground">Reguli aplicate: Italia încarcă Lu–Sâ și sosește Ma–Du (luni doar dacă există deja comandă); camionul de azi și de mâine este închis; camion {TRUCK_MIN}–{fmt(TRUCK_MAX)} paleți; pornește doar dacă există marfă urgentă și se completează cu necesarul zilelor următoare; sub 3 paleți sau sub minim, marfa trece pe camionul dinainte dacă are loc; frunze și aromate cel mult 3 zile înainte de folosire, căpățâni cel mult 5. Se scad stocul, comenzile lansate și propunerile camioanelor dinainte.</p>
       </div>
       {plan.unknown.length>0&&<p role="alert" className="text-destructive">Fără normă de palet: {plan.unknown.join(', ')}. Nu sunt incluse în totalul paleților.</p>}
       {plan.unavailable.length>0&&<p role="alert" className="text-destructive">Stoc proiectat necunoscut: {plan.unavailable.join(', ')}. Simularea este incompletă pentru aceste produse.</p>}

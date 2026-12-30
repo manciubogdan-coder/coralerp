@@ -64,10 +64,10 @@ describe('successive seven-day plan',()=>{
     expect(p.lines[0].quantity).toBe(1600);
   });
   it('subtracts prior proposals so rounding can leave a day with no new truck',()=>{
-    const w=trialWeek([row('Indivia riccia',100,200)],today,arrival,{country:'Italia',target:26,days:4});
-    expect(w[0].plan.lines[0].quantity).toBe(400);
-    expect(w[1].plan.lines[0].quantity).toBe(0);
-    expect(w[1].trucks).toBe(0);
+    const w=trialWeek([row('Indivia riccia',100,300)],today,'2027-01-01',{country:'Italia',target:26,days:4});
+    // The quarter-pallet days after it ride on the same truck (heads: up to 5 days before use).
+    expect(w[0].plan.lines[0].quantity).toBe(800);
+    expect(w[1].trucks).toBe(0); expect(w[2].trucks).toBe(0);
   });
   it('keeps real daily demand at 26 pallets instead of accumulating 80 for a later start',()=>{
     const w=trialWeek([row('Indivia riccia',10400,20800)],today,'2027-01-02',{country:'Italia',target:26,days:4});
@@ -77,7 +77,40 @@ describe('successive seven-day plan',()=>{
     expect(w.find(d=>d.day==='2027-01-03')!.trucks).toBe(2);
   });
   it('uses more trucks only if urgent consumption needs them',()=>{
-    const w=trialWeek([row('Indivia riccia',20800,41600)],today,arrival,{country:'Italia',target:26});
+    const w=trialWeek([row('Indivia riccia',20800,62400)],today,'2027-01-01',{country:'Italia',target:26});
     expect(w[0].trucks).toBe(2);expect(w[0].plan.pallets).toBe(52);
+  });
+});
+describe('truck rules in the trial plan',()=>{
+  const mix=()=>[row('Indivia riccia',2400,6000),row('Iceberg',2000,5000),row('Rucola',660,1500),row('Latuga Bowl',440,900),row('Radicchio rosso',500,3000),row('Menta',20,50)];
+  it('takes nothing new on the truck arriving tomorrow: it is already closed',()=>{
+    const w=trialWeek([row('Indivia riccia',2400,0)],today,arrival,{country:'Italia'});
+    expect(w[0].status).toBe('closed'); expect(w[0].plan.pallets).toBe(0);
+  });
+  it('has no Monday truck from Italy, also when another country delivers that Monday',()=>{
+    const sp={...row('Menta',100,0),defaultSupplierName:'Coastline Farms',defaultSupplierId:'sp',orderedPerDate:{'2027-01-04':300}};
+    const origins=[{supplier_id:'sp',supplier_name:'Coastline Farms',country:'Spania'}];
+    const w=trialWeek([...mix(),sp],today,'2027-01-01',{country:'Italia',origins,days:4});
+    expect(w.find(d=>d.day==='2027-01-04')!.status).toBe('noload');
+    // Sunday's truck carries Monday and Tuesday.
+    expect(w.find(d=>d.day==='2027-01-03')!.plan.pallets).toBeGreaterThanOrEqual(22);
+  });
+  it('runs every truck between 22 and 26.5 pallets and leaves days without a truck',()=>{
+    const w=trialWeek(mix(),today,'2027-01-01',{country:'Italia',days:4,half:true});
+    const running=w.filter(d=>d.trucks>0);
+    expect(running.length).toBeGreaterThan(0);
+    for(const d of running){expect(d.status).toBe('run');expect(d.plan.pallets).toBeGreaterThanOrEqual(22);expect(d.plan.pallets).toBeLessThanOrEqual(26.5);}
+    expect(w.find(d=>d.day==='2027-01-06')!.status).toBe('none');
+  });
+  it('squeezes a few urgent kilos onto the full truck before instead of running a truck for them',()=>{
+    const w=trialWeek([row('Rucola',2860,8580),row('Menta',20,80)],today,'2027-01-01',{country:'Italia',days:4,half:false});
+    const sat=w.find(d=>d.day==='2027-01-02')!;
+    expect(sat.status).toBe('merged'); expect(sat.mergedInto).toBe('2027-01-01'); expect(sat.trucks).toBe(0);
+    expect(w[0].plan.lines.find(l=>l.row.name==='Menta')!.quantity).toBeGreaterThan(0);
+    expect(w[0].plan.pallets).toBeLessThanOrEqual(26.5); expect(w[0].trucks).toBe(1);
+  });
+  it('shows a truck under the minimum when demand cannot fill it, never as a normal truck',()=>{
+    const w=trialWeek([row('Indivia riccia',1000,4000),row('Rucola',330,1200)],today,'2027-01-01',{country:'Italia',days:4});
+    expect(w.filter(d=>d.trucks>0).every(d=>d.status==='under')).toBe(true);
   });
 });
