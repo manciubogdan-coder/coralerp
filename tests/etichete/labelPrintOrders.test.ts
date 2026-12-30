@@ -25,3 +25,50 @@ test('orders stay on separate rows and are grouped by store and nonstandard deli
 test('printed progress counts every row and never loses unprinted rows', () => {
   expect(labelPrintSummary([{ tiparita: true }, { tiparita: false }, { tiparita: true }])).toEqual({ total: 3, printed: 2, remaining: 1 });
 });
+
+test('only an administrator may unmark a printed label', async () => {
+  const { canUnmarkLabel } = await import('../../supabase/functions/_shared/labelPrintRules');
+  expect(canUnmarkLabel(false)).toBe(false);
+  expect(canUnmarkLabel(true)).toBe(true);
+});
+
+test('a supplement preserves the initial quantity and detects a changed Senior label', async () => {
+  const { labelSnapshot, labelChange } = await import('../../supabase/functions/_shared/labelPrintRules');
+  const printed = labelSnapshot({ cantitate: 200, eticheta: 'ETICHETE SPANAC LIDL' });
+  const changed = labelSnapshot({ cantitate: 250, eticheta: 'ETICHETE SPANAC NOU' });
+  expect(labelChange(printed,changed)).toEqual({ diferenta:50, eticheta_schimbata:true });
+  expect(printed.cantitate).toBe(200);
+  expect(labelChange(changed,labelSnapshot({cantitate:220,eticheta:'ETICHETE SPANAC NOU'}))).toEqual({diferenta:-30,eticheta_schimbata:false});
+});
+
+test('HoReCa is summed per configured group, product, unit and Senior label only', async () => {
+  const { labelDisplayRows } = await import('../../supabase/functions/_shared/labelPrintRules');
+  const base = {produs_id:'p1',produs_nume:'Spanac',unitate_masura:'kg',eticheta:'ETICHETE CORAL',numar_comanda:'1',status:'pending',data_productie:'2026-12-30',tiparita:false};
+  const rows = [
+    {...base,id:'1',magazin:'ABA',horeca_group:'Mircea',cantitate:12},
+    {...base,id:'2',magazin:'BAMIS',horeca_group:'Mircea',cantitate:8},
+    {...base,id:'3',magazin:'COANDI',horeca_group:'Caterin',cantitate:5},
+    {...base,id:'4',magazin:'LIDL',horeca_group:null,cantitate:10},
+  ];
+  const groups = groupLabelOrders(rows);
+  const mircea = groups.find(g=>g.store==='HoReCa · Mircea')!;
+  expect(labelDisplayRows(mircea.orders,true).map(r=>r.quantity)).toEqual([20]);
+  expect(labelDisplayRows(mircea.orders,true)[0].orders.map(o=>o.id)).toEqual(['1','2']);
+  expect(groups.find(g=>g.store==='HoReCa · Caterin')!.orders.length).toBe(1);
+  expect(labelDisplayRows([{...rows[0]}, {...rows[1],eticheta:'ALTĂ ETICHETĂ'}],true).length).toBe(2);
+});
+
+test('repeated reads reuse a version but returning to an old quantity creates a new unprinted revision', async () => {
+  const { labelSnapshot,nextLabelFingerprint } = await import('../../supabase/functions/_shared/labelPrintRules');
+  const a = labelSnapshot({cantitate:100,eticheta:'E'}), b = labelSnapshot({cantitate:150,eticheta:'E'});
+  expect(nextLabelFingerprint(a,'hashA',{id:'first',amprenta:'hashA',continut:a})).toBe('hashA');
+  expect(nextLabelFingerprint(a,'hashA',{id:'second',amprenta:'hashB:first',continut:b})).toBe('hashA:second');
+});
+
+test('an edit before any printing is the full initial order, not a supplement', async () => {
+  const {labelVersionState} = await import('../../supabase/functions/_shared/labelPrintRules');
+  const a={id:'a',continut:{cantitate:200},tiparita_la:null},b={id:'b',continut:{cantitate:250},tiparita_la:null};
+  expect(labelVersionState([a,b],b)).toEqual({base:b,reference:b,changed:false});
+  const printed={...a,tiparita_la:'2026-12-30T08:00:00Z'};
+  expect(labelVersionState([printed,b],b)).toEqual({base:printed,reference:printed,changed:true});
+});

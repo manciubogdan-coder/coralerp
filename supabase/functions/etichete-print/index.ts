@@ -2,7 +2,9 @@ import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { z } from 'npm:zod@3.25.76';
 import { LEGACY_URL, LEGACY_ANON } from '../_shared/appData.ts';
-import { isLabelPrintOrder } from '../_shared/labelPrintRules.ts';
+import { isLabelPrintOrder, canUnmarkLabel } from '../_shared/labelPrintRules.ts';
+
+import { enrichOrders } from './versions.ts';
 
 const headers = {
   ...corsHeaders,
@@ -16,18 +18,19 @@ const daySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => {
   const date = new Date(`${value}T12:00:00Z`);
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 });
-const markSchema = z.object({ comanda_id: z.string().uuid(), tiparita: z.boolean() });
+const markSchema = z.object({ comanda_id: z.string().uuid(), tiparita: z.boolean(), versiune_id: z.string().uuid().optional() });
 const authOptions = { auth: { persistSession: false, autoRefreshToken: false } };
 
 async function ordersForDay(legacy: any, day: string) {
   const orders: any[] = [];
-  for (let offset = 0; ; offset += 1000) {
+  for (let offset = 0; ;) {
     const { data, error } = await legacy.from('productie_comenzi')
       .select('id,numar_comanda,magazin,punct_livrare,produs_id,cantitate,baxare,status,tip_comanda,data_productie,productie_produse(nume,unitate_masura)')
       .eq('data_productie', day).gt('cantitate', 0).order('id').range(offset, offset + 999);
     if (error) throw error;
     orders.push(...(data ?? []));
-    if (!data || data.length < 1000) break;
+    if (!data?.length) break;
+    offset += data.length;
   }
   return orders.filter(isLabelPrintOrder);
 }
@@ -74,54 +77,53 @@ Deno.serve(async req => {
       const day = parsed.data;
       const orders = await ordersForDay(legacy, day);
       const marks = await printMarks(cloud, orders.map(order => order.id));
-      return json({
-        day,
-        orders: orders.map(order => {
-          const product = Array.isArray(order.productie_produse) ? order.productie_produse[0] : order.productie_produse;
-          const mark = marks.get(order.id);
-          return {
-            id: order.id,
-            numar_comanda: String(order.numar_comanda ?? ''),
-            magazin: String(order.magazin ?? ''),
-            punct_livrare: order.punct_livrare ?? null,
-            produs_id: order.produs_id,
-            produs_nume: product?.nume ?? 'Produs neprecizat',
-            unitate_masura: product?.unitate_masura ?? 'buc',
-            cantitate: Number(order.cantitate),
-            baxare: order.baxare ?? null,
-            status: String(order.status ?? ''),
-            data_productie: day,
-            tiparita: !!mark,
-            tiparita_la: mark?.tiparita_la ?? null,
-            tiparita_de: mark?.tiparita_de ?? null,
-          };
-        }),
-      });
+      const enriched = await enrichOrders(legacy, cloud, orders, marks);
+      return json({ day, can_unmark: rolesResult.data?.some((r: any) => r.role === 'admin'), orders: enriched });
     }
 
     const parsed = markSchema.safeParse(await req.json());
     if (!parsed.success) return json({ error: 'Comanda sau starea tipăririi este invalidă.' }, 400);
-    const { comanda_id, tiparita } = parsed.data;
+    const { comanda_id, tiparita, versiune_id } = parsed.data;
+    const isAdmin = rolesResult.data?.some((r: any) => r.role === 'admin') === true;
+    if (!tiparita && !canUnmarkLabel(isAdmin)) return json({ error: 'Doar administratorul poate retrage o bifă de tipărire.' }, 403);
     const { data: order, error: orderError } = await legacy.from('productie_comenzi')
       .select('id,cantitate,magazin,tip_comanda').eq('id', comanda_id).maybeSingle();
     if (orderError) throw orderError;
     if (!order) return json({ error: 'Comanda nu mai există.' }, 404);
     if (!isLabelPrintOrder(order)) return json({ error: 'Această comandă nu intră în lista de etichete.' }, 400);
 
+    if (versiune_id) {
+      const { data: version, error: readError } = await cloud.from('etichete_comenzi_versiuni').select('*').eq('id', versiune_id).eq('comanda_id', comanda_id).maybeSingle();
+      if (readError) throw readError;
+      if (!version) return json({ error: 'Versiunea nu mai există. Actualizează lista.' }, 409);
+      if (tiparita) {
+        const full = await ordersForDay(legacy, version.continut.data_productie);
+        const currentOrder = full.find(o => o.id === comanda_id);
+        if (!currentOrder) return json({ error: 'Comanda s-a modificat. Actualizează lista.' }, 409);
+        const enriched = await enrichOrders(legacy, cloud, [currentOrder], await printMarks(cloud, [comanda_id]));
+        const current = enriched[0];
+        if ((current.modificare?.versiune_id || current.versiune_id) !== versiune_id && !version.tiparita_la) return json({ error: 'Comanda s-a modificat. Tipărește versiunea actuală.' }, 409);
+      }
+      const patch = tiparita ? { tiparita_la: new Date().toISOString(), tiparita_de: String(auth.user.email || auth.user.id).slice(0,200) } : { tiparita_la: null, tiparita_de: null };
+      // First print wins: repeated clicks must not overwrite the operator or time.
+      let write = cloud.from('etichete_comenzi_versiuni').update(patch).eq('id', versiune_id);
+      if (tiparita) write = write.is('tiparita_la', null);
+      const { error } = await write;
+      if (error) throw error;
+      return json({ comanda_id, versiune_id, tiparita });
+    }
+    // Older published clients remain compatible, but may not acknowledge unseen changes.
+    const versions = await cloud.from('etichete_comenzi_versiuni').select('id').eq('comanda_id', comanda_id);
+    if (versions.error) throw versions.error;
+    if (versions.data?.length) return json({ error: 'Actualizează aplicația pentru a confirma versiunea etichetelor.' }, 409);
     if (!tiparita) {
       const { error } = await cloud.from('etichete_tiparire_comenzi').delete().eq('comanda_id', comanda_id);
       if (error) throw error;
       return json({ comanda_id, tiparita: false, tiparita_la: null, tiparita_de: null });
     }
-    const now = new Date().toISOString();
-    const { data, error } = await cloud.from('etichete_tiparire_comenzi').upsert({
-      comanda_id,
-      tiparita_la: now,
-      tiparita_de: String(auth.user.email ?? auth.user.id).slice(0, 200),
-      actualizat_la: now,
-    }, { onConflict: 'comanda_id' }).select('comanda_id,tiparita_la,tiparita_de').single();
+    const { data, error } = await cloud.from('etichete_tiparire_comenzi').upsert({ comanda_id, tiparita_la: new Date().toISOString(), tiparita_de: String(auth.user.email || auth.user.id).slice(0,200) }, { onConflict: 'comanda_id', ignoreDuplicates: true });
     if (error) throw error;
-    return json({ comanda_id, tiparita: true, tiparita_la: data.tiparita_la, tiparita_de: data.tiparita_de });
+    return json({ comanda_id, tiparita: true });
   } catch (error) {
     console.error('etichete-print', error);
     return json({ error: error instanceof Error ? error.message : 'Evidența tipăririi nu este disponibilă.' }, 500);

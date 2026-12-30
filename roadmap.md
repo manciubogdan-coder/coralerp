@@ -188,3 +188,5 @@
 - [x] Picking HoReCa: o comandă pe grupă și zi, produse centralizate, numărare integrală comună și detalii pentru lipsuri pe client; sesiunile originale păstrate.
 - [x] Verificare: 9 teste și ecran complet desktop/mobil cu date de test; pornire și numărare 12+8=20 kg pe rândurile originale. Sesiunea reală indisponibilă; nepublicat.
 - [x] Etichete → „Comenzi pe magazine”: comenzi grupate pe magazin pentru data producției aleasă, filtru de dată sus, bife persistente cu cine/când a tipărit și detalii baxare. 3 teste, Deno check și browser desktop/mobil cu date simulate trec; funcția instalată. Sesiunea reală nu a fost verificată; nepublicat.
+
+- [x] Etichete: denumirea din rețeta activă Senior prin codul mapat, versiuni și bife separate pentru modificări după tipărire, retragere doar administrator verificată server-side; HoReCa centralizat pe produs/grupă. 8 teste, Deno check, browser desktop/mobil cu date controlate și refuz 401 fără sesiune; funcția instalată. Contul real și citirea rețetelor pentru comenzile lui nu au fost verificate; nepublicat.

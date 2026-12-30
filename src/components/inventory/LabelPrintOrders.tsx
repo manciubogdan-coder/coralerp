@@ -10,7 +10,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { fetchLabelPrintOrders, setLabelPrinted, type LabelPrintResponse } from '@/lib/etichetePrintApi';
-import { groupLabelOrders, labelPrintSummary, type LabelPrintOrder } from '../../../supabase/functions/_shared/labelPrintRules';
+import { groupLabelOrders, labelDisplayRows, labelPrintSummary, type LabelPrintOrder } from '../../../supabase/functions/_shared/labelPrintRules';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const today = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Bucharest' });
@@ -46,36 +46,38 @@ export default function LabelPrintOrders() {
     queryKey,
     queryFn: () => fetchLabelPrintOrders(day),
     staleTime: 30_000,
+    refetchInterval: 60_000,
+    refetchIntervalInBackground: false,
   });
   const mutation = useMutation({
-    mutationFn: ({ comanda_id, tiparita }: { comanda_id: string; tiparita: boolean }) => setLabelPrinted(comanda_id, tiparita),
-    onMutate: async ({ comanda_id, tiparita }) => {
-      await queryClient.cancelQueries({ queryKey });
-      const previous = queryClient.getQueryData<LabelPrintResponse>(queryKey);
-      queryClient.setQueryData<LabelPrintResponse>(queryKey, old => old ? {
-        ...old,
-        orders: old.orders.map(order => order.id === comanda_id
-          ? { ...order, tiparita, ...(tiparita ? {} : { tiparita_la: null, tiparita_de: null }) }
-          : order),
-      } : old);
-      return { previous };
+    mutationFn: async ({ rows, tiparita, changed }: { rows: LabelPrintOrder[]; tiparita: boolean; changed: boolean }) => {
+      for (const row of rows) {
+        const mark = changed ? row.modificare : row;
+        const versionId = changed ? row.modificare?.versiune_id : row.versiune_id;
+        if (!versionId || (tiparita && mark?.tiparita) || (!tiparita && !mark?.tiparita)) continue;
+        await setLabelPrinted(row.id, tiparita, versionId);
+      }
     },
-    onError: (cause, _variables, context) => {
-      if (context?.previous) queryClient.setQueryData(queryKey, context.previous);
-      toast.error(cause instanceof Error ? cause.message : 'Bifa nu a putut fi salvată. Reîncearcă.');
-    },
-    onSuccess: mark => {
-      queryClient.setQueryData<LabelPrintResponse>(queryKey, old => old ? {
-        ...old,
-        orders: old.orders.map(order => order.id === mark.comanda_id ? { ...order, ...mark } : order),
-      } : old);
-    },
+    onError: cause => toast.error(cause instanceof Error ? cause.message : 'Bifa nu a putut fi salvată. Actualizează lista.'),
     onSettled: () => queryClient.invalidateQueries({ queryKey }),
   });
+  const renderCheck = (rows: LabelPrintOrder[], changed = false) => {
+    const applicable = rows.filter(o => changed ? !!o.modificare : true);
+    const printed = applicable.filter(o => changed ? o.modificare?.tiparita : o.tiparita).length;
+    const allPrinted = printed === applicable.length;
+    // A partially printed group may finish its remaining lines, never unmark its printed part.
+    const locked = allPrinted && !data?.can_unmark;
+    const stale = !changed && applicable.some(o => o.modificare && !o.tiparita);
+    return <Checkbox checked={allPrinted ? true : printed ? 'indeterminate' : false}
+      disabled={mutation.isPending || locked || stale}
+      title={locked ? 'Doar administratorul poate debifa' : stale ? 'Tipărește modificarea actuală, nu versiunea veche' : undefined}
+      onCheckedChange={checked => mutation.mutate({ rows: applicable, tiparita: checked === true, changed })}
+      aria-label={`${changed ? 'Modificare tipărită' : 'Etichetă tipărită'} pentru ${rows[0].produs_nume}, comanda ${rows.map(o => o.numar_comanda).join(', ')}`} />;
+  };
 
   const orders = data?.orders ?? [];
   const groups = useMemo(() => groupLabelOrders(orders), [orders]);
-  const summary = labelPrintSummary(orders);
+  const summary = labelPrintSummary(orders.map(o => ({ tiparita: o.modificare ? o.modificare.tiparita : o.tiparita })));
   const setDay = (value: string) => {
     if (!validDay(value)) return;
     setSearchParams(previous => {
@@ -93,7 +95,7 @@ export default function LabelPrintOrders() {
             <CalendarDays className="h-4 w-4" /> Data producției
           </Label>
           <Input id="etichete-print-date" type="date" value={day} onChange={event => setDay(event.target.value)} className="w-full bg-background md:w-44" />
-          <p className="text-xs text-muted-foreground">Comenzile pe magazine pentru ziua selectată.</p>
+          <p className="text-xs text-muted-foreground">Magazine separat; HoReCa centralizat pe grupă și produs. Bifele se retrag numai de administrator.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant="outline">{groups.length} magazine</Badge>
@@ -122,45 +124,57 @@ export default function LabelPrintOrders() {
       )}
 
       {groups.map(group => {
-        const progress = labelPrintSummary(group.orders);
+        const progress = labelPrintSummary(group.orders.map(o => ({tiparita: o.modificare ? o.modificare.tiparita : o.tiparita})));
+        const horeca = group.store.startsWith('HoReCa · ');
+        const display = labelDisplayRows(group.orders, horeca);
         return (
           <section key={group.store} className="overflow-hidden rounded-lg border bg-card">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-3 py-2.5">
               <div>
                 <h3 className="font-semibold">{group.store}</h3>
-                <p className="text-xs text-muted-foreground">{progress.total} rânduri de tipărit</p>
+                <p className="text-xs text-muted-foreground">{display.length} produse · {progress.total} rânduri originale</p>
               </div>
               <Badge variant={progress.remaining === 0 ? 'secondary' : 'outline'}>{progress.printed} / {progress.total} tipărite</Badge>
             </div>
-            <Table className="min-w-[720px]">
+            <Table className="min-w-[1050px]">
               <TableHeader>
                 <TableRow>
                   <TableHead className="h-9 w-14">Bifă</TableHead>
                   <TableHead className="h-9">Comandă</TableHead>
                   <TableHead className="h-9">Produs</TableHead>
+                  <TableHead className="h-9">Etichetă din rețeta Senior</TableHead>
                   <TableHead className="h-9 text-right">Cantitate</TableHead>
                   <TableHead className="h-9">Baxare</TableHead>
                   <TableHead className="h-9">Stare tipărire</TableHead>
+                  <TableHead className="h-9">Modificare / suplimentare</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {group.orders.map(order => (
-                  <TableRow key={order.id} className={order.tiparita ? 'bg-primary/5' : undefined}>
-                    <TableCell className="py-2">
-                      <Checkbox
-                        checked={order.tiparita}
-                        disabled={mutation.isPending}
-                        onCheckedChange={checked => mutation.mutate({ comanda_id: order.id, tiparita: checked === true })}
-                        aria-label={`Etichetă tipărită pentru ${order.produs_nume}, comanda ${order.numar_comanda}`}
-                      />
+                {display.map(row => {
+                  const changed = row.orders.filter(o => o.modificare);
+                  const delta = changed.reduce((n,o) => n + (o.modificare?.diferenta || 0),0);
+                  const labelChanged = changed.some(o => o.modificare?.eticheta_schimbata);
+                  return <TableRow key={row.key} className={changed.length ? 'bg-accent/50' : row.orders.every(o => o.tiparita) ? 'bg-primary/5' : undefined}>
+                    <TableCell className="py-2">{renderCheck(row.orders)}</TableCell>
+                    <TableCell className="py-2 font-medium">{horeca ? 'Centralizat' : row.orders[0].numar_comanda || '—'}</TableCell>
+                    <TableCell className="py-2">{row.name}
+                      {horeca && <details className="mt-1 text-xs text-muted-foreground"><summary>Magazine și comenzi ({row.orders.length})</summary>{row.orders.map(o => <div key={o.id}>{o.magazin} · {o.numar_comanda}: {quantity(o.cantitate)} {o.unitate_masura}</div>)}</details>}
                     </TableCell>
-                    <TableCell className="py-2 font-medium">{order.numar_comanda || '—'}</TableCell>
-                    <TableCell className="py-2">{order.produs_nume}</TableCell>
-                    <TableCell className="py-2 text-right tabular-nums">{quantity(order.cantitate)} {order.unitate_masura || 'buc'}</TableCell>
-                    <TableCell className="py-2 text-muted-foreground">{order.baxare || '—'}</TableCell>
-                    <TableCell className="py-2"><MarkCell order={order} /></TableCell>
-                  </TableRow>
-                ))}
+                    <TableCell className="py-2 max-w-64">{row.label}</TableCell>
+                    <TableCell className="py-2 text-right tabular-nums">{quantity(row.quantity)} {row.orders[0].unitate_masura || 'buc'}</TableCell>
+                    <TableCell className="py-2 text-muted-foreground">{horeca ? '—' : row.orders[0].baxare || '—'}</TableCell>
+                    <TableCell className="py-2">
+                      <div className="space-y-1">{row.orders.map(o => <div key={o.id}>{horeca && <span className="text-xs text-muted-foreground">{o.magazin}: </span>}<MarkCell order={o} /></div>)}</div>
+                      {row.orders.some(o => (o.istoric?.length || 0) > 1) && <details className="mt-1 text-xs"><summary>Istoric tipărire</summary>{row.orders.flatMap(o => (o.istoric || []).map((v,i) => <div key={`${o.id}-${i}`}>{quantity(v.cantitate)} {o.unitate_masura} · {v.eticheta || '—'} · {v.tiparita_la ? `Tipărită ${markedAt(v.tiparita_la)} · ${v.tiparita_de}` : 'Netipărită'}</div>))}</details>}
+                    </TableCell>
+                    <TableCell className={`py-2 ${changed.length ? 'bg-accent text-accent-foreground' : ''}`}>
+                      {changed.length ? <div className="space-y-2"><div className="font-semibold text-xs">{delta > 0 ? `Suplimentare +${quantity(delta)}` : delta < 0 ? `Reducere ${quantity(delta)}` : 'Modificare'} {row.orders[0].unitate_masura}</div>
+                        {labelChanged && <div className="text-xs">Etichetă schimbată — retipărire</div>}
+                        <div className="flex items-center gap-2">{renderCheck(changed,true)}<span className="text-xs">{changed.every(o => o.modificare?.tiparita) ? 'Modificare tipărită' : 'Modificare de tipărit'}</span></div>
+                      </div> : '—'}
+                    </TableCell>
+                  </TableRow>;
+                })}
               </TableBody>
             </Table>
           </section>
