@@ -71,8 +71,14 @@ export default function TrialTruckComposer({ suppliedRows, suppliedOrigins }: { 
   const plan=selected.plan;
   const loading=!suppliedRows&&(state.loading||originsRead.loading);
   const error=!suppliedRows&&(state.error||originsRead.error?.message);
-  const shown=plan.lines.filter(l=>l.quantity>0||l.earlyShortage);
   const actual=trialOrders(source,day,country,origins);
+  const orderedByKey=useMemo(()=>{
+    const map=new Map<string,{qty:number;supplier:string;row:OriginRow}>();
+    for(const {row,order} of actual){const cur=map.get(row.key);if(cur)cur.qty+=order.qty;else map.set(row.key,{qty:order.qty,supplier:order.supplier,row});}
+    return map;
+  },[actual]);
+  const shown=plan.lines.filter(l=>l.quantity>0||l.earlyShortage||(orderedByKey.get(l.row.key)?.qty||0)>0);
+  const extraOrdered=useMemo(()=>{const keys=new Set(plan.lines.map(l=>l.row.key));return [...orderedByKey.values()].filter(o=>!keys.has(o.row.key));},[orderedByKey,plan.lines]);
   const proposed=plan.lines.reduce((s,l)=>s+l.quantity,0);
   const comparison=useMemo(()=>trialComparison(source,selected,today,country,origins),[source,selected,today,country,origins]);
   const orderLines=useMemo<TruckOrderLine[]>(()=>plan.lines.filter(l=>l.quantity>0&&l.row.productId).map(l=>({key:l.row.key,productId:l.row.productId!,name:l.row.name,unit:l.row.unit,kg:l.quantity,suggested:l.quantity,supplierId:proposedSupplier(l.row).supplierId})),[plan]);
@@ -105,7 +111,11 @@ export default function TrialTruckComposer({ suppliedRows, suppliedOrigins }: { 
     </div>
     <p className="text-sm text-muted-foreground">Se mai poate comanda pentru sosiri din <b>{short(firstOpen)}</b> încolo (comanda se dă cu {rule.advanceDays} zile înainte de încărcare, până la ora {rule.cutoff}; tranzit {rule.transitDays} zi). {idle.length>0?<>Zile fără producție, fără nicio comandă de client în Senior: <b>{idle.map(short).join(', ')}</b> — nu se scade consum în ele.</>:useIdle?'Toate zilele din plan au comenzi de clienți, deci consum.':'Consumul mediu se scade și în zilele fără comenzi de clienți.'}</p>
     {loading?<p role="status">Se citește proiecția zilnică…</p>:error?<p role="alert" className="text-destructive">{error}</p>:<>
-      <div className="flex flex-wrap gap-2" aria-label="Plan pe 7 zile">{week.map(d=><Button key={d.day} variant={d.day===day?'default':'outline'} className={`h-auto flex-col items-start py-2 ${d.status==='under'&&d.day!==day?'border-destructive text-destructive':''} ${d.trucks===0&&d.day!==day?'text-muted-foreground':''}`} onClick={()=>{put('test_zi',d.day);setDetail(null);}} aria-label={`Plan ${date(d.day)}`}><span>{short(d.day)}</span><span>{dayLabel(d)}</span><span className="text-xs">{trialOrderStatus(trialOrders(source,d.day,country,origins),d.plan.lines.reduce((s,l)=>s+l.quantity,0))}</span></Button>)}</div>
+      <div className="flex flex-wrap gap-2" aria-label="Plan pe 7 zile">{week.map(d=>{
+        const dayOrders=trialOrders(source,d.day,country,origins), proposedQty=d.plan.lines.reduce((s,l)=>s+l.quantity,0), proposedPal=d.plan.lines.reduce((s,l)=>s+l.pallets,0);
+        const showSplit=d.plan.existingPallets>0||proposedPal>0||dayOrders.length>0||proposedQty>0;
+        return <Button key={d.day} variant={d.day===day?'default':'outline'} className={`h-auto flex-col items-start text-left py-2 ${d.status==='under'&&d.day!==day?'border-destructive text-destructive':''} ${d.trucks===0&&d.day!==day?'text-muted-foreground':''}`} onClick={()=>{put('test_zi',d.day);setDetail(null);}} aria-label={`Plan ${date(d.day)}`}><span>{short(d.day)}</span><span>{dayLabel(d)}</span>{showSplit&&<span className="text-xs">Comandat {fmt(d.plan.existingPallets)} · Propus {fmt(proposedPal)} pal</span>}<span className="text-xs">{trialOrderStatus(dayOrders,proposedQty)}</span></Button>;
+      })}</div>
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" onClick={()=>setShowOrders(v=>!v)}>Comenzi existente ({actual.length})</Button>
         <Button variant="outline" onClick={()=>setCompare(v=>!v)}>Compară cu proiecția</Button>
@@ -132,10 +142,13 @@ export default function TrialTruckComposer({ suppliedRows, suppliedOrigins }: { 
       {plan.unavailable.length>0&&<p role="alert" className="text-destructive">Stoc proiectat necunoscut: {plan.unavailable.join(', ')}. Simularea este incompletă pentru aceste produse.</p>}
       {shown.some(l=>l.earlyShortage)&&<p role="alert" className="text-destructive">Produsele marcate ajung pe minus înainte ca marfa de pe acest camion să poată fi folosită, iar camioanele dinainte nu mai pot fi comandate. Planul nu le poate acoperi singur: cere azi supliment pe un camion deja comandat sau ia din altă sursă. Deschide calculul ca să vezi ziua și cantitatea.</p>}
       <div className="overflow-auto max-h-[65vh] rounded-md border"><Table>
-        <TableHeader className="sticky top-0 bg-background z-10"><TableRow>{['Produs','Furnizor','Prima zi','Necesar cumulat','Propunere','Paleți','Ajunge până','Calcul'].map(h=><TableHead key={h} className="whitespace-nowrap">{h}</TableHead>)}</TableRow></TableHeader>
-        <TableBody>{shown.map(l=><TableRow key={l.row.key}><TableCell className="min-w-36">{l.row.name}{l.earlyShortage&&<span className="block text-xs text-destructive">Lipsă înainte de sosire</span>}</TableCell><TableCell>{l.supplier}</TableCell><TableCell className="whitespace-nowrap">{fmt(l.immediate)} {l.row.unit}</TableCell><TableCell className="whitespace-nowrap">{fmt(l.cumulative)} {l.row.unit}</TableCell><TableCell className="font-semibold whitespace-nowrap">{fmt(l.quantity)} {l.row.unit}</TableCell><TableCell>{l.per?fmt(l.pallets):'—'}</TableCell><TableCell className="whitespace-nowrap">{date(l.coveredUntil)}</TableCell><TableCell><Button size="sm" variant="outline" onClick={()=>setDetail(l)} aria-label={`Verifică ${l.row.name}`}>Verifică</Button></TableCell></TableRow>)}</TableBody>
+        <TableHeader className="sticky top-0 bg-background z-10"><TableRow>{['Produs','Furnizor','Prima zi','Necesar cumulat','Deja comandat','Propunere','Paleți propuși','Ajunge până','Calcul'].map(h=><TableHead key={h} className="whitespace-nowrap">{h}</TableHead>)}</TableRow></TableHeader>
+        <TableBody>
+          {shown.map(l=>{const ordered=orderedByKey.get(l.row.key)?.qty||0; return <TableRow key={l.row.key}><TableCell className="min-w-36">{l.row.name}{l.earlyShortage&&<span className="block text-xs text-destructive">Lipsă înainte de sosire</span>}</TableCell><TableCell>{l.supplier}</TableCell><TableCell className="whitespace-nowrap">{fmt(l.immediate)} {l.row.unit}</TableCell><TableCell className="whitespace-nowrap">{fmt(l.cumulative)} {l.row.unit}</TableCell><TableCell className={`whitespace-nowrap ${ordered>0?'font-medium':'text-muted-foreground'}`}>{fmt(ordered)} {l.row.unit}</TableCell><TableCell className={`whitespace-nowrap ${l.quantity>0?'font-semibold':'text-muted-foreground'}`}>{fmt(l.quantity)} {l.row.unit}</TableCell><TableCell>{l.per?fmt(l.pallets):'—'}</TableCell><TableCell className="whitespace-nowrap">{date(l.coveredUntil)}</TableCell><TableCell><Button size="sm" variant="outline" onClick={()=>setDetail(l)} aria-label={`Verifică ${l.row.name}`}>Verifică</Button></TableCell></TableRow>;})}
+          {extraOrdered.map(o=><TableRow key={o.row.key}><TableCell className="min-w-36">{o.row.name}</TableCell><TableCell>{o.supplier}</TableCell><TableCell>—</TableCell><TableCell>—</TableCell><TableCell className="whitespace-nowrap font-medium">{fmt(o.qty)} {o.row.unit}</TableCell><TableCell className="whitespace-nowrap text-muted-foreground">0 {o.row.unit}</TableCell><TableCell>—</TableCell><TableCell>—</TableCell><TableCell>—</TableCell></TableRow>)}
+        </TableBody>
       </Table></div>
-      {!shown.length&&!plan.unavailable.length&&<p>Nu este necesar să aduci marfă pentru selecția aceasta.</p>}
+      {!shown.length&&!extraOrdered.length&&!plan.unavailable.length&&<p>Nu este necesar să aduci marfă pentru selecția aceasta.</p>}
       <p className="text-xs text-muted-foreground">„Ajunge până” este estimat pe consumul proiecției, nu o garanție de prospețime. Excel și PDF nu lansează comenzi. „Lansează suplimentul” deschide verificarea furnizorilor și cantităților; salvarea se face numai cu „Lansează comanda”.</p>
     </>}
     <Dialog open={!!detail} onOpenChange={open=>!open&&setDetail(null)}><DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto"><DialogHeader><DialogTitle>Calcul · {detail?.row.name}</DialogTitle><DialogDescription>Sosire {date(day)}; disponibil pentru producție din {date(addDays(day,1))}. Stoc final fără propunere include comenzile lansate și propunerile zilelor anterioare.</DialogDescription></DialogHeader>{detail&&<>
