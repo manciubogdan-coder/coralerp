@@ -25,12 +25,34 @@ import MarfaRestocataView from './MarfaRestocataView';
 import RedistribuireProductie from './RedistribuireProductie';
 import { matchesPickingDay, pickingDay, pickingToday } from '@/lib/productie/pickingReadiness';
 import { useAutoRefresh } from '@/hooks/productie/useAutoRefresh';
+import { useClients } from '@/hooks/productie/useProductionData';
+import { useQuery } from '@tanstack/react-query';
+import { readHorecaGroupsOrDefault } from '@/lib/productie/horecaGroups';
+import { groupPickingRows } from '@/lib/productie/pickingGroups';
+import { type HorecaGroupDefinition } from '../../../supabase/functions/_shared/horecaRules';
 
 const PICKING_REFRESH_KEYS = [['orders'], ['comenzi-disponibile-picking'], ['picking-produse'], ['picking-sesiuni']];
+
+function PickingGroups<T extends { magazin: string; punct_livrare?: string }>({ rows, clients, definitions, children }: {
+  rows: T[]; clients: any[]; definitions: HorecaGroupDefinition[]; children: (row: T, index: number) => React.ReactNode;
+}) {
+  return <div className="space-y-6">{groupPickingRows(rows, clients, definitions).map(group => (
+    <section key={group.name} aria-label={group.horeca ? `HoReCa · ${group.name}` : group.name} className="space-y-3">
+      <h3 className="flex items-center gap-2 text-lg font-semibold">
+        {group.horeca ? `HoReCa · ${group.name}` : group.name}
+        <Badge variant="secondary">{group.rows.length} înregistrări</Badge>
+      </h3>
+      <div className="grid gap-4">{group.rows.map(children)}</div>
+    </section>
+  ))}</div>;
+}
 
 
 const PickingManagementSimple = () => {
   const { user } = useAuth();
+  const clients = useClients();
+  const horecaConfig = useQuery({ queryKey: ['horeca-groups-picking'], queryFn: readHorecaGroupsOrDefault, staleTime: 30_000, refetchInterval: 60_000 });
+  const grouping = { clients: clients.data || [], definitions: horecaConfig.data?.groups || [] };
   const [activeTab, setActiveTab] = useState<'disponibile' | 'finalizate' | 'restocata' | 'redistribuire'>('disponibile');
   const [step, setStep] = useState<'comenzi' | 'produse' | 'sesiuni'>('comenzi');
   const [selectedComanda, setSelectedComanda] = useState<ComenziDisponibile | null>(null);
@@ -251,8 +273,10 @@ const PickingManagementSimple = () => {
                   </div>
                 )}
 
-                <div className="grid gap-4">
-                  {comenziAfisate.map((comanda, idx) => (
+                {horecaConfig.isError && <p role="alert" className="text-destructive mb-3">Grupele HoReCa nu s-au putut încărca.</p>}
+                {clients.isError && <p role="alert" className="text-destructive mb-3">Atribuirea clienților HoReCa nu s-a putut încărca.</p>}
+                <PickingGroups rows={comenziAfisate} {...grouping}>
+                  {(comanda, idx) => (
                     <Card key={idx} className="border-2 hover:border-primary transition-colors">
                       <CardContent className="pt-6">
                         <div className="flex items-center justify-between">
@@ -284,8 +308,8 @@ const PickingManagementSimple = () => {
                         </div>
                       </CardContent>
                     </Card>
-                  ))}
-                </div>
+                  )}
+                </PickingGroups>
               </CardContent>
             </Card>
 
@@ -295,8 +319,8 @@ const PickingManagementSimple = () => {
                   <CardTitle>Sesiuni Active de Picking</CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <div className="space-y-2">
-                    {sesiuniActiveAfisate.map(sesiune => (
+                  <PickingGroups rows={sesiuniActiveAfisate} {...grouping}>
+                    {sesiune => (
                       <div key={sesiune.id} className="flex items-center justify-between p-3 border rounded">
                         <div>
                           <p className="font-medium">{sesiune.magazin} - {sesiune.punct_livrare}</p>
@@ -313,8 +337,8 @@ const PickingManagementSimple = () => {
                           Continuă
                         </Button>
                       </div>
-                    ))}
-                  </div>
+                    )}
+                  </PickingGroups>
                 </CardContent>
               </Card>
             )}
@@ -411,8 +435,8 @@ const PickingManagementSimple = () => {
                         <p>{dataFiltru ? 'Nu există comenzi finalizate pentru data selectată' : 'Nu există comenzi finalizate încă'}</p>
                       </div>
                     ) : (
-                      <div className="space-y-3">
-                        {sesiuniFiltrate.map(sesiune => (
+                      <PickingGroups rows={sesiuniFiltrate} {...grouping}>
+                        {sesiune => (
                           <Card 
                             key={sesiune.id} 
                             className="border-green-200 bg-green-50/50 dark:bg-green-950/20 cursor-pointer hover:border-green-400 transition-colors"
@@ -442,8 +466,8 @@ const PickingManagementSimple = () => {
                               </div>
                             </CardContent>
                           </Card>
-                        ))}
-                      </div>
+                        )}
+                      </PickingGroups>
                     )}
                   </>
                 )}
