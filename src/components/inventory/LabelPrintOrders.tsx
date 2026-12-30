@@ -122,7 +122,7 @@ function PartialPrintDialog({ selection, pending, onClose, onSubmit }: {
             return (
               <div key={row.id} className="space-y-2 rounded-md border p-3">
                 <div className="font-medium">{row.produs_nume}</div>
-                <div className="text-xs text-muted-foreground">{row.magazin} · comanda {row.numar_comanda || '—'} · {row.eticheta || 'Etichetă neprecizată'}</div>
+                <div className="text-xs text-muted-foreground">{row.magazin} · comanda {row.numar_comanda || '—'} · {row.eticheta || 'Etichetă neprecizată'} · <strong>{labelKind(row) === 'bax' ? 'etichetă de bax' : 'etichetă de produs'}</strong></div>
                 <div className="text-xs">Deja tipărite: <strong>{quantity(printed)}</strong> · De tipărit: <strong>{quantity(remaining)}</strong> etichete</div>
                 <Label htmlFor={`partial-${row.id}`}>Câte ai tipărit acum?</Label>
                 <Input
@@ -456,7 +456,7 @@ export default function LabelPrintOrders() {
                   <TableCell className="text-right tabular-nums">{quantity(before)} {order.unitate_masura || 'buc'}</TableCell>
                   <TableCell className="text-right tabular-nums">{quantity(after)} {order.unitate_masura || 'buc'}</TableCell>
                   <TableCell className={`text-right tabular-nums ${modification.diferenta > 0 ? 'font-semibold text-primary' : ''}`}>{modification.diferenta > 0 ? '+' : ''}{quantity(modification.diferenta)}</TableCell>
-                  <TableCell>{modification.eticheta_schimbata ? <div className="text-xs"><div>{modification.eticheta_anterioara || '—'}</div><div className="font-semibold">→ {modification.eticheta_actuala || '—'}</div></div> : (order.eticheta || '—')}</TableCell>
+                  <TableCell><KindBadge kind={labelKind(order)} />{modification.eticheta_schimbata ? <div className="text-xs"><div>{modification.eticheta_anterioara || '—'}</div><div className="font-semibold">→ {modification.eticheta_actuala || '—'}</div></div> : (order.eticheta || '—')}</TableCell>
                 </TableRow>;
               })}</TableBody>
             </Table>
