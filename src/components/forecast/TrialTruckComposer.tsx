@@ -13,6 +13,13 @@ import { proposedSupplier, supplierCountry, type OriginRow } from '@/lib/achizit
 import { trialWeek, type TrialLine, type TrialDay } from '@/lib/achizitii/trialComposer';
 import { TRUCK_MAX, TRUCK_MIN } from '@/lib/achizitii/truckBuilder';
 import ClientOrdersForecast from './ClientOrdersForecast';
+import TruckOrderDialog, { type TruckOrderLine } from './TruckOrderDialog';
+import { trialOrders, trialOrderStatus, trialComparison, trialWorkbook, trialOrderFingerprint } from '@/lib/achizitii/trialOperations';
+import { supabase } from '@/integrations/supabase/client';
+import { deliverFile } from '@/lib/fileDownload';
+import XLSX from 'xlsx-js-style';
+import { decisionContext } from '@/lib/achizitii/orderCheck';
+import { toast } from '@/hooks/use-custom-toast';
 const fmt=(n:number|null) => n==null?'—':n.toLocaleString('ro-RO',{maximumFractionDigits:1});
 const date=(d:string|null)=>d?`${d.slice(8,10)}.${d.slice(5,7)}.${d.slice(0,4)}`:'—';
 const HiddenForecast=React.memo(ClientOrdersForecast);
@@ -24,7 +31,7 @@ const dayLabel=(d:TrialDay)=>d.status==='noload'?'Nu se încarcă':d.status==='n
   :d.status==='closed'?(d.plan.pallets>0?`Închis · ${fmt(d.plan.pallets)} pal comandați`:'Închis')
   :d.status==='under'?`${fmt(d.plan.pallets)} pal · sub ${TRUCK_MIN}`:`${d.trucks} ${d.trucks===1?'camion':'camioane'} · ${fmt(d.plan.pallets)} pal`;
 
-/** A read-only trial beside the established forecast; no order, stock or load mutations. */
+/** Trial suggestions stay separate; explicit launches use the existing supplier-order flow. */
 export default function TrialTruckComposer({ suppliedRows, suppliedOrigins }: { suppliedRows?: OriginRow[]; suppliedOrigins?: ReturnType<typeof useTruckOrigins>['origins'] } = {}) {
   const today=businessDay(new Date().toISOString());
   const [params,setParams]=useSearchParams();
@@ -38,6 +45,7 @@ export default function TrialTruckComposer({ suppliedRows, suppliedOrigins }: { 
   const [rows,setRows]=useState<OriginRow[]>([]),[tick,setTick]=useState(0);
   const [state,setState]=useState({loading:true,error:null as string|null});
   const [detail,setDetail]=useState<TrialLine|null>(null);
+  const [ordering,setOrdering]=useState(false),[compare,setCompare]=useState(false),[showOrders,setShowOrders]=useState(false);
   const onRows=useCallback((r:OriginRow[])=>setRows(r),[]);
   const onLoadState=useCallback((s:{loading:boolean;error:string|null})=>setState(s),[]);
   const originsRead=useTruckOrigins(!suppliedOrigins);
@@ -51,18 +59,48 @@ export default function TrialTruckComposer({ suppliedRows, suppliedOrigins }: { 
   const loading=!suppliedRows&&(state.loading||originsRead.loading);
   const error=!suppliedRows&&(state.error||originsRead.error?.message);
   const shown=plan.lines.filter(l=>l.quantity>0||l.earlyShortage);
+  const actual=trialOrders(source,day,country,origins);
+  const proposed=plan.lines.reduce((s,l)=>s+l.quantity,0);
+  const comparison=useMemo(()=>trialComparison(source,selected,today,country,origins),[source,selected,today,country,origins]);
+  const orderLines=useMemo<TruckOrderLine[]>(()=>plan.lines.filter(l=>l.quantity>0&&l.row.productId).map(l=>({key:l.row.key,productId:l.row.productId!,name:l.row.name,unit:l.row.unit,kg:l.quantity,suggested:l.quantity,supplierId:proposedSupplier(l.row).supplierId})),[plan]);
+  const refresh=()=>{setRows([]);setState({loading:true,error:null});setTick(t=>t+1);void originsRead.reload();};
+  const exportPlan=async(days:TrialDay[])=>{
+    try { const wb=trialWorkbook(source,days,today,country,origins); const data=XLSX.write(wb,{bookType:'xlsx',type:'array'});
+      await deliverFile(new Blob([data],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),`Camioane_Test_${country}_${days[0].day}.xlsx`);
+    } catch(e) {toast({title:'Exportul nu a putut fi generat',description:e instanceof Error?e.message:String(e),variant:'destructive'});}
+  };
+  const verifyOrders=async()=>{
+    const ids=[...new Set(orderLines.map(l=>l.productId))], until=addDays(day,14);
+    const fresh:any[]=[];
+    for(let i=0;i<ids.length;i+=50) for(let off=0;;) {
+      const {data,error}=await supabase.from('product_orders').select('id,product_id,supplier_id,quantity_ordered,expected_delivery_date,status').in('product_id',ids.slice(i,i+50)).gte('expected_delivery_date',today).lte('expected_delivery_date',until).order('id').range(off,off+999);
+      if(error)throw error; if(!data?.length)break; fresh.push(...data);off+=data.length;
+    }
+    const known=source.filter(r=>ids.includes(r.productId!)).flatMap(r=>(r.orderLines||[]).filter(o=>o.day>=today&&o.day<=until).map(o=>({id:o.id,product_id:r.productId,supplier_id:o.supplierId,quantity_ordered:o.qty,expected_delivery_date:o.day,status:o.status})));
+    if(trialOrderFingerprint(known)!==trialOrderFingerprint(fresh)) {refresh();throw new Error('Comenzile s-au schimbat între timp. Închide această fereastră, așteaptă recalcularea și verifică noul supliment înainte de lansare.');}
+  };
   return <section className="space-y-4 min-w-0">
-    <div><h2 className="text-lg font-semibold">Comandă cumulată · Test</h2><p className="text-sm text-muted-foreground">Simulare, nu comandă reală. Proiecția actuală rămâne neschimbată.</p></div>
+    <div><h2 className="text-lg font-semibold">Comandă cumulată · Test</h2><p className="text-sm text-muted-foreground">Propunerile nu sunt comenzi. Starea arată comenzile reale; exportul nu le lansează.</p></div>
     <div className="flex flex-wrap items-end gap-3">
       <label className="text-sm space-y-1">Prima zi din plan<Input aria-label="Prima zi din plan" type="date" min={addDays(today,1)} max={addDays(today,14)} value={arrival} onChange={e=>put('test_sosire',e.target.value)} /></label>
       <div className="w-40"><span className="text-sm">Țara camionului</span><Select value={country} onValueChange={v=>put('test_tara',v)}><SelectTrigger aria-label="Țara camionului"><SelectValue /></SelectTrigger><SelectContent className="max-h-64 overflow-y-auto">{countries.map(c=><SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent></Select></div>
 
       <div className="w-40"><span className="text-sm">Cumulare maximă</span><Select value={String(maxDays)} onValueChange={v=>put('test_zile',v)}><SelectTrigger aria-label="Cumulare maximă"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="3">3 zile</SelectItem><SelectItem value="4">4 zile</SelectItem></SelectContent></Select></div>
       <label className="flex items-center gap-2 text-sm pb-2"><Checkbox checked={half} onCheckedChange={v=>put('test_jumatati',v?'1':'0')} />½ palet la frunze</label>
-      <Button variant="outline" disabled={loading} onClick={()=>{setRows([]);setState({loading:true,error:null});setTick(t=>t+1);void originsRead.reload();}}>Actualizează datele</Button>
+      <Button variant="outline" disabled={loading} onClick={refresh}>Actualizează datele</Button>
     </div>
     {loading?<p role="status">Se citește proiecția zilnică…</p>:error?<p role="alert" className="text-destructive">{error}</p>:<>
-      <div className="flex flex-wrap gap-2" aria-label="Plan pe 7 zile">{week.map(d=><Button key={d.day} variant={d.day===day?'default':'outline'} className={`h-auto flex-col items-start py-2 ${d.status==='under'&&d.day!==day?'border-destructive text-destructive':''} ${d.trucks===0&&d.day!==day?'text-muted-foreground':''}`} onClick={()=>{put('test_zi',d.day);setDetail(null);}} aria-label={`Plan ${date(d.day)}`}><span>{short(d.day)}</span><span>{dayLabel(d)}</span></Button>)}</div>
+      <div className="flex flex-wrap gap-2" aria-label="Plan pe 7 zile">{week.map(d=><Button key={d.day} variant={d.day===day?'default':'outline'} className={`h-auto flex-col items-start py-2 ${d.status==='under'&&d.day!==day?'border-destructive text-destructive':''} ${d.trucks===0&&d.day!==day?'text-muted-foreground':''}`} onClick={()=>{put('test_zi',d.day);setDetail(null);}} aria-label={`Plan ${date(d.day)}`}><span>{short(d.day)}</span><span>{dayLabel(d)}</span><span className="text-xs">{trialOrderStatus(trialOrders(source,d.day,country,origins),d.plan.lines.reduce((s,l)=>s+l.quantity,0))}</span></Button>)}</div>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="outline" onClick={()=>setShowOrders(v=>!v)}>Comenzi existente ({actual.length})</Button>
+        <Button variant="outline" onClick={()=>setCompare(v=>!v)}>Compară cu proiecția</Button>
+        <Button variant="outline" onClick={()=>void exportPlan([selected])}>Excel camionul zilei</Button>
+        <Button variant="outline" onClick={()=>void exportPlan(week)}>Excel plan 7 zile</Button>
+        <Button onClick={()=>setOrdering(true)} disabled={!orderLines.length||selected.status==='closed'||plan.unavailable.length>0||plan.unknown.length>0||plan.lines.some(l=>l.quantity>0&&!l.row.productId)}>Lansează suplimentul</Button>
+      </div>
+      <p className="text-sm"><b>{trialOrderStatus(actual,proposed)}</b> · {actual.length} linii reale pentru sosirea din {date(day)}, {country}. Propunerea este doar suplimentul peste ce este deja comandat.</p>
+      {showOrders&&<div className="overflow-auto rounded-md border"><Table><TableHeader><TableRow>{['Produs','Furnizor','Cantitate comandată','Stare','Lansată la'].map(h=><TableHead key={h}>{h}</TableHead>)}</TableRow></TableHeader><TableBody>{actual.map(({row,order})=><TableRow key={order.id}><TableCell>{row.name}</TableCell><TableCell>{order.supplier}</TableCell><TableCell>{fmt(order.qty)} {row.unit}</TableCell><TableCell>{order.status==='ordered'?'Lansată':order.status==='delivered'?'Recepționată':order.status==='pending'?'În pregătire':order.status}</TableCell><TableCell>{date(order.orderDate?.slice(0,10)||null)}</TableCell></TableRow>)}</TableBody></Table>{!actual.length&&<p className="p-3 text-sm">Nu există comenzi pentru această zi și țară.</p>}</div>}
+      {compare&&<div className="space-y-2"><p className="text-sm">Pentru sosirea {date(day)}, comparăm cu „Comandă sugerată” din coloana {date(addDays(day,-1))} a proiecției zi cu zi. Diferența compară doar cantitățile suplimentare; ambele calcule țin cont de comenzile lansate. Testul poate muta marfa între zile pentru a completa camioanele.</p><div className="overflow-auto rounded-md border"><Table><TableHeader><TableRow>{['Produs','UM','Deja comandat','Sugerat proiecție','Propunere test','Diferență','Total cu propunere'].map(h=><TableHead key={h} className="whitespace-nowrap">{h}</TableHead>)}</TableRow></TableHeader><TableBody>{comparison.map(c=><TableRow key={c.key}><TableCell>{c.name}</TableCell><TableCell>{c.unit}</TableCell><TableCell>{fmt(c.ordered)}</TableCell><TableCell>{fmt(c.projected)}</TableCell><TableCell>{fmt(c.proposed)}</TableCell><TableCell>{fmt(c.difference)}</TableCell><TableCell>{fmt(c.total)}</TableCell></TableRow>)}</TableBody></Table></div></div>}
       <div className="rounded-lg border bg-muted/30 p-4 space-y-2">
         <p className="text-lg font-semibold">{wd(day)} {date(day)} · {dayLabel(selected)}</p>
         {selected.trucks>0&&selected.status!=='closed'&&<p className="text-sm text-muted-foreground">Încărcare {short(addDays(day,-1))}, sosire {short(day)}, în producție din {short(addDays(day,1))}.</p>}
@@ -82,7 +120,7 @@ export default function TrialTruckComposer({ suppliedRows, suppliedOrigins }: { 
         <TableBody>{shown.map(l=><TableRow key={l.row.key}><TableCell className="min-w-36">{l.row.name}{l.earlyShortage&&<span className="block text-xs text-destructive">Lipsă înainte de sosire</span>}</TableCell><TableCell>{l.supplier}</TableCell><TableCell className="whitespace-nowrap">{fmt(l.immediate)} {l.row.unit}</TableCell><TableCell className="whitespace-nowrap">{fmt(l.cumulative)} {l.row.unit}</TableCell><TableCell className="font-semibold whitespace-nowrap">{fmt(l.quantity)} {l.row.unit}</TableCell><TableCell>{l.per?fmt(l.pallets):'—'}</TableCell><TableCell className="whitespace-nowrap">{date(l.coveredUntil)}</TableCell><TableCell><Button size="sm" variant="outline" onClick={()=>setDetail(l)} aria-label={`Verifică ${l.row.name}`}>Verifică</Button></TableCell></TableRow>)}</TableBody>
       </Table></div>
       {!shown.length&&!plan.unavailable.length&&<p>Nu este necesar să aduci marfă pentru selecția aceasta.</p>}
-      <p className="text-xs text-muted-foreground">„Ajunge până” este estimat pe consumul proiecției, nu o garanție de prospețime. Nu se salvează și nu se lansează nicio comandă din acest test.</p>
+      <p className="text-xs text-muted-foreground">„Ajunge până” este estimat pe consumul proiecției, nu o garanție de prospețime. Excel și PDF nu lansează comenzi. „Lansează suplimentul” deschide verificarea furnizorilor și cantităților; salvarea se face numai cu „Lansează comanda”.</p>
     </>}
     <Dialog open={!!detail} onOpenChange={open=>!open&&setDetail(null)}><DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto"><DialogHeader><DialogTitle>Calcul · {detail?.row.name}</DialogTitle><DialogDescription>Sosire {date(day)}; disponibil pentru producție din {date(addDays(day,1))}. Stoc final fără propunere include comenzile lansate și propunerile zilelor anterioare.</DialogDescription></DialogHeader>{detail&&<>
       <p className="text-sm text-destructive">Lipsă anterioară sosirii: {fmt(detail.pastShortage)} {detail.row.unit}. Separată de necesarul viitor, nu este comandată din nou.</p>
@@ -90,6 +128,10 @@ export default function TrialTruckComposer({ suppliedRows, suppliedOrigins }: { 
       <p className="text-sm">Rotunjire la {fmt(detail.step)} {detail.row.unit}; normă {fmt(detail.per)} {detail.row.unit}/palet. Propunere {fmt(detail.quantity)} {detail.row.unit}. {detail.quantity<detail.cumulative?'Cumularea a fost redusă pentru ținta camionului; zilele neacoperite se văd mai jos.':`Adaos de rotunjire: ${fmt(detail.rounding)} ${detail.row.unit}.`}</p>
       <div className="overflow-auto"><Table><TableHeader><TableRow>{['Zi','Consum estimat','Comandat pe zi','Stoc fără propunere','Stoc cu propunere'].map(h=><TableHead key={h} className="whitespace-nowrap">{h}</TableHead>)}</TableRow></TableHeader><TableBody>{detail.daily.slice(0,8).map(d=><TableRow key={d.day}><TableCell className="whitespace-nowrap">{date(d.day)}</TableCell><TableCell>{fmt(d.consumption)}</TableCell><TableCell>{fmt(d.ordered)}</TableCell><TableCell>{fmt(d.before)}</TableCell><TableCell className={d.after!=null&&d.after<0?'text-destructive font-semibold':''}>{fmt(d.after)}</TableCell></TableRow>)}</TableBody></Table></div>
     </>}</DialogContent></Dialog>
+    {ordering&&<TruckOrderDialog open={ordering} onOpenChange={setOrdering} day={day} dayLabel={date(day)} lines={orderLines}
+      beforeLaunch={verifyOrders} supplierAllowed={(id,name)=>supplierCountry(id,name,origins)===country}
+      contextFor={(id,d)=>{const r=source.find(r=>r.productId===id);return r?decisionContext(r,d,today,false):null;}}
+      onCreated={()=>{setOrdering(false);refresh();}}/>}
     {!suppliedRows&&<div className="hidden" aria-hidden><HiddenForecast key={tick} inventoryType="materii-prime" onRows={onRows} onLoadState={onLoadState} /></div>}
   </section>;
 }

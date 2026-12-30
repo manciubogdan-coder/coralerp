@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -16,7 +16,7 @@ import PdfLanguageMenu, { PDF_LANGUAGE_LABELS } from './PdfLanguageMenu';
 
 import type { DecisionContext } from '@/lib/achizitii/orderCheck';
 import { recordOrderDecisions } from '@/lib/achizitii/orderDecisions';
-export interface TruckOrderLine { key: string; productId: string; name: string; kg: number; unit?: string; /** What the truck plan proposed for this product (null when the plan had none for this truck). */ suggested?: number | null }
+export interface TruckOrderLine { key: string; productId: string; name: string; kg: number; unit?: string; /** What the truck plan proposed for this product (null when the plan had none for this truck). */ suggested?: number | null; supplierId?: string | null }
 
 const fmt = (n: number, d = 1) => n.toLocaleString('ro-RO', { maximumFractionDigits: d });
 const chunks = <T,>(a: T[], n: number) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n));
@@ -25,14 +25,17 @@ const chunks = <T,>(a: T[], n: number) => Array.from({ length: Math.ceil(a.lengt
 const TruckOrderDialog: React.FC<{
   open: boolean; onOpenChange: (v: boolean) => void; day: string; dayLabel: string; lines: TruckOrderLine[]; onCreated: () => void;
   autoPreparePdf?: PdfLanguage | null;
+  beforeLaunch?: () => Promise<void>;
+  supplierAllowed?: (id: string, name: string) => boolean;
   contextFor?: (productId: string, deliveryDay: string) => DecisionContext | null;
-}> = ({ open, onOpenChange, day, dayLabel, lines, onCreated, autoPreparePdf = null, contextFor }) => {
+}> = ({ open, onOpenChange, day, dayLabel, lines, onCreated, autoPreparePdf = null, contextFor, beforeLaunch, supplierAllowed }) => {
   const [suppliers, setSuppliers] = useState<{ id: string; name: string }[]>([]);
   const [supplierOf, setSupplierOf] = useState<Record<string, string>>({});
   const [qty, setQty] = useState<Record<string, string>>({});
   const [codes, setCodes] = useState<Record<string, string | null>>({});
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const actionInFlight = useRef(false);
   const [priceList, setPriceList] = useState<PriceList | null>(null);
   const [invoices, setInvoices] = useState<InvoiceLine[]>([]);
   const [preparedPdf, setPreparedPdf] = useState<PreparedPurchaseOrderDownload | null>(null);
@@ -72,7 +75,7 @@ const TruckOrderDialog: React.FC<{
         lastOrders.forEach((o) => { if (o.product_id && o.supplier_id && !last.has(o.product_id)) last.set(o.product_id, o.supplier_id); });
         const byId = new Map(products.map((p) => [p.id, p]));
         setCodes(Object.fromEntries(lines.map((l) => [l.key, byId.get(l.productId)?.cod_produs || null])));
-        setSupplierOf(Object.fromEntries(lines.map((l) => [l.key, last.get(l.productId) || byId.get(l.productId)?.default_supplier_id || ''])));
+        setSupplierOf(Object.fromEntries(lines.map((l) => [l.key, l.supplierId || last.get(l.productId) || byId.get(l.productId)?.default_supplier_id || ''])));
       } finally { setLoading(false); }
     })();
   }, [open, lines]);
@@ -88,13 +91,14 @@ const TruckOrderDialog: React.FC<{
     });
     return [...m.entries()];
   }, [lines, qty, supplierOf, suppliers]);
-  const missing = lines.some((l) => (Number(qty[l.key]) || 0) > 0 && !supplierOf[l.key]);
+  const missing = lines.some((l) => (Number(qty[l.key]) || 0) > 0 && (!supplierOf[l.key] || (supplierAllowed && !supplierAllowed(supplierOf[l.key], name(supplierOf[l.key])))));
   const total = groups.reduce((s, [, g]) => s + g.pallets, 0);
 
   const generate = async (action: 'order' | 'excel' | 'pdf', pdfLanguage: PdfLanguage = 'ro') => {
+    if (actionInFlight.current) return;
     const active = lines.filter((l) => (Number(qty[l.key]) || 0) > 0);
     if (!active.length) { toast({ title: 'Nu există cantități de comandat', variant: 'destructive' }); return; }
-    if (missing) { toast({ title: 'Alege furnizorul la fiecare produs', variant: 'destructive' }); return; }
+    if (missing) { toast({ title: 'Alege un furnizor potrivit la fiecare produs', variant: 'destructive' }); return; }
     const delivery = new Date(`${day}T12:00:00`);
     const bySupplier = new Map<string, typeof active>();
     active.forEach((l) => bySupplier.set(supplierOf[l.key], [...(bySupplier.get(supplierOf[l.key]) || []), l]));
@@ -102,6 +106,7 @@ const TruckOrderDialog: React.FC<{
       supplier_name: name(sid), order_date: new Date(),
       items: ls.map((l) => ({ product_code: codes[l.key] || null, product_name: l.name, quantity: Number(qty[l.key]), unit: l.unit || 'kg', expected_delivery_date: delivery })),
     }));
+    actionInFlight.current = true;
     setSaving(true);
     try {
       if (action === 'pdf') {
@@ -116,6 +121,7 @@ const TruckOrderDialog: React.FC<{
         return;
       }
 
+      await beforeLaunch?.();
       const rows = active.map((l) => ({
         product_id: l.productId, supplier_id: supplierOf[l.key], quantity_ordered: Number(qty[l.key]),
         order_date: new Date().toISOString(), expected_delivery_date: day, status: 'ordered',
@@ -133,7 +139,7 @@ const TruckOrderDialog: React.FC<{
     } catch (e) {
       console.error('[TruckOrderDialog]', e);
       toast({ title: action === 'order' ? 'Eroare la lansarea comenzii' : 'Documentul nu a putut fi generat', description: (e as any)?.message, variant: 'destructive' });
-    } finally { setSaving(false); }
+    } finally { actionInFlight.current = false; setSaving(false); }
   };
 
   useEffect(() => {
@@ -178,7 +184,7 @@ const TruckOrderDialog: React.FC<{
                   <select className="h-9 rounded-md border bg-background px-2 text-sm max-w-[220px]" value={supplierOf[l.key] || ''}
                     onChange={(e) => setSupplierOf((p) => ({ ...p, [l.key]: e.target.value }))} aria-label={`Furnizor ${l.name}`}>
                     <option value="">Alege furnizorul…</option>
-                    {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                    {suppliers.filter(s => !supplierAllowed || supplierAllowed(s.id,s.name)).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                   </select>
                   <Input type="number" min={0} className="w-24 text-right" value={qty[l.key] ?? ''} aria-label={`Cantitate ${l.name} (${l.unit || 'kg'})`}
                     onChange={(e) => setQty((p) => ({ ...p, [l.key]: e.target.value }))} />
