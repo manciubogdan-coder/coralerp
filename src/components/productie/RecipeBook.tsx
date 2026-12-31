@@ -19,11 +19,15 @@ import RecipeEditDialog from "./RecipeEditDialog";
 import { findCarton } from "../../../supabase/functions/_shared/mixedCartons";
 import { packagingUnits, resolveStorePackaging } from "../../../supabase/functions/_shared/packagingRules";
 import {
-  ALL_STORES, buildRecipeBook, grossNeeds, stockCheck, type StockLine, isMixed, lossFor, mainClient, manualOrders, matchMixedProduct, pickedStoresOf, sortPicked, storeLabel, toKg,
-  type BookClient, type LossRule, type ManualLine, type MixedRecipe, type RecipeBookOrder,
+  ALL_STORES, buildRecipeBook, scaleBook, grossNeeds, stockCheck, type StockLine, isMixed, lossFor, mainClient, manualOrders, matchMixedProduct, pickedStoresOf, sortPicked, storeLabel, toKg,
+  type BookClient, type BookProduct, type LossRule, type ManualLine, type MixedRecipe, type RecipeBookOrder,
 } from "@/lib/productie/recipeBook";
 import { DEFAULT_SUBSTITUTIONS, priceFor, substituteBook } from "@/lib/productie/recipeSubstitution";
 import { SubstitutionPanel, useRawMaterialPrices, useSubstitutionSettings } from "./RecipeSubstitutions";
+import { useOrders } from "@/hooks/productie/useProductionData";
+import { useProductionRealtime } from "@/hooks/productie/useProductionRealtime";
+import { advanceSupplements, printState, type LiveOrder } from "@/lib/productie/recipeProgress";
+import { PrintTickBox, ProgressCell, useHallSessions, usePrintTicks, useSetPrinted } from "./RecipeTracking";
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
 
@@ -98,8 +102,10 @@ const border = { style: "thin", color: { rgb: "000000" } };
 const box = { top: border, bottom: border, left: border, right: border };
 const HEAD = ["Nr.", "Produs", "Buc/bax", "Ingredient", "Kg / buc", "Total buc", "Kg net", "PT %", "Kg brut", "Total net produs", "Total brut produs"];
 
-function clientSheet(c: BookClient, day: string, source: string) {
-  const aoa: any[][] = [[`REȚETE PENTRU COMENZILE PRIMITE — ${c.client}`], [`Data producție: ${ro(day)} · ${source}`], [], HEAD];
+const BOOK_TITLE = "Rețete pentru comenzile primite";
+
+function clientSheet(c: BookClient, day: string, source: string, title = BOOK_TITLE) {
+  const aoa: any[][] = [[`${title.toUpperCase()} — ${c.client}`], [`Data producție: ${ro(day)} · ${source}`], [], HEAD];
   const merges: any[] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: HEAD.length - 1 } }, { s: { r: 1, c: 0 }, e: { r: 1, c: HEAD.length - 1 } }];
   const changedRows = new Set<number>();
   c.products.forEach((p, i) => {
@@ -149,22 +155,22 @@ function clientSheet(c: BookClient, day: string, source: string) {
   return ws;
 }
 
-function exportBook(book: BookClient[], day: string, source: string, fileName: string) {
+function exportBook(book: BookClient[], day: string, source: string, fileName: string, title = BOOK_TITLE) {
   const wb = XLSXStyle.utils.book_new();
   const used = new Set<string>();
   book.forEach(c => {
     let name = c.client.replace(/[\\/?*[\]:]/g, " ").slice(0, 28).trim() || "Client";
     for (let i = 2; used.has(name); i++) name = `${name.slice(0, 26)} ${i}`;
     used.add(name);
-    XLSXStyle.utils.book_append_sheet(wb, clientSheet(c, day, source), name);
+    XLSXStyle.utils.book_append_sheet(wb, clientSheet(c, day, source, title), name);
   });
   XLSXStyle.writeFile(wb, `${fileName} ${ro(day)}.xlsx`);
 }
 
-function printBook(book: BookClient[], day: string, source: string) {
+function printBook(book: BookClient[], day: string, source: string, title = BOOK_TITLE) {
   const th = HEAD.map(h => `<th>${esc(h)}</th>`).join("");
   const body = book.map(c => `
-    <section><h1>Rețete pentru comenzile primite — ${esc(c.client)}</h1><p class="sub">Data producție: ${ro(day)} · ${esc(source)}</p>
+    <section><h1>${esc(title)} — ${esc(c.client)}</h1><p class="sub">Data producție: ${ro(day)} · ${esc(source)}</p>
     <table><thead><tr>${th}</tr></thead><tbody>
     ${c.products.map((p, i) => p.ingredients.map((ing, k) => `<tr>
       ${k ? "" : `<td rowspan="${p.ingredients.length}" class="c">${i + 1}</td><td rowspan="${p.ingredients.length}" class="b">${esc(p.produs)}</td><td rowspan="${p.ingredients.length}" class="c">${p.bucBax ? `${esc(p.bucBax)} buc/bax` : ""}</td>`}
@@ -368,10 +374,12 @@ function StockCheckPanel({ check, source, loading, error, afterSubs }: {
 }
 
 /** Shared sheet view: search by product and client, Excel/print for all or one client, edit recipes. */
-function BookPanel({ orders, recipes, losses, clientOf, unitsOf, day, source, fileName, empty }: {
+function BookPanel({ orders, recipes, losses, clientOf, unitsOf, day, source, fileName, empty, live }: {
   orders: RecipeBookOrder[]; recipes: MixedRecipe[]; losses: LossRule[];
   clientOf: (o: any) => string; unitsOf: (o: any) => string | null;
   day: string; source: string; fileName: string; empty: string;
+  /** Real orders only: the day's production list (operator figures), for print ticks, hall progress and the supplement above the advance. */
+  live?: { orders: LiveOrder[] | undefined; error: unknown };
 }) {
   const [productQ, setProductQ] = useState("");
   const [clientQ, setClientQ] = useState("");
@@ -429,6 +437,24 @@ function BookPanel({ orders, recipes, losses, clientOf, unitsOf, day, source, fi
   }, [check]);
   const shortMat = useMemo(() => new Set(check.rows.filter(r => r.status === "short").map(r => r.key)), [check]);
 
+  // Follow-up of real orders: printed and handed to the hall, made in the hall, asked above the advance.
+  const tracked = !!live;
+  const ticks = usePrintTicks(day, tracked);
+  const setPrinted = useSetPrinted(day);
+  const onTick = (printed: boolean, products: BookProduct[]) => setPrinted.mutate({ printed, products });
+  const liveById = useMemo(() => live?.orders ? new Map(live.orders.map(o => [String(o.id), o])) : undefined, [live?.orders]);
+  const sessions = useHallSessions(day, useMemo(() => book.flatMap(c => c.products.flatMap(p => p.orderIds ?? [])), [book]), tracked);
+  const supplement = useMemo(() => live?.orders ? advanceSupplements(live.orders) : null, [live?.orders]);
+  const storeOfOrder = useMemo(() => new Map((Array.isArray(orders) ? orders : []).filter(o => o.id).map(o => [String(o.id), storeLabel(o)])), [orders]);
+  const supBook = useMemo(() => !supplement?.byOrder.size ? [] : scaleBook(book, (_c, p) => {
+    const perStore = new Map<string, number>();
+    (p.orderIds ?? []).forEach(id => { const q = supplement.byOrder.get(id), st = storeOfOrder.get(id); if (q && st) perStore.set(st, (perStore.get(st) || 0) + q); });
+    return [...perStore].map(([store, bucati]) => ({ store, bucati }));
+  }), [book, supplement, storeOfOrder]);
+  const firmQty = useMemo(() => new Map(book.flatMap(c => c.products.map(p => [`${c.client}|${p.produsId}`, p.bucati] as const))), [book]);
+  const SUP_TITLE = "Supliment peste producția în avans — pentru magazie";
+  const SUP_SOURCE = "doar bucățile cerute de comenzile ferme peste avans";
+
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -459,6 +485,50 @@ function BookPanel({ orders, recipes, losses, clientOf, unitsOf, day, source, fi
       {!stock.isLoading && baseBook.length > 0 && (
         <SubstitutionPanel changes={subs.changes} costDelta={subs.costDelta} unpriced={subs.unpriced} applied={applySubs} setApplied={setApplySubs} prices={prices} ingredients={ingredientNames} />
       )}
+      {tracked && !!live?.error && <p className="text-sm text-destructive">Nu am putut citi producția din hală: {(live.error as Error).message}. Foile de mai jos rămân corecte, dar fără „Făcut în hală” și fără suplimentul peste avans.</p>}
+      {tracked && !!ticks.error && <p className="text-sm text-destructive">Nu am putut citi bifele de printare: {(ticks.error as Error).message}</p>}
+      {supBook.length > 0 && (
+        <Card className="border-2 border-crm-warning">
+          <CardContent className="pt-4 space-y-3">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <h3 className="text-lg font-bold">Supliment peste avans</h3>
+              <span className="text-sm text-muted-foreground">{supBook.reduce((s, c) => s + c.bucati, 0).toLocaleString("ro-RO")} buc · {kg(supBook.reduce((s, c) => s + c.brutKg, 0), 1)} kg brut de dat de la magazie</span>
+              <div className="ml-auto flex gap-2">
+                <Button size="sm" variant="outline" onClick={() => printBook(supBook, day, SUP_SOURCE, SUP_TITLE)}><Printer className="h-4 w-4 mr-1" />Printează suplimentul</Button>
+                <Button size="sm" variant="outline" onClick={() => exportBook(supBook, day, SUP_SOURCE, "Supliment peste avans", SUP_TITLE)}><Download className="h-4 w-4 mr-1" />Excel</Button>
+              </div>
+            </div>
+            <p className="text-xs text-muted-foreground">Producția a fost băgată în avans, iar comenzile ferme venite apoi cer mai mult. Aici sunt doar bucățile peste avans, cu aceleași rețete ca în foile de mai jos (care arată în continuare toată comanda).</p>
+            {supBook.map(c => (
+              <div key={c.client} className="overflow-x-auto">
+                <div className="text-sm font-semibold mb-1">{c.client}</div>
+                <table className="w-full text-sm border-collapse">
+                  <thead className="bg-muted"><tr className="[&>th]:border [&>th]:px-2 [&>th]:py-1.5"><th>Produs</th><th>Supliment buc</th><th>Ingredient</th><th>Kg / buc</th><th>Kg net</th><th>PT %</th><th>Kg brut</th></tr></thead>
+                  <tbody>
+                    {c.products.map(p => p.ingredients.map((ing, k) => (
+                      <tr key={`${p.produsId}-${k}`} className="[&>td]:border [&>td]:px-2 [&>td]:py-1">
+                        {k === 0 && <>
+                          <td rowSpan={p.ingredients.length} className="font-semibold">
+                            {p.produs}
+                            <div className="text-[11px] font-normal text-muted-foreground tabular-nums">comandă fermă {(firmQty.get(`${c.client}|${p.produsId}`) ?? 0).toLocaleString("ro-RO")} buc · acoperit din avans {((firmQty.get(`${c.client}|${p.produsId}`) ?? 0) - p.bucati).toLocaleString("ro-RO")} buc</div>
+                          </td>
+                          <td rowSpan={p.ingredients.length} className="text-center font-bold tabular-nums">{p.bucati.toLocaleString("ro-RO")}</td>
+                        </>}
+                        <td>{ing.nume}{ing.nota && <div className="text-[11px] font-medium text-crm-warning">{ing.nota}</div>}</td>
+                        <td className="text-right tabular-nums">{per(ing.kgPerBuc)}</td>
+                        <td className="text-right tabular-nums">{kg(ing.netKg)}</td>
+                        <td className="text-right tabular-nums">{ing.ptPct ?? "—"}</td>
+                        <td className="text-right tabular-nums">{kg(ing.brutKg)}</td>
+                      </tr>
+                    )))}
+                    <tr className="bg-muted font-bold [&>td]:border [&>td]:px-2 [&>td]:py-1"><td>TOTAL</td><td className="text-center tabular-nums">{c.bucati.toLocaleString("ro-RO")}</td><td colSpan={2}></td><td className="text-right tabular-nums">{kg(c.netKg, 1)}</td><td></td><td className="text-right tabular-nums">{kg(c.brutKg, 1)}</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
       {!book.length && <p className="text-sm text-muted-foreground">{orders.length && (productQ || clientQ) ? "Nimic nu corespunde filtrelor." : empty}</p>}
       {book.map(c => (
         <Card key={c.client}>
@@ -467,6 +537,17 @@ function BookPanel({ orders, recipes, losses, clientOf, unitsOf, day, source, fi
               <h3 className="text-lg font-bold">{c.client}</h3>
               {!!shortBySheet.get(c.client) && <span className="inline-flex items-center gap-1 rounded-md bg-destructive px-2 py-0.5 text-xs font-bold text-destructive-foreground"><AlertTriangle className="h-3.5 w-3.5" />Nu ajunge materia primă la {shortBySheet.get(c.client)} {shortBySheet.get(c.client) === 1 ? "magazin" : "magazine"}</span>}
               <span className="text-sm text-muted-foreground">{c.bucati.toLocaleString("ro-RO")} buc · {kg(c.netKg, 1)} kg net · {kg(c.brutKg, 1)} kg brut · <span title={c.stores.join("\n")}>{c.stores.length} {c.stores.length === 1 ? "punct de livrare" : "puncte de livrare"}</span></span>
+              {tracked && ticks.data && (() => {
+                const done = c.products.filter(p => printState(p, ticks.data!).state === "printed").length;
+                return (
+                  <label className="inline-flex items-center gap-2 text-sm font-medium cursor-pointer">
+                    <Checkbox aria-label={`Toată foaia ${c.client} printată și dată în hală`} disabled={setPrinted.isPending}
+                      checked={done === c.products.length ? true : done > 0 ? "indeterminate" : false}
+                      onCheckedChange={() => onTick(done !== c.products.length, c.products)} />
+                    Printat și dat în hală <span className="text-muted-foreground tabular-nums">({done}/{c.products.length})</span>
+                  </label>
+                );
+              })()}
               <div className="ml-auto flex gap-2">
                 <Button size="sm" variant="outline" onClick={() => printBook([c], day, source)}><Printer className="h-4 w-4 mr-1" />Printează</Button>
                 <Button size="sm" variant="outline" onClick={() => exportBook([c], day, source, `${fileName} ${c.client.replace(/[\\/?*[\]:"<>|]/g, " ").trim()}`)}><Download className="h-4 w-4 mr-1" />Excel</Button>
@@ -474,11 +555,12 @@ function BookPanel({ orders, recipes, losses, clientOf, unitsOf, day, source, fi
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-sm border-collapse">
-                <thead className="bg-muted"><tr className="[&>th]:border [&>th]:px-2 [&>th]:py-1.5">{HEAD.map(h => <th key={h}>{h}</th>)}</tr></thead>
+                <thead className="bg-muted"><tr className="[&>th]:border [&>th]:px-2 [&>th]:py-1.5">{tracked && <th>Printat</th>}{HEAD.map(h => <th key={h}>{h}</th>)}{tracked && <th>Făcut în hală</th>}</tr></thead>
                 <tbody>
                   {c.products.map((p, i) => p.ingredients.map((ing, k) => (
                     <tr key={`${p.produsId}-${k}`} className="[&>td]:border [&>td]:px-2 [&>td]:py-1">
                       {k === 0 && <>
+                        {tracked && <td rowSpan={p.ingredients.length} className="text-center align-middle"><PrintTickBox p={p} ticks={ticks.data} onSet={onTick} busy={setPrinted.isPending} /></td>}
                         <td rowSpan={p.ingredients.length} className="text-center">{i + 1}</td>
                         <td rowSpan={p.ingredients.length} className="font-semibold" title={p.stores.join("\n")}>
                           <div className="flex items-start gap-1">
@@ -507,12 +589,13 @@ function BookPanel({ orders, recipes, losses, clientOf, unitsOf, day, source, fi
                       {k === 0 && <>
                         <td rowSpan={p.ingredients.length} className="text-right font-bold tabular-nums">{kg(p.netKg, 1)}</td>
                         <td rowSpan={p.ingredients.length} className="text-right font-bold tabular-nums">{kg(p.brutKg, 1)}</td>
+                        {tracked && <td rowSpan={p.ingredients.length} className="align-top"><ProgressCell p={p} byId={liveById} sessions={sessions.data} /></td>}
                       </>}
                     </tr>
                   )))}
                   <tr className="bg-muted font-bold [&>td]:border [&>td]:px-2 [&>td]:py-1">
-                    <td></td><td colSpan={4}>TOTAL {c.client}</td><td className="text-center tabular-nums">{c.bucati.toLocaleString("ro-RO")}</td><td colSpan={3}></td>
-                    <td className="text-right tabular-nums">{kg(c.netKg, 1)}</td><td className="text-right tabular-nums">{kg(c.brutKg, 1)}</td>
+                    {tracked && <td></td>}<td></td><td colSpan={4}>TOTAL {c.client}</td><td className="text-center tabular-nums">{c.bucati.toLocaleString("ro-RO")}</td><td colSpan={3}></td>
+                    <td className="text-right tabular-nums">{kg(c.netKg, 1)}</td><td className="text-right tabular-nums">{kg(c.brutKg, 1)}</td>{tracked && <td></td>}
                   </tr>
                 </tbody>
               </table>
@@ -541,8 +624,16 @@ function OrdersRecipes() {
   const { clientOf, loading: clientsLoading } = useClientOf();
   const orders = useQuery({
     queryKey: ["retetar-senior-orders", day],
+    refetchInterval: 60_000,
     queryFn: () => pages(() => supabase.from("productie_comenzi").select("id, magazin, punct_livrare, produs_id, cantitate, baxare, tip_comanda").eq("data_productie", day).eq("sursa", "senior-erp").order("id")),
   });
+  // The same production list the operator interface works on (advance compensation included), kept fresh the same way.
+  useProductionRealtime();
+  const production = useOrders(day);
+  const live = useMemo(() => ({
+    orders: production.data ? (production.data as any[]).filter(o => String(o.data_productie || "").slice(0, 10) === day) as LiveOrder[] : undefined,
+    error: production.error,
+  }), [production.data, production.error, day]);
   const unitsOf = useMemo(() => (o: any) => packagingUnits(o.baxare) ?? (o.produs_id && o.magazin ? resolveStorePackaging(o.produs_id, o.magazin, packaging.data || []) : null), [packaging.data]);
   const loading = orders.isLoading || recipeData.isLoading || clientsLoading;
   const error = orders.error || recipeData.error;
@@ -551,13 +642,13 @@ function OrdersRecipes() {
     <div className="space-y-3">
       <div className="flex flex-wrap items-end gap-3">
         <div><label className="text-xs text-muted-foreground">Data producție</label><Input type="date" value={day} onChange={e => e.target.value && setDay(e.target.value)} className="w-40" /></div>
-        <p className="text-xs text-muted-foreground max-w-3xl">Produsele mixte (rețetă cu mai multe ingrediente) din comenzile Senior ale zilei. Toate magazinele unui client sunt însumate (ex. toate depozitele Lidl), iar clienții HoReCa sunt însumați după porecla din Configurări → Clienți. Kg brut = kg net × (1 + PT %) din nomenclatorul de materii prime. Creionul de lângă produs deschide rețeta, ca în Configurări → Rețete.</p>
+        <p className="text-xs text-muted-foreground max-w-3xl">Produsele mixte (rețetă cu mai multe ingrediente) din comenzile Senior ale zilei. Toate magazinele unui client sunt însumate (ex. toate depozitele Lidl), iar clienții HoReCa sunt însumați după porecla din Configurări → Clienți. Kg brut = kg net × (1 + PT %) din nomenclatorul de materii prime. Creionul de lângă produs deschide rețeta, ca în Configurări → Rețete. Bifa „Printat” ține minte ce ai dat în hală, iar „Făcut în hală” arată ce s-a lucrat în interfața operatorului.</p>
       </div>
       {loading && <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Se încarcă comenzile și rețetele…</div>}
       {error && <p className="text-sm text-destructive">Nu am putut încărca datele: {(error as Error).message}</p>}
       {!loading && !error && (
         <BookPanel orders={Array.isArray(orders.data) ? orders.data : []} recipes={recipeData.data!.recipes} losses={recipeData.data!.losses} clientOf={clientOf} unitsOf={unitsOf}
-          day={day} source="comenzi Senior" fileName="Retetar comenzi" empty={`Nu există comenzi Senior cu produse mixte pentru ${ro(day)}.`} />
+          day={day} source="comenzi Senior" fileName="Retetar comenzi" empty={`Nu există comenzi Senior cu produse mixte pentru ${ro(day)}.`} live={live} />
       )}
     </div>
   );

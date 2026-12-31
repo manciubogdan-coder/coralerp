@@ -781,7 +781,10 @@ export const useOrders = (day?: string) => {
           if (!c.produs_id || dayOf(c) < minDay) continue;
           if (esteComandaReambalare(c)) continue;
           const k = keyOf(c);
+          // Read by the Rețetar to show what firm orders ask above the advance.
+          c.cheie_avans = k;
           if (esteComandaProductieAvans(c)) {
+            c.avans_automat = autoAvansIds.has(String(c.id));
             c.cantitate_initiala_avans = Number(c.cantitate || 0);
             const advances = advByProd.get(k) || [];
             advances.push(c);

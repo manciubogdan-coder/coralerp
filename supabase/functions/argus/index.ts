@@ -57,6 +57,7 @@ import { argusMode, futureInstructions } from "../_shared/futureConversationRule
 import { futureTools } from "./futureTools.ts";
 import { rawMaterialPrices } from "../_shared/rawMaterialPrices.ts";
 import { validSubstitutions } from "../_shared/substitutionRules.ts";
+import { validPrintChange } from "../_shared/retetarPrintRules.ts";
 import { packagingStoreKey, packagingUnits } from '../_shared/packagingRules.ts';
 import { uploadAttachment, attachmentDownload, expandAttachments, deleteThreadAttachments, attachmentSummaries, rereadAttachment } from "./files.ts";
 import { validChatMessages, readChatHistory, repairChatMessageIds, isEmptyAssistant, markFailedTurn } from "./chatHistory.ts";
@@ -707,7 +708,7 @@ Deno.serve(async (req) => {
       await job; return json({ ok: true });
     }
     const token = req.headers.get("x-app-token");
-    const auth = action === 'horeca_groups_read' ? await requireHorecaReader(token, LEGACY_URL, LEGACY_ANON)
+    const auth = action === 'horeca_groups_read' || action === 'retetar_print_set' ? await requireHorecaReader(token, LEGACY_URL, LEGACY_ANON)
       : action === 'quality_vision' || action === 'aviz_nir_report' ? await requireQualityReader(token, LEGACY_URL, LEGACY_ANON)
       : SALES_PRICING_ACTIONS.has(action) ? await requirePricing(token)
       : PURCHASING_RADAR_ACTIONS.has(action) ? await requirePurchasing(token) : await requireAdmin(token);
@@ -839,6 +840,34 @@ Deno.serve(async (req) => {
       case 'retetar_mp_prices': {
         try { return json(await rawMaterialPrices(c.cloud, await req.json())); }
         catch (e) { return json({ error: (e as Error).message }, 400); }
+      }
+      case 'retetar_print_set': {
+        // Production team ticks what was printed and handed to the hall; one row per day, product and store.
+        if (req.method !== 'POST') return json({ error: 'Metodă invalidă.' }, 405);
+        let change;
+        try { change = validPrintChange(await req.json()); }
+        catch (e) { return json({ error: (e as Error).message }, 400); }
+        if (change.printed) {
+          const now = new Date().toISOString();
+          for (let i = 0; i < change.items.length; i += 500) {
+            const { error } = await c.cloud.from('productie_retetar_printari').upsert(change.items.slice(i, i + 500).map(it => ({
+              data_productie: change.day, produs_id: it.produs_id, magazin: it.magazin, bucati: it.bucati,
+              printed_by: auth.user.email || userId, printed_at: now,
+            })), { onConflict: 'data_productie,produs_id,magazin' });
+            if (error) throw error;
+          }
+        } else {
+          const byProduct = new Map<string, string[]>();
+          change.items.forEach(it => byProduct.set(it.produs_id, [...(byProduct.get(it.produs_id) || []), it.magazin]));
+          for (const [produsId, stores] of byProduct) {
+            for (let i = 0; i < stores.length; i += 50) {
+              const { error } = await c.cloud.from('productie_retetar_printari').delete()
+                .eq('data_productie', change.day).eq('produs_id', produsId).in('magazin', stores.slice(i, i + 50));
+              if (error) throw error;
+            }
+          }
+        }
+        return json({ ok: true });
       }
       case 'retetar_substitutions_save': {
         if (req.method !== 'POST') return json({ error: 'Metodă invalidă.' }, 405);

@@ -4,13 +4,15 @@
  */
 export type RecipeIngredient = { nume: string; kgPerBuc: number };
 export type MixedRecipe = { produsId: string; produs: string; ingredients: RecipeIngredient[]; recipeId?: string };
-export type RecipeBookOrder = { magazin: string | null; punct_livrare?: string | null; produs_id: string | null; cantitate: number; baxare?: string | null; tip_comanda?: string | null };
+export type RecipeBookOrder = { id?: string | null; magazin: string | null; punct_livrare?: string | null; produs_id: string | null; cantitate: number; baxare?: string | null; tip_comanda?: string | null };
 export type LossRule = { name: string; pt_percent: number | null };
 
 /** `origKgPerBuc`/`nota` are set only when a raw-material substitution changed the recipe for this sheet. */
 export type BookIngredient = RecipeIngredient & { netKg: number; ptPct: number | null; brutKg: number; origKgPerBuc?: number; nota?: string };
 export type StoreQty = { store: string; bucati: number };
-export type BookProduct = { produsId: string; recipeId?: string; produs: string; bucBax: string | null; bucati: number; ingredients: BookIngredient[]; netKg: number; brutKg: number; stores: string[]; storeQty: StoreQty[] };
+export type BookProduct = { produsId: string; recipeId?: string; produs: string; bucBax: string | null; bucati: number; ingredients: BookIngredient[]; netKg: number; brutKg: number; stores: string[]; storeQty: StoreQty[];
+  /** Orders summed into this row, to follow their production. */
+  orderIds?: string[] };
 export type BookClient = { client: string; products: BookProduct[]; stores: string[]; bucati: number; netKg: number; brutKg: number; materials: { nume: string; netKg: number; ptPct: number | null; brutKg: number }[] };
 
 const plain = (s: unknown) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -89,6 +91,42 @@ const mostCommon = (values: (string | null)[]) => {
   return [...count.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
 };
 
+/** One sheet with its totals and raw-material sums. */
+function sheetOf(client: string, list: BookProduct[]): BookClient {
+  const materials = new Map<string, { nume: string; netKg: number; ptPct: number | null; brutKg: number }>();
+  list.forEach(p => p.ingredients.forEach(i => {
+    const k = plain(i.nume);
+    const m = materials.get(k) ?? { nume: i.nume, netKg: 0, ptPct: i.ptPct, brutKg: 0 };
+    m.netKg = round(m.netKg + i.netKg); m.brutKg = round(m.brutKg + i.brutKg);
+    materials.set(k, m);
+  }));
+  return {
+    client, products: list,
+    stores: [...new Set(list.flatMap(p => p.stores))].sort(),
+    bucati: list.reduce((s, p) => s + p.bucati, 0),
+    netKg: round(list.reduce((s, p) => s + p.netKg, 0)), brutKg: round(list.reduce((s, p) => s + p.brutKg, 0)),
+    materials: [...materials.values()].sort((a, b) => b.netKg - a.netKg),
+  };
+}
+
+/**
+ * The same sheets and recipes (substitutions included) for other quantities, e.g. only the pieces
+ * ordered above the advance production. Products left without quantity, and empty sheets, are dropped.
+ */
+export function scaleBook(book: BookClient[], qtyOf: (client: string, p: BookProduct) => StoreQty[]): BookClient[] {
+  return book.map(c => sheetOf(c.client, c.products.flatMap(p => {
+    const storeQty = qtyOf(c.client, p).filter(q => q.bucati > 0);
+    const bucati = storeQty.reduce((s, q) => s + q.bucati, 0);
+    if (bucati <= 0) return [];
+    const ingredients = p.ingredients.map(i => {
+      const netKg = i.kgPerBuc * bucati;
+      return { ...i, netKg: round(netKg), brutKg: round(netKg * (1 + (i.ptPct ?? 0) / 100)) };
+    });
+    return [{ ...p, bucati, ingredients, storeQty, stores: storeQty.map(q => q.store).sort(), orderIds: [],
+      netKg: round(ingredients.reduce((s, i) => s + i.netKg, 0)), brutKg: round(ingredients.reduce((s, i) => s + i.brutKg, 0)) }];
+  }))).filter(c => c.products.length);
+}
+
 export function buildRecipeBook(
   orders: RecipeBookOrder[],
   recipes: MixedRecipe[],
@@ -123,22 +161,10 @@ export function buildRecipeBook(
         netKg: round(ingredients.reduce((s, i) => s + i.netKg, 0)), brutKg: round(ingredients.reduce((s, i) => s + i.brutKg, 0)),
         stores: [...new Set(os.map(storeLabel).filter(Boolean))].sort(),
         storeQty: storeTotals(os),
+        orderIds: os.map(o => o.id).filter(Boolean).map(String),
       };
     }).sort((a, b) => a.produs.localeCompare(b.produs, 'ro'));
-    const materials = new Map<string, { nume: string; netKg: number; ptPct: number | null; brutKg: number }>();
-    list.forEach(p => p.ingredients.forEach(i => {
-      const k = plain(i.nume);
-      const m = materials.get(k) ?? { nume: i.nume, netKg: 0, ptPct: i.ptPct, brutKg: 0 };
-      m.netKg = round(m.netKg + i.netKg); m.brutKg = round(m.brutKg + i.brutKg);
-      materials.set(k, m);
-    }));
-    return {
-      client, products: list,
-      stores: [...new Set(list.flatMap(p => p.stores))].sort(),
-      bucati: list.reduce((s, p) => s + p.bucati, 0),
-      netKg: round(list.reduce((s, p) => s + p.netKg, 0)), brutKg: round(list.reduce((s, p) => s + p.brutKg, 0)),
-      materials: [...materials.values()].sort((a, b) => b.netKg - a.netKg),
-    };
+    return sheetOf(client, list);
   }).sort((a, b) => b.bucati - a.bucati || a.client.localeCompare(b.client, 'ro'));
 }
 

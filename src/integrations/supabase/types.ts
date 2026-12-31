@@ -2840,6 +2840,37 @@ export type Database = {
         }
         Relationships: []
       }
+      productie_retetar_printari: {
+        Row: {
+          bucati: number
+          data_productie: string
+          id: string
+          magazin: string
+          printed_at: string
+          printed_by: string | null
+          produs_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          bucati: number
+          data_productie: string
+          id?: string
+          magazin: string
+          printed_at?: string
+          printed_by?: string | null
+          produs_id: string
+        }
+        Update: {
+          bucati?: number
+          data_productie?: string
+          id?: string
+          magazin?: string
+          printed_at?: string
+          printed_by?: string | null
+          produs_id?: string
+        }
+        Relationships: []
+      }
       productie_sesiuni_rebut: {
         Row: {
           cantitate: number
