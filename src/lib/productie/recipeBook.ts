@@ -10,10 +10,12 @@ export type LossRule = { name: string; pt_percent: number | null };
 /** `origKgPerBuc`/`nota` are set only when a raw-material substitution changed the recipe for this sheet. */
 export type BookIngredient = RecipeIngredient & { netKg: number; ptPct: number | null; brutKg: number; origKgPerBuc?: number; nota?: string };
 export type StoreQty = { store: string; bucati: number };
+export type MaterialStoreQty = { store: string; netKg: number; brutKg: number };
+export type BookMaterial = { nume: string; netKg: number; ptPct: number | null; brutKg: number; stores: MaterialStoreQty[] };
 export type BookProduct = { produsId: string; recipeId?: string; produs: string; bucBax: string | null; bucati: number; ingredients: BookIngredient[]; netKg: number; brutKg: number; stores: string[]; storeQty: StoreQty[];
   /** Orders summed into this row, to follow their production. */
   orderIds?: string[] };
-export type BookClient = { client: string; products: BookProduct[]; stores: string[]; bucati: number; netKg: number; brutKg: number; materials: { nume: string; netKg: number; ptPct: number | null; brutKg: number }[] };
+export type BookClient = { client: string; products: BookProduct[]; stores: string[]; bucati: number; netKg: number; brutKg: number; materials: BookMaterial[] };
 
 const plain = (s: unknown) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
 const spaced = (s: unknown) => String(s ?? '').replace(/\s+/g, ' ').trim();
@@ -91,21 +93,46 @@ const mostCommon = (values: (string | null)[]) => {
   return [...count.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
 };
 
+/** Raw-material sums, with the stores (and their gross kg) behind each total. */
+export function materialTotals(list: BookProduct[]): BookMaterial[] {
+  const materials = new Map<string, { nume: string; netKg: number; ptPct: number | null; brutKg: number; byStore: Map<string, { netKg: number; brutKg: number }> }>();
+  list.forEach(p => {
+    p.ingredients.forEach(i => {
+      if (i.netKg <= 0) return;
+      const k = plain(i.nume);
+      const m = materials.get(k) ?? { nume: i.nume, netKg: 0, ptPct: i.ptPct, brutKg: 0, byStore: new Map<string, { netKg: number; brutKg: number }>() };
+      m.netKg = round(m.netKg + i.netKg); m.brutKg = round(m.brutKg + i.brutKg);
+      materials.set(k, m);
+    });
+    p.storeQty.forEach(sq => {
+      if (!sq.store || sq.bucati <= 0 || p.bucati <= 0) return;
+      p.ingredients.forEach(i => {
+        if (i.netKg <= 0) return;
+        const m = materials.get(plain(i.nume));
+        if (!m) return;
+        // Use the product's displayed net total, so rounding never makes the store split disagree with it.
+        const netKg = i.netKg * sq.bucati / p.bucati;
+        const s = m.byStore.get(sq.store) ?? { netKg: 0, brutKg: 0 };
+        s.netKg += netKg; s.brutKg += netKg * (1 + (i.ptPct ?? 0) / 100);
+        m.byStore.set(sq.store, s);
+      });
+    });
+  });
+  return [...materials.values()].map(m => ({
+    nume: m.nume, netKg: round(m.netKg), ptPct: m.ptPct, brutKg: round(m.brutKg),
+    stores: [...m.byStore.entries()].map(([store, q]) => ({ store, netKg: round(q.netKg), brutKg: round(q.brutKg) }))
+      .sort((a, b) => b.brutKg - a.brutKg || a.store.localeCompare(b.store, 'ro')),
+  })).sort((a, b) => b.netKg - a.netKg);
+}
+
 /** One sheet with its totals and raw-material sums. */
 function sheetOf(client: string, list: BookProduct[]): BookClient {
-  const materials = new Map<string, { nume: string; netKg: number; ptPct: number | null; brutKg: number }>();
-  list.forEach(p => p.ingredients.forEach(i => {
-    const k = plain(i.nume);
-    const m = materials.get(k) ?? { nume: i.nume, netKg: 0, ptPct: i.ptPct, brutKg: 0 };
-    m.netKg = round(m.netKg + i.netKg); m.brutKg = round(m.brutKg + i.brutKg);
-    materials.set(k, m);
-  }));
   return {
     client, products: list,
     stores: [...new Set(list.flatMap(p => p.stores))].sort(),
     bucati: list.reduce((s, p) => s + p.bucati, 0),
     netKg: round(list.reduce((s, p) => s + p.netKg, 0)), brutKg: round(list.reduce((s, p) => s + p.brutKg, 0)),
-    materials: [...materials.values()].sort((a, b) => b.netKg - a.netKg),
+    materials: materialTotals(list),
   };
 }
 

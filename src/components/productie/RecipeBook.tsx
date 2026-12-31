@@ -208,6 +208,31 @@ function printBook(book: BookClient[], day: string, source: string, title = BOOK
   setTimeout(() => { frame.contentWindow!.focus(); frame.contentWindow!.print(); setTimeout(() => frame.remove(), 1000); }, 300);
 }
 
+/** Warehouse-only printout: raw-material totals and the stores they are for, without product recipe sheets. */
+function printMaterials(book: BookClient[], day: string, source: string) {
+  const body = book.map(c => `
+    <section><h1>Necesar materie primă pentru magazie</h1><p class="sub">${esc(c.client)} · Data producție: ${ro(day)} · ${esc(source)}</p>
+    <table><thead><tr><th>Materie primă</th><th>Kg net</th><th>PT %</th><th>Kg brut</th><th>Magazine (kg brut)</th></tr></thead><tbody>
+    ${c.materials.map(m => `<tr><td class="b">${esc(m.nume)}</td><td class="r">${kg(m.netKg)}</td><td class="r">${m.ptPct ?? "—"}</td><td class="r b">${kg(m.brutKg)}</td><td>${m.stores.map(s => `<div class="store"><span>${esc(s.store)}</span><span>${kg(s.brutKg)} kg</span></div>`).join("") || "—"}</td></tr>`).join("")}
+    <tr class="t"><td>TOTAL</td><td class="r">${kg(c.netKg, 1)}</td><td></td><td class="r">${kg(c.brutKg, 1)}</td><td>${c.stores.length} puncte de livrare</td></tr>
+    </tbody></table></section>`).join("");
+  const frame = document.createElement("iframe");
+  frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
+  document.body.appendChild(frame);
+  const doc = frame.contentDocument!;
+  doc.open();
+  doc.write(`<!doctype html><html><head><meta charset="utf-8"><title>Necesar materie primă ${ro(day)}</title><style>
+    @page{size:A4 portrait;margin:10mm} body{font-family:Arial,sans-serif;font-size:11px;color:#000;margin:0}
+    section{page-break-after:always} section:last-child{page-break-after:auto}
+    h1{font-size:17px;margin:0 0 3px} .sub{margin:0 0 10px;font-style:italic}
+    table{border-collapse:collapse;width:100%} th,td{border:1px solid #000;padding:5px;vertical-align:top}
+    th{background:#d9e1f2} tr{page-break-inside:avoid} .r{text-align:right;white-space:nowrap} .b{font-weight:bold}
+    .t td{font-weight:bold;background:#fce4d6} .store{display:flex;justify-content:space-between;gap:12px;border-bottom:1px dotted #999;padding:2px 0}
+    .store:last-child{border-bottom:0} *{-webkit-print-color-adjust:exact;print-color-adjust:exact}</style></head><body>${body}</body></html>`);
+  doc.close();
+  setTimeout(() => { frame.contentWindow!.focus(); frame.contentWindow!.print(); setTimeout(() => frame.remove(), 1000); }, 300);
+}
+
 /** Opens the Configurări recipe form for one recipe, loaded from the full recipe list. */
 function EditRecipeById({ recipeId, onClose }: { recipeId: string; onClose: () => void }) {
   const recipes = useRecipes();
@@ -477,6 +502,7 @@ function BookPanel({ orders, recipes, losses, clientOf, unitsOf, day, source, fi
         {(productQ || clientQ) && <Button variant="ghost" size="sm" onClick={() => { setProductQ(""); setClientQ(""); }}><X className="h-4 w-4 mr-1" />Șterge filtrele</Button>}
         <div className="ml-auto flex gap-2">
           <Button variant="outline" onClick={() => printBook(book, day, source)} disabled={!book.length}><Printer className="h-4 w-4 mr-1" />Printează tot</Button>
+          <Button variant="outline" onClick={() => printMaterials(book, day, source)} disabled={!book.length}><Printer className="h-4 w-4 mr-1" />Totaluri pentru magazie</Button>
           <Button onClick={() => exportBook(book, day, source, fileName)} disabled={!book.length}><Download className="h-4 w-4 mr-1" />Export Excel</Button>
         </div>
       </div>
@@ -602,12 +628,35 @@ function BookPanel({ orders, recipes, losses, clientOf, unitsOf, day, source, fi
             </div>
             <details>
               <summary className="cursor-pointer text-sm font-medium">Total pe materie primă ({c.materials.length})</summary>
-              <table className="mt-2 text-sm border-collapse min-w-[420px]">
-                <thead className="bg-muted"><tr className="[&>th]:border [&>th]:px-2 [&>th]:py-1"><th>Ingredient</th><th>Kg net</th><th>PT %</th><th>Kg brut</th></tr></thead>
-                <tbody>{c.materials.map(m => (
-                  <tr key={m.nume} className="[&>td]:border [&>td]:px-2 [&>td]:py-1"><td>{m.nume}</td><td className="text-right tabular-nums">{kg(m.netKg)}</td><td className="text-right">{m.ptPct ?? "—"}</td><td className="text-right tabular-nums">{kg(m.brutKg)}</td></tr>
-                ))}</tbody>
-              </table>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <p className="text-xs text-muted-foreground">Listare separată pentru magazie, fără rețetele pe produse.</p>
+                <Button size="sm" variant="outline" className="ml-auto" onClick={() => printMaterials([c], day, source)}><Printer className="h-4 w-4 mr-1" />Printează pentru magazie</Button>
+              </div>
+              <div className="hidden md:block overflow-x-auto">
+                <table className="mt-2 text-sm border-collapse min-w-[760px]">
+                  <thead className="bg-muted"><tr className="[&>th]:border [&>th]:px-2 [&>th]:py-1"><th>Ingredient</th><th>Kg net</th><th>PT %</th><th>Kg brut</th><th>Magazine (kg brut)</th></tr></thead>
+                  <tbody>{c.materials.map(m => (
+                    <tr key={m.nume} className="[&>td]:border [&>td]:px-2 [&>td]:py-1">
+                      <td>{m.nume}</td><td className="text-right tabular-nums">{kg(m.netKg)}</td><td className="text-right">{m.ptPct ?? "—"}</td><td className="text-right tabular-nums">{kg(m.brutKg)}</td>
+                      <td className="min-w-[240px]">{m.stores.map(s => <div key={s.store} className="flex justify-between gap-4 text-xs"><span>{s.store}</span><span className="tabular-nums whitespace-nowrap">{kg(s.brutKg)} kg</span></div>)}</td>
+                    </tr>
+                  ))}</tbody>
+                </table>
+              </div>
+              <div className="md:hidden mt-2 space-y-2">
+                {c.materials.map(m => (
+                  <div key={m.nume} className="rounded-md border p-3">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <span className="font-semibold">{m.nume}</span>
+                      <span className="font-bold tabular-nums">{kg(m.brutKg)} kg brut</span>
+                    </div>
+                    <div className="mt-1 text-xs text-muted-foreground">{kg(m.netKg)} kg net · PT: {m.ptPct ?? "—"}</div>
+                    <div className="mt-2 space-y-1 border-t pt-2">
+                      {m.stores.map(s => <div key={s.store} className="flex justify-between gap-3 text-xs"><span>{s.store}</span><span className="tabular-nums whitespace-nowrap">{kg(s.brutKg)} kg</span></div>)}
+                    </div>
+                  </div>
+                ))}
+              </div>
             </details>
           </CardContent>
         </Card>

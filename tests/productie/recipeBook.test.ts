@@ -96,6 +96,17 @@ test('nothing unticked keeps a single centralized sheet', () => {
   expect(pickedStoresOf([])({ magazin: 'MEGA IMAGE SRL - M1' })).toBe(ALL_STORES);
 });
 
+test('raw-material totals keep each store and its gross kg for the warehouse printout', () => {
+  const book = buildRecipeBook([
+    { magazin: 'MEGA IMAGE SRL - M1', produs_id: 'atlantic', cantitate: 10 },
+    { magazin: 'MEGA IMAGE SRL - M2', produs_id: 'atlantic', cantitate: 20 },
+  ], [atlantic], losses, () => ALL_STORES);
+  expect(book[0].materials.find(m => m.nume === 'Morcovi')?.stores).toEqual([
+    { store: 'MEGA IMAGE SRL - M2', netKg: 1, brutKg: 1.05 },
+    { store: 'MEGA IMAGE SRL - M1', netKg: 0.5, brutKg: 0.525 },
+  ]);
+});
+
 test('delivery point is part of the store only when it is not Standard', () => {
   expect(storeLabel({ magazin: 'VALENCIA TRADING OFFICE', punct_livrare: 'Standard' })).toBe('VALENCIA TRADING OFFICE');
   expect(storeLabel({ magazin: 'VALENCIA TRADING OFFICE', punct_livrare: 'Depozit 2' })).toBe('VALENCIA TRADING OFFICE · Depozit 2');

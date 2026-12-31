@@ -6,7 +6,7 @@
  * in the recipe and keeps showing as missing.
  */
 import type { SubstitutionSettings } from "../../../supabase/functions/_shared/substitutionRules";
-import { stockFor, type BookClient, type BookIngredient, type StockLine } from "./recipeBook";
+import { materialTotals, stockFor, type BookClient, type BookIngredient, type StockLine } from "./recipeBook";
 
 export { DEFAULT_SUBSTITUTIONS, settingsFromRow, validSubstitutions, type SubstitutionRule, type SubstitutionSettings } from "../../../supabase/functions/_shared/substitutionRules";
 
@@ -193,16 +193,10 @@ export function substituteBook(book: BookClient[], opts: {
       });
       return { ...p, ingredients, netKg: round(ingredients.reduce((s, i) => s + i.netKg, 0)), brutKg: round(ingredients.reduce((s, i) => s + i.brutKg, 0)) };
     });
-    const materials = new Map<string, { nume: string; netKg: number; ptPct: number | null; brutKg: number }>();
-    products.forEach(p => p.ingredients.forEach(i => {
-      if (i.netKg <= 0) return;
-      const k = plain(i.nume), m = materials.get(k) ?? { nume: i.nume, netKg: 0, ptPct: i.ptPct, brutKg: 0 };
-      m.netKg = round(m.netKg + i.netKg); m.brutKg = round(m.brutKg + i.brutKg); materials.set(k, m);
-    }));
     return {
       ...c, products,
       netKg: round(products.reduce((s, p) => s + p.netKg, 0)), brutKg: round(products.reduce((s, p) => s + p.brutKg, 0)),
-      materials: [...materials.values()].sort((a, b) => b.netKg - a.netKg),
+      materials: materialTotals(products),
     };
   });
 
