@@ -2,7 +2,7 @@ import * as XLSX from 'xlsx';
 import { format } from 'date-fns';
 import { ro } from 'date-fns/locale';
 import { palletsFor, summarizePallets } from './forecastGroups';
-import { PURCHASE_ORDER_COMPANY, generatePurchaseOrderNumber, documentDeliveryDate, shiftsDeliveryDateForDocument } from './purchaseOrderIdentity';
+import { PURCHASE_ORDER_COMPANY, generatePurchaseOrderNumber, documentDeliveryDate, shiftsDeliveryDateForDocument, routePurchaseOrders } from './purchaseOrderIdentity';
 import type { PurchaseOrderData, PurchaseOrderItem } from './purchaseOrderIdentity';
 import { orderDocumentProducts } from './purchaseDocumentOrder';
 import { documentProductName, type DocumentLanguage } from './achizitii/productTranslations';
@@ -18,6 +18,7 @@ const palletsOfItem = (item: PurchaseOrderItem, supplier: string): number | null
 
 /** One purchase order sheet (same layout for single and multi-supplier exports). */
 export const buildPurchaseOrderSheet = (data: PurchaseOrderData, shift = true, inventoryType = 'materii-prime', language: DocumentLanguage = 'ro') => {
+  data = routePurchaseOrders([data], inventoryType)[0];
   // Same product order as the daily projection and the PDF.
   data = { ...data, items: orderDocumentProducts(data.items, item => ({ name: item.product_name, unit: item.unit }), inventoryType) };
   const orderNumber = generatePurchaseOrderNumber();
@@ -33,7 +34,7 @@ export const buildPurchaseOrderSheet = (data: PurchaseOrderData, shift = true, i
     : new Date(orderDate.getTime() + 7 * 24 * 60 * 60 * 1000);
 
   const palletTotals = summarizePallets(
-    data.items.map(i => ({ name: i.product_name, unit: i.unit, qty: i.quantity, supplier: data.supplier_name }))
+    data.items.map(i => ({ name: i.product_name, unit: i.unit, qty: i.quantity, supplier: i.source_supplier_name || data.supplier_name }))
   );
 
   // Construim datele pentru sheet
@@ -72,11 +73,11 @@ export const buildPurchaseOrderSheet = (data: PurchaseOrderData, shift = true, i
 
   // Produse
   data.items.forEach((item, index) => {
-    const pal = palletsOfItem(item, data.supplier_name);
+    const pal = palletsOfItem(item, item.source_supplier_name || data.supplier_name);
     sheetData.push([
       index + 1,
       item.product_code || "-",
-      documentProductName(item.product_name, language),
+      documentProductName(item.product_name, language) + (item.source_supplier_name ? `\n${language === 'it' ? 'Fornitore' : language === 'en' ? 'Supplier' : 'Furnizor'}: ${item.source_supplier_name}` : ''),
       item.quantity,
       item.unit,
       pal === null ? "-" : pal,
@@ -154,6 +155,7 @@ export const buildPurchaseOrderSheet = (data: PurchaseOrderData, shift = true, i
 };
 
 export const exportPurchaseOrder = (data: PurchaseOrderData, inventoryType: string, language: DocumentLanguage = 'ro') => {
+  data = routePurchaseOrders([data], inventoryType)[0];
   const { ws, orderNumber, orderDate } = buildPurchaseOrderSheet(data, shiftsDeliveryDateForDocument(inventoryType), inventoryType, language);
   const wb = XLSX.utils.book_new();
   wb.Props = { Title: `Comandă Achiziție - ${data.supplier_name}`, Author: COMPANY_INFO.name, Company: COMPANY_INFO.name };
@@ -174,6 +176,7 @@ export const exportPurchaseOrder = (data: PurchaseOrderData, inventoryType: stri
 
 /** Several supplier orders in one file, one sheet per supplier (e.g. one truck with goods from several suppliers). */
 export const exportPurchaseOrders = (orders: PurchaseOrderData[], filename: string, inventoryType?: string) => {
+  orders = routePurchaseOrders(orders, inventoryType);
   const shift = shiftsDeliveryDateForDocument(inventoryType);
   const wb = XLSX.utils.book_new();
   wb.Props = { Title: filename, Author: COMPANY_INFO.name, Company: COMPANY_INFO.name };

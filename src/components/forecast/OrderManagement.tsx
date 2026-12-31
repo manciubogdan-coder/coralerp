@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils";
 import { exportToExcel } from "@/lib/excelExport";
 import ImportedOrders from "./ImportedOrders";
 import { orderWithMinimum } from "@/lib/forecastGroups";
+import { purchaseOrderSourceNote, purchaseOrderRecipient } from "@/lib/purchaseOrderIdentity";
 
 interface OrderManagementProps {
   inventoryType: "materii-prime" | "ambalaje" | "etichete";
@@ -484,16 +485,18 @@ const OrderManagement: React.FC<OrderManagementProps> = ({ inventoryType }) => {
       return;
     }
 
+    const sourceSupplier = allSuppliers.find(s => s.id === editableSupplierId)?.name || selectedSupplier?.supplier_name || "Furnizor";
     const exportData = editableItems.map(item => ({
       "Cod Produs": item.product_code || "-",
       "Produs": item.product_name,
       "Cantitate": item.quantity,
       "UM": item.unit,
+      ...(purchaseOrderSourceNote(sourceSupplier, inventoryType) ? { "Furnizor sursă": sourceSupplier } : {}),
       "Cantitate Sugerată": item.suggested_quantity,
       ...(inventoryType !== "materii-prime" ? { "Cantitate Sugerată 4 săpt.": item.suggested_4_weeks || 0 } : {})
     }));
 
-    const supplierName = selectedSupplier?.supplier_name || "Furnizor";
+    const supplierName = purchaseOrderRecipient(sourceSupplier, inventoryType);
     const inventoryLabel = inventoryType === "materii-prime" ? "MP" 
       : inventoryType === "ambalaje" ? "AMB" : "ETI";
 
@@ -528,7 +531,7 @@ const OrderManagement: React.FC<OrderManagementProps> = ({ inventoryType }) => {
           order_date: orderDate.toISOString(),
           expected_delivery_date: format(expectedDelivery, "yyyy-MM-dd"),
           status: "ordered" as const,
-          notes: orderNotes || null
+          notes: [orderNotes, purchaseOrderSourceNote(finalSupplierName, inventoryType)].filter(Boolean).join(' · ') || null
         }));
 
       const { error } = await supabase
@@ -537,7 +540,7 @@ const OrderManagement: React.FC<OrderManagementProps> = ({ inventoryType }) => {
 
       if (error) throw error;
 
-      toast({ title: `Comandă creată pentru ${finalSupplierName}`, description: `${ordersToInsert.length} produse adăugate` });
+      toast({ title: `Comandă creată pentru ${purchaseOrderRecipient(finalSupplierName, inventoryType)}`, description: `${ordersToInsert.length} produse adăugate` });
       setShowOrderDialog(false);
       fetchData();
     } catch (error) {
@@ -786,6 +789,7 @@ const OrderManagement: React.FC<OrderManagementProps> = ({ inventoryType }) => {
                   ))}
                 </SelectContent>
               </Select>
+              {purchaseOrderSourceNote(allSuppliers.find(s => s.id === editableSupplierId)?.name || selectedSupplier?.supplier_name || '', inventoryType) && <p className="text-xs font-medium text-primary">{purchaseOrderSourceNote(allSuppliers.find(s => s.id === editableSupplierId)?.name || selectedSupplier?.supplier_name || '', inventoryType)}</p>}
               {!editableSupplierId && (
                 <p className="text-xs text-amber-600">⚠ Selectează un furnizor pentru a putea salva comanda</p>
               )}

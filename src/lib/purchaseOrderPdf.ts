@@ -2,7 +2,7 @@ import { PDFDocument, PDFFont, PDFPage, rgb } from "pdf-lib";
 import fontkit from "@pdf-lib/fontkit";
 import { format } from "date-fns";
 import { palletsFor, summarizePallets } from "./forecastGroups";
-import { PURCHASE_ORDER_COMPANY, generatePurchaseOrderNumber, documentDeliveryDate, shiftsDeliveryDateForDocument } from "./purchaseOrderIdentity";
+import { PURCHASE_ORDER_COMPANY, generatePurchaseOrderNumber, documentDeliveryDate, shiftsDeliveryDateForDocument, routePurchaseOrders } from "./purchaseOrderIdentity";
 import type { PurchaseOrderData, PurchaseOrderItem } from "./purchaseOrderIdentity";
 import { orderDocumentProducts } from './purchaseDocumentOrder';
 
@@ -207,13 +207,13 @@ function drawItemRow(
   drawLines(page, wrapText(shownName, fonts.regular, 8.6, COLUMN_WIDTHS[2] - 12), COLUMN_STARTS[2] + 6, baseline, fonts.regular, 8.6, COLORS.ink, 11);
   drawRight(page, numberText(item.quantity), COLUMN_STARTS[3] + COLUMN_WIDTHS[3] - 6, baseline, fonts.bold, 8.7);
   page.drawText(item.unit || "—", { x: COLUMN_STARTS[4] + 6, y: baseline, font: fonts.regular, size: 8.4, color: COLORS.muted });
-  const pallets = palletsFor(item.product_name, item.quantity, item.unit, supplier);
+  const pallets = palletsFor(item.product_name, item.quantity, item.unit, item.source_supplier_name || supplier);
   drawRight(page, pallets == null ? "—" : numberText(pallets), COLUMN_STARTS[5] + COLUMN_WIDTHS[5] - 6, baseline, fonts.regular, 8.5);
   page.drawText(dayText(documentDeliveryDate(item.expected_delivery_date || earliestDelivery, shift)), { x: COLUMN_STARTS[6] + 6, y: baseline, font: fonts.regular, size: 7.8, color: COLORS.muted });
 }
 
 function drawSummary(page: PDFPage, data: PurchaseOrderData, top: number, fonts: Fonts, copy: PdfCopy): number {
-  const palletTotals = summarizePallets(data.items.map((item) => ({ name: item.product_name, unit: item.unit, qty: item.quantity, supplier: data.supplier_name })));
+  const palletTotals = summarizePallets(data.items.map((item) => ({ name: item.product_name, unit: item.unit, qty: item.quantity, supplier: item.source_supplier_name || data.supplier_name })));
   const quantities = [...data.items.reduce((totals, item) => totals.set(item.unit || "—", (totals.get(item.unit || "—") || 0) + item.quantity), new Map<string, number>()).entries()];
   const height = 68;
   page.drawRectangle({ x: MARGIN, y: top - height, width: CONTENT_WIDTH, height, color: COLORS.pale });
@@ -238,6 +238,7 @@ export async function buildPurchaseOrderPdf(
   inventoryType = 'materii-prime',
 ): Promise<{ bytes: Uint8Array; orderNumber: string; orderDate: Date }> {
   if (!data.items.length) throw new Error("Comanda nu conține articole.");
+  data = routePurchaseOrders([data], inventoryType)[0];
   data = { ...data, items: orderDocumentProducts(data.items, item => ({ name: item.product_name, unit: item.unit }), inventoryType) };
   const copy = PURCHASE_ORDER_PDF_COPY[language];
   const document = await PDFDocument.create();
@@ -265,7 +266,7 @@ export async function buildPurchaseOrderPdf(
   let y = drawFirstHeader(page, data, orderNumber, orderDate, earliestDelivery, shift, fonts, logo, copy);
   data.items.forEach((item, index) => {
     // Translated for the supplier only on paper; pallets and ordering keep the original name.
-    const shownName = documentProductName(item.product_name, language);
+    const shownName = documentProductName(item.product_name, language) + (item.source_supplier_name ? `\n${language === 'it' ? 'Fornitore' : language === 'en' ? 'Supplier' : 'Furnizor'}: ${item.source_supplier_name}` : '');
     const height = itemRowHeight(item, fonts, shownName);
     if (y - height < BOTTOM + 105) {
       page = document.addPage(A4);
@@ -313,6 +314,7 @@ export function loadPurchaseOrderPdfAssets(): Promise<PurchaseOrderPdfAssets> {
 
 export async function preparePurchaseOrdersPdf(orders: PurchaseOrderData[], language: PdfLanguage = "ro", inventoryType?: string): Promise<PreparedPurchaseOrderDownload> {
   if (!orders.length) throw new Error("Nu există comenzi de exportat.");
+  orders = routePurchaseOrders(orders, inventoryType);
   const shift = shiftsDeliveryDateForDocument(inventoryType);
   const assets = await loadPurchaseOrderPdfAssets();
   const generated = [] as { bytes: Uint8Array; orderNumber: string; orderDate: Date; supplier: string }[];

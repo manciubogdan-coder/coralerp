@@ -30,6 +30,7 @@ import type { PdfLanguage, PreparedPurchaseOrderDownload } from "@/lib/purchaseO
 import PdfLanguageMenu, { PDF_LANGUAGE_LABELS } from "./PdfLanguageMenu";
 import type { DecisionContext } from "@/lib/achizitii/orderCheck";
 import { recordOrderDecisions } from "@/lib/achizitii/orderDecisions";
+import { purchaseOrderSourceNote, routePurchaseOrders } from "@/lib/purchaseOrderIdentity";
 
 export interface OrderLineInput {
   key: string;
@@ -159,7 +160,7 @@ const CreateSupplierOrderDialog: React.FC<Props> = ({ open, onOpenChange, invent
 
     const bySupplier = new Map<string, typeof items>();
     items.forEach((i) => bySupplier.set(i.supplier_id, [...(bySupplier.get(i.supplier_id) || []), i]));
-    const orders = [...bySupplier.entries()].map(([sid, its]) => ({ supplier_name: nameOf(sid), items: its, order_date: new Date() }));
+    const orders = routePurchaseOrders([...bySupplier.entries()].map(([sid, its]) => ({ supplier_name: nameOf(sid), items: its, order_date: new Date() })), inventoryType);
 
     setSaving(true);
     try {
@@ -186,7 +187,7 @@ const CreateSupplierOrderDialog: React.FC<Props> = ({ open, onOpenChange, invent
           order_date: new Date().toISOString(),
           expected_delivery_date: format(deliveryDate, "yyyy-MM-dd"),
           status: "ordered",
-          notes: "Generat din Forecast",
+          notes: ["Generat din Forecast", purchaseOrderSourceNote(nameOf(i.supplier_id), inventoryType)].filter(Boolean).join(" · "),
         }));
 
       if (toInsert.length > 0) {
@@ -318,6 +319,7 @@ const CreateSupplierOrderDialog: React.FC<Props> = ({ open, onOpenChange, invent
                         <option value="">Alege furnizorul…</option>
                         {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                       </select>
+                      {purchaseOrderSourceNote(nameOf(lineSupplier(l.key)), inventoryType) && <div className="mt-1 text-xs font-medium text-primary">{purchaseOrderSourceNote(nameOf(lineSupplier(l.key)), inventoryType)}</div>}
                       {priceList && l.name.trim() && (() => {
                         const h = supplierHint(priceList, invoices, l.name, nameOf(lineSupplier(l.key)), format(deliveryDate, "yyyy-MM-dd"));
                         const e = (n: number) => `€${n.toLocaleString("ro-RO", { minimumFractionDigits: 2, maximumFractionDigits: 3 })}`;

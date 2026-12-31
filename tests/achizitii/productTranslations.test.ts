@@ -47,8 +47,8 @@ describe("Product names on supplier documents", () => {
       const rows = XLSX.utils.sheet_to_json<any[]>(buildPurchaseOrderSheet(order as any, true, "materii-prime", language).ws, { header: 1 });
       return rows.filter(row => row?.[1] === "396" || row?.[1] === "999").map(row => row[2]);
     };
-    expect(names("ro")).toEqual(["Rucola", "Lolo Biondo"]);
-    expect(names("it")).toEqual(["Rucola selvatica", "Lolo Biondo"]);
-    expect(names("en")).toEqual(["Wild rocket", "Lolo Biondo"]);
+    expect(names("ro")).toEqual(["Rucola\nFurnizor: Alfagricola", "Lolo Biondo\nFurnizor: Alfagricola"]);
+    expect(names("it")).toEqual(["Rucola selvatica\nFornitore: Alfagricola", "Lolo Biondo\nFornitore: Alfagricola"]);
+    expect(names("en")).toEqual(["Wild rocket\nSupplier: Alfagricola", "Lolo Biondo\nSupplier: Alfagricola"]);
   });
 });

@@ -214,3 +214,8 @@
 - [ ] Restul cantităților istorice: 687 linii încă lipsesc (569 documente nu mai apar în Senior, 118 linii absente în documentele existente; decembrie 87 fără document). Necesită sursa istorică/backup Senior a acelor comenzi; nu se pot inventa. Avertismentul nu a fost ascuns; contul operațional nu este disponibil pentru verificarea ecranului.
 
 - [x] Comandă cumulată Test: starea comenzilor reale pe zi/țară, listă furnizori/cantități/status/data lansării, comparație exactă cu dailyPlan din proiecție (coloana sosire−1), Excel zi/7 zile numeric și lansare explicită a suplimentului prin TruckOrderDialog; furnizorul propus păstrat/țară validată, recitire înainte de lansare și blocare la schimbări concurente, reîmprospătare după salvare. 165 teste Achiziții trec, build OK; browser desktop/mobil cu date controlate verifică 2 descărcări Excel fără scrieri, confirmare explicită și o singură lansare simulată. Comenzile reale nu au fost modificate; verificarea contului operațional real rămâne indisponibilă.
+
+- [x] Înlocuire listă prețuri furnizori iarna 2026–2027 cu prețuri lunare din Excel și păstrarea versiunilor anterioare; Stefano pentru toate De Divitiis/Ortonatura/Priante Luca/Tirapelle/Alfagricola, Spania = Coastline Farms, Kenya neschimbat, aromatice octombrie–aprilie.
+- [x] Lansări comenzi materii prime: destinatar Stefano (Agora) pentru furnizorii grupului, sursa păstrată separat, ambele dialoguri și documentele Excel/PDF, teste și verificări.
+
+  Verificare: lista reală recitită identic, versiunea veche păstrată; calculator/telefon cu date controlate confirmă un document către Stefano, sursa pe fiecare rând și lansare explicită cu sursele/cantitățile intacte. Nu s-au lansat comenzi reale; contul operațional real nu a fost verificat.

@@ -16,6 +16,7 @@ import PdfLanguageMenu, { PDF_LANGUAGE_LABELS } from './PdfLanguageMenu';
 
 import type { DecisionContext } from '@/lib/achizitii/orderCheck';
 import { recordOrderDecisions } from '@/lib/achizitii/orderDecisions';
+import { purchaseOrderSourceNote, routePurchaseOrders } from '@/lib/purchaseOrderIdentity';
 export interface TruckOrderLine { key: string; productId: string; name: string; kg: number; unit?: string; /** What the truck plan proposed for this product (null when the plan had none for this truck). */ suggested?: number | null; supplierId?: string | null }
 
 const fmt = (n: number, d = 1) => n.toLocaleString('ro-RO', { maximumFractionDigits: d });
@@ -102,10 +103,10 @@ const TruckOrderDialog: React.FC<{
     const delivery = new Date(`${day}T12:00:00`);
     const bySupplier = new Map<string, typeof active>();
     active.forEach((l) => bySupplier.set(supplierOf[l.key], [...(bySupplier.get(supplierOf[l.key]) || []), l]));
-    const orders = [...bySupplier.entries()].map(([sid, ls]) => ({
+    const orders = routePurchaseOrders([...bySupplier.entries()].map(([sid, ls]) => ({
       supplier_name: name(sid), order_date: new Date(),
       items: ls.map((l) => ({ product_code: codes[l.key] || null, product_name: l.name, quantity: Number(qty[l.key]), unit: l.unit || 'kg', expected_delivery_date: delivery })),
-    }));
+    })), 'materii-prime');
     actionInFlight.current = true;
     setSaving(true);
     try {
@@ -125,7 +126,7 @@ const TruckOrderDialog: React.FC<{
       const rows = active.map((l) => ({
         product_id: l.productId, supplier_id: supplierOf[l.key], quantity_ordered: Number(qty[l.key]),
         order_date: new Date().toISOString(), expected_delivery_date: day, status: 'ordered',
-        notes: `Generat din camionul de ${dayLabel}`,
+        notes: [`Generat din camionul de ${dayLabel}`, purchaseOrderSourceNote(name(supplierOf[l.key]), 'materii-prime')].filter(Boolean).join(' · '),
       }));
       const { error } = await supabase.from('product_orders').insert(rows as any);
       if (error) throw error;
@@ -133,7 +134,7 @@ const TruckOrderDialog: React.FC<{
         productId: l.productId, name: l.name, unit: l.unit || 'kg', supplier: name(supplierOf[l.key]), deliveryDay: day,
         suggested: l.suggested ?? null, ordered: Number(qty[l.key]), context: contextFor?.(l.productId, day) ?? null,
       })));
-      toast({ title: 'Comanda a fost lansată', description: `${rows.length} produse la ${bySupplier.size} furnizori, livrare ${dayLabel}${snapshotSaved ? '' : '. Sugestia din acest moment nu a putut fi reținută pentru verificarea ulterioară.'}` });
+      toast({ title: 'Comanda a fost lansată', description: `${rows.length} produse către ${orders.map(o => o.supplier_name).join(', ')}, livrare ${dayLabel}${snapshotSaved ? '' : '. Sugestia din acest moment nu a putut fi reținută pentru verificarea ulterioară.'}` });
       onCreated();
       onOpenChange(false);
     } catch (e) {
@@ -186,6 +187,7 @@ const TruckOrderDialog: React.FC<{
                     <option value="">Alege furnizorul…</option>
                     {suppliers.filter(s => !supplierAllowed || supplierAllowed(s.id,s.name)).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                   </select>
+                  {purchaseOrderSourceNote(name(supplierOf[l.key]), 'materii-prime') && <div className="basis-full text-xs font-medium text-primary">{purchaseOrderSourceNote(name(supplierOf[l.key]), 'materii-prime')}</div>}
                   <Input type="number" min={0} className="w-24 text-right" value={qty[l.key] ?? ''} aria-label={`Cantitate ${l.name} (${l.unit || 'kg'})`}
                     onChange={(e) => setQty((p) => ({ ...p, [l.key]: e.target.value }))} />
                   <span className="text-muted-foreground">{l.unit || 'kg'}</span><span className="w-20 text-right tabular-nums text-muted-foreground">{per ? `${fmt(q / per)} pal` : 'fără normă'}</span>
