@@ -14,7 +14,7 @@ export interface SearchableReport {
 // Keep report meanings and access in the same catalogue used by the report centre.
 export const HOME_REPORTS: SearchableReport[] = [
   ...REPORTS.map(r => ({
-    id: r.id, name: r.name, path: `/rapoarte?raport=${encodeURIComponent(r.id)}`,
+    id: r.id, name: r.name, path: r.path ?? `/rapoarte?raport=${encodeURIComponent(r.id)}`,
     question: r.question, shows: r.shows, details: [...r.howToRead, r.source, ...(r.tags ?? [])], access: r.access,
   })),
   {

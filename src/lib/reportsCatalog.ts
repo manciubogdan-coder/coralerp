@@ -22,6 +22,8 @@ export interface ReportAccess {
 export interface ReportEntry {
   id: string;
   name: string;
+  /** Direct destination when the report lives in a dedicated hub tab. */
+  path?: string;
   theme: ReportTheme;
   question: string;
   shows: string;
@@ -42,6 +44,15 @@ export const REPORTS: ReportEntry[] = [
     shows: 'Rețete pentru comenzile primite, totaluri pe materie primă și magazine, bife de printare, progresul din hală și suplimentul peste avans.',
     howToRead: ['Alege ziua comenzilor și magazinele însumate.', '„Printează pentru magazie” listează separat necesarul pe materie primă.', 'Suplimentul peste avans este separat de cantitatea acoperită din avans.'],
     source: 'Comenzile, rețetele și sesiunile operatorilor din aplicație.', tags: ['ingrediente', 'kg', 'printat', 'supliment', 'avans'],
+  },
+  {
+    id: 'comanda-cumulata', name: 'Comandă cumulată · Test', theme: 'aprovizionare', access: DEP('achizitii'),
+    path: '/achizitii?achizitii_tab=trial',
+    question: 'Cum cumulez necesarul mai multor zile pentru camion?',
+    shows: 'Plan de test pe șapte zile pentru materii prime: necesar cumulat, paleți și furnizori, comenzi existente, comparație cu proiecția și suplimentul de comandat.',
+    howToRead: ['Alege prima zi, țara camionului și cumularea maximă de trei sau patru zile.', 'Poți exporta camionul zilei sau planul pe șapte zile în Excel.', 'Propunerile nu sunt comenzi; suplimentul se lansează numai explicit.'],
+    source: 'Proiecția zilnică, regulile camioanelor și comenzile furnizorilor din aplicație.',
+    tags: ['cumulată', 'cumulare', 'aprovizionare', 'camion', 'camioane', 'plan 7 zile', 'supliment'],
   },
   {
     id: 'proiectie-zi', name: 'Proiecție zi pe zi', theme: 'aprovizionare', depot: true, access: DEP('achizitii'),

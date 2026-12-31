@@ -5,6 +5,18 @@ const admin = { isAdmin: true, hasDepartment: () => true, evidentaAndrada: true 
 const ids = (q: string) => findHomeReports(q, admin).map(r => r.id);
 
 describe('Report discovery by the information it contains', () => {
+  test('the cumulative order tab is found by its title, short name and purpose', () => {
+    for (const query of ['cumulata', 'cumulată', 'comanda cumulata', 'necesar cumulat', 'cumulez necesarul', 'plan 7 zile']) {
+      const result = findHomeReports(query, admin).find(r => r.id === 'comanda-cumulata');
+      expect(result).toBeDefined();
+      expect(result!.path).toBe('/achizitii?achizitii_tab=trial');
+      expect(result!.shows).toContain('comenzi existente');
+    }
+    expect(ids('cumulata')[0]).toBe('comanda-cumulata');
+    expect(findHomeReports('cumulata', { isAdmin: false, hasDepartment: d => d === 'productie', evidentaAndrada: false })).toEqual([]);
+    expect(findHomeReports('cumulata', { isAdmin: false, hasDepartment: d => d === 'achizitii', evidentaAndrada: false })[0].id).toBe('comanda-cumulata');
+    expect(matchesSearch(REPORTS.find(r => r.id === 'comanda-cumulata')!, 'cumulata')).toBe(true);
+  });
   test('natural payment question finds the reports with invoices payable', () => {
     expect(ids('cat am de platit')).toContain('situatie-live');
     expect(ids('cat am de platit')).toContain('cash-flow');
