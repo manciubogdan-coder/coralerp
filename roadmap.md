@@ -1,4 +1,5 @@
 # Roadmap
+- [x] Comandă cumulată · Test: „Prima zi” redenumită „Necesar urgent” și explicată; stoc început zi livrare din proiecția zilnică, fără propunerile nelansate, în tabel și Excel. Teste Achiziții și browser desktop/mobil cu date controlate trec; comenzile reale nu au fost modificate, contul operațional neverificat.
 - [x] Argus Skill-uri: bibliotecă cu cuprins scurt în conversație și încărcare la cerere, învățare din conversațiile tuturor (buton + noaptea), idei online doar ca ciorne cu sursă, compunere cu Argus, fila „Skill-uri”; semnal „încă lucrează” cu pasul curent în locul mesajului fals „nu a scris un răspuns”, citire blocată oprită la 150 s. 28 teste + 12 teste server; browser desktop/mobil cu date de probă. Neverificat cu contul real și cu modelul AI real; biblioteca reală e goală până la prima învățare; nepublicat.
 - [x] Argus Skill-uri: agenții (programați și manuali), vocea din Viziune și CEO AI (admin) caută și încarcă skill-uri din bibliotecă; salvarea rămâne doar în chat.
 - [ ] Argus: răspunsul rapid pe întrebări simple (model rapid/scurtături) neconstruit; CEO AI pentru non-admini rămâne fără instrumente, deci fără skill-uri.
