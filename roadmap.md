@@ -219,3 +219,4 @@
 - [x] Lansări comenzi materii prime: destinatar Stefano (Agora) pentru furnizorii grupului, sursa păstrată separat, ambele dialoguri și documentele Excel/PDF, teste și verificări.
 
   Verificare: lista reală recitită identic, versiunea veche păstrată; calculator/telefon cu date controlate confirmă un document către Stefano, sursa pe fiecare rând și lansare explicită cu sursele/cantitățile intacte. Nu s-au lansat comenzi reale; contul operațional real nu a fost verificat.
+- [x] Căutarea principală: rapoarte după informații, explicații, sinonime, diacritice și mici greșeli; legături către raportul selectat, accesul existent păstrat. Rețetar, Proiecție, Verificare comenzi, Aviz/NIR și Calculator incluse în catalog. 9 teste și verificare izolată desktop/mobil trec; contul real nu a putut fi accesat, conținutul rapoartelor după navigare nu a fost probat.

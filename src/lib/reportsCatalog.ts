@@ -1,6 +1,7 @@
 // Catalogul Centrului de rapoarte: explicațiile și accesul fiecărui raport.
 // Componentele reale se încarcă din src/components/reports/reportViews.tsx (aceeași cheie `id`).
 import type { DepartmentRole } from "@/lib/departments";
+import { searchScore } from './reportSearch';
 
 export type ReportTheme = "productie" | "aprovizionare" | "calitate" | "vanzari" | "conducere";
 
@@ -35,6 +36,41 @@ export interface ReportEntry {
 const DEP = (...d: DepartmentRole[]): ReportAccess => ({ departments: d });
 
 export const REPORTS: ReportEntry[] = [
+  {
+    id: 'retetar', name: 'Rețetar și necesar pentru magazie', theme: 'productie', access: DEP('productie'),
+    question: 'Ce materii prime trebuie pregătite pentru fiecare magazin și cât s-a făcut în hală?',
+    shows: 'Rețete pentru comenzile primite, totaluri pe materie primă și magazine, bife de printare, progresul din hală și suplimentul peste avans.',
+    howToRead: ['Alege ziua comenzilor și magazinele însumate.', '„Printează pentru magazie” listează separat necesarul pe materie primă.', 'Suplimentul peste avans este separat de cantitatea acoperită din avans.'],
+    source: 'Comenzile, rețetele și sesiunile operatorilor din aplicație.', tags: ['ingrediente', 'kg', 'printat', 'supliment', 'avans'],
+  },
+  {
+    id: 'proiectie-zi', name: 'Proiecție zi pe zi', theme: 'aprovizionare', depot: true, access: DEP('achizitii'),
+    question: 'Ce stoc rămâne în fiecare zi și când trebuie să comand?',
+    shows: 'Stoc inițial, cantități comandate și recepționate, consum, necesar din comenzile clienților și diferențe pe produs și zi.',
+    howToRead: ['Alege depozitul și perioada.', 'Deschide detaliile cantităților ca să vezi din ce documente provin.'],
+    source: 'Stocuri, transferuri, recepții și comenzi din aplicație.', tags: ['aprovizionare', 'forecast', 'lipsuri', 'acoperire'],
+  },
+  {
+    id: 'verificare-comenzi', name: 'Verificare comenzi furnizori', theme: 'aprovizionare', depot: true, access: DEP('achizitii'),
+    question: 'Am comandat prea mult sau prea puțin față de necesar?',
+    shows: 'Comandat, recepționat, consum real și estimat, necesar din comenzile clienților și diferențe pentru șapte zile.',
+    howToRead: ['Alege orice zi de început pentru intervalul de șapte zile.', 'Dă clic pe diferențe pentru documente și explicații.'],
+    source: 'Comenzi furnizori, recepții și transferuri din aplicație.', tags: ['surplus', 'pierderi', 'forecast'],
+  },
+  {
+    id: 'aviz-nir', name: 'Aviz / NIR / facturat', theme: 'calitate', depot: true, access: DEP('calitate'),
+    question: 'Ce marfă de pe avize a fost recepționată și facturată?',
+    shows: 'Documente de aviz, NIR și factură, legături explicite între ele și documente încă lipsă.',
+    howToRead: ['Selectează depozitul și perioada.', 'Lipsa unei legături apare ca lipsă de date, nu ca document asociat prin presupunere.'],
+    source: 'Documentele Senior și relațiile explicite dintre ele.', tags: ['contabilitate', 'reconciliere'],
+  },
+  {
+    id: 'calculator-pret', name: 'Calculator preț și oglindă parteneri', theme: 'conducere', access: { adminOnly: true },
+    question: 'Cât costă produsul și la ce preț îl putem vinde?',
+    shows: 'Costuri de materie primă, ambalaje, etichete, manoperă și transport; marjă, profitabilitate și simulări pe parteneri.',
+    howToRead: ['Verifică luna costurilor și parametrii de calcul.', 'Valorile lipsă sunt semnalate; nu trata estimările ca prețuri contractuale confirmate.'],
+    source: 'Rețete, reguli de calcul și documentele Senior.', tags: ['cost', 'profit', 'pret', 'rentabilitate'],
+  },
   {
     id: 'situatie-live', name: 'Situație live', theme: 'conducere', access: { adminOnly: true },
     question: 'Ce avem încă deschis, de încasat, de plătit și de livrat?',
@@ -197,11 +233,6 @@ export function canOpen(access: ReportAccess, ctx: AccessContext): boolean {
   return (access.departments ?? []).some((d) => ctx.hasDepartment(d));
 }
 
-const norm = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-
 export function matchesSearch(r: ReportEntry, q: string): boolean {
-  const n = norm(q.trim());
-  if (!n) return true;
-  const hay = norm([r.name, r.question, r.shows, ...(r.tags ?? [])].join(" "));
-  return n.split(/\s+/).every((w) => hay.includes(w));
+  return searchScore([r.name, r.question, r.shows, ...r.howToRead, r.source, ...(r.tags ?? [])], q) > 0;
 }

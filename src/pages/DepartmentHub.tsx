@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/contexts/AuthContext';
 import { useCollaborationAlerts } from '@/contexts/CollaborationAlertsContext';
@@ -8,6 +8,8 @@ import { useTractionTrackerAccess } from '@/hooks/use-traction-tracker-access';
 import { DEPARTMENTS } from '@/lib/departments';
 import { ArrowUpRight, Search, X, ShieldAlert, MessageSquare, ListTodo, Bell, ClipboardList, Target, BarChart3, Sparkles, type LucideIcon } from 'lucide-react';
 import argusLogo from '@/assets/argus-logo.png';
+import { findHomeReports } from '@/lib/homeReportSearch';
+import { searchScore } from '@/lib/reportSearch';
 
 interface HomeTile { label: string; rootPath: string; icon: LucideIcon; subtitle: string; }
 
@@ -48,7 +50,13 @@ const DepartmentHub: React.FC = () => {
   const { chatUnread, taskUnread } = useCollaborationAlerts();
   const { allowed: canSeeEvidenta } = useEvidentaAndradaAccess();
   const { allowed: canSeeTraction } = useTractionTrackerAccess();
-  const [query, setQuery] = useState('');
+  const [params, setParams] = useSearchParams();
+  const query = params.get('q') ?? '';
+  const setQuery = (value: string) => setParams(previous => {
+    const next = new URLSearchParams(previous);
+    if (value) next.set('q', value); else next.delete('q');
+    return next;
+  }, { replace: true });
   const [clock, setClock] = useState(() => new Date());
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -82,8 +90,8 @@ const DepartmentHub: React.FC = () => {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('ro-RO');
-  const matches = (tile: HomeTile) => normalize(`${tile.label} ${tile.subtitle}`).includes(normalize(query.trim()));
+  const matches = (tile: HomeTile) => searchScore([tile.label, tile.subtitle], query) > 0;
+  const reportResults = findHomeReports(query, { isAdmin, hasDepartment, evidentaAndrada: canSeeEvidenta });
   const groups = GROUPS
     .map(group => ({ ...group, tiles: tiles.filter(tile => group.paths.includes(tile.rootPath) && matches(tile)) }))
     .filter(group => group.tiles.length > 0);
@@ -98,7 +106,7 @@ const DepartmentHub: React.FC = () => {
   const canSeeManagement = hasDepartment('administrativ');
   const dayLabel = new Intl.DateTimeFormat('ro-RO', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Bucharest' }).format(clock);
   const timeLabel = new Intl.DateTimeFormat('ro-RO', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false, timeZone: 'Europe/Bucharest' }).format(clock);
-  const noResults = groups.length === 0 && collaboration.length === 0;
+  const noResults = groups.length === 0 && collaboration.length === 0 && reportResults.length === 0;
 
   const trackPointer = (event: React.MouseEvent<HTMLElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -131,8 +139,8 @@ const DepartmentHub: React.FC = () => {
             <Search className="h-4 w-4 shrink-0" aria-hidden="true" />
             <input
               ref={searchRef}
-              aria-label="Caută un modul"
-              placeholder="Caută un modul…"
+              aria-label="Caută rapoarte sau module"
+              placeholder="Ce vrei să afli? Caută rapoarte…"
               value={query}
               onChange={e => setQuery(e.target.value)}
             />
@@ -141,6 +149,30 @@ const DepartmentHub: React.FC = () => {
               : <kbd className="command-kbd">/</kbd>}
           </div>
         </header>
+
+        {query.trim() && (
+          <section aria-label="Rapoarte găsite" className="mb-6 space-y-3">
+            <div className="command-section-heading">
+              <h2>În ce rapoarte găsești informația</h2>
+              <span role="status">{reportResults.length} rapoarte găsite</span>
+            </div>
+            <p className="text-sm text-muted-foreground">Caută după ce vrei să afli, de exemplu „cât am de plătit”, „pierderi pe furnizori” sau „cine lucrează sub normă”. Rezultatele explică rapoartele, nu caută valori în documente.</p>
+            <div className="grid gap-3 md:grid-cols-2">
+              {reportResults.map(report => (
+                <Link key={report.id} to={report.path} className="rounded-xl border border-border bg-card p-4 text-card-foreground transition-colors hover:border-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+                  <div className="flex items-start justify-between gap-3">
+                    <h3 className="font-semibold">{report.name}</h3>
+                    <ArrowUpRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  </div>
+                  <p className="mt-2 text-sm font-medium text-primary">{report.question}</p>
+                  <p className="mt-2 text-sm text-muted-foreground">{report.shows}</p>
+                  <span className="mt-3 block text-xs font-medium">Deschide raportul</span>
+                </Link>
+              ))}
+            </div>
+            {reportResults.length === 0 && <p className="text-sm text-muted-foreground">Niciun raport disponibil nu corespunde acestei căutări. Încearcă „stoc”, „consum”, „facturi” sau „retururi”.</p>}
+          </section>
+        )}
 
         {canSeeManagement && !query.trim() && (
           <section className="command-hero command-reveal" aria-label="Viziune și Argus" style={{ animationDelay: '70ms' }}>
@@ -265,7 +297,7 @@ const DepartmentHub: React.FC = () => {
         {noResults && query && (
           <div className="command-empty">
             <Search className="h-5 w-5" />
-            <p>Niciun modul găsit pentru „{query}”.</p>
+            <p>Niciun raport sau modul găsit pentru „{query}”.</p>
             <Button variant="ghost" onClick={() => setQuery('')}>Resetează</Button>
           </div>
         )}
