@@ -33,7 +33,7 @@ import { argusFetch } from "@/lib/argusApi";
 import { findRecipeBox, findRecipeUnits, type RecipeBox } from "../../../supabase/functions/_shared/recipeBoxesRules";
 import { findOrderPackaging, recipeOrderUnits, type PackagingMethod } from "@/lib/productie/orderPackaging";
 import { supabaseCloud } from "@/integrations/supabase/cloudClient";
-import { printPacking } from "./recipePrintDocs";
+import { completePrintHtml, printDocument, printBook, printMaterials, printPacking } from "./recipePrintDocs";
 import { PrintTickBox, ProgressCell, useHallSessions, usePrintTicks, useSetPrinted } from "./RecipeTracking";
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
@@ -173,75 +173,6 @@ function exportBook(book: BookClient[], day: string, source: string, fileName: s
     XLSXStyle.utils.book_append_sheet(wb, clientSheet(c, day, source, title), name);
   });
   XLSXStyle.writeFile(wb, `${fileName} ${ro(day)}.xlsx`);
-}
-
-/** `recipesOnly`: the salad-preparation printout, only the recipe table. */
-function printBook(book: BookClient[], day: string, source: string, title = BOOK_TITLE, recipesOnly = false) {
-  book = splitRecipePrintBook(book);
-  const th = HEAD.map(h => `<th>${esc(h)}</th>`).join("");
-  const body = book.map(c => `
-    <section><h1>${esc(title)} — ${esc(c.client)}</h1><p class="sub">Data producție: ${ro(day)} · ${esc(source)}</p>
-    <table><thead><tr>${th}</tr></thead><tbody>
-    ${c.products.map((p, i) => p.ingredients.map((ing, k) => `<tr>
-      ${k ? "" : `<td rowspan="${p.ingredients.length}" class="c">${i + 1}</td><td rowspan="${p.ingredients.length}" class="b">${esc(p.produs)}</td><td rowspan="${p.ingredients.length}" class="c">${p.bucBax ? `${esc(p.bucBax)} buc/bax` : ""}</td>`}
-      <td${ing.nota ? ' class="chg"' : ""}>${esc(ing.nume)}${ing.nota ? `<div class="note">${esc(ing.nota)}</div>` : ""}</td><td class="r${ing.nota ? " chg" : ""}">${per(ing.kgPerBuc)}${ing.origKgPerBuc != null ? `<div class="note"><s>${per(ing.origKgPerBuc)}</s></div>` : ""}</td>
-      ${k ? "" : `<td rowspan="${p.ingredients.length}" class="c b">${p.bucati.toLocaleString("ro-RO")}</td>`}
-      <td class="r">${kg(ing.netKg)}</td><td class="r">${ing.ptPct ?? "—"}</td><td class="r">${kg(ing.brutKg)}</td>
-      ${k ? "" : `<td rowspan="${p.ingredients.length}" class="r b">${kg(p.netKg, 1)}</td><td rowspan="${p.ingredients.length}" class="r b">${kg(p.brutKg, 1)}</td>`}
-    </tr>`).join("")).join("")}
-    <tr class="t"><td></td><td colspan="4">TOTAL ${esc(c.client)}</td><td class="c">${c.bucati.toLocaleString("ro-RO")}</td><td colspan="3"></td><td class="r">${kg(c.netKg, 1)}</td><td class="r">${kg(c.brutKg, 1)}</td></tr>
-    </tbody></table>${recipesOnly ? "</section>" : `
-    <h2>Total pe materie primă</h2>
-    <table class="m"><thead><tr><th>Ingredient</th><th>Kg net</th><th>PT %</th><th>Kg brut</th></tr></thead><tbody>
-    ${c.materials.map(m => `<tr><td>${esc(m.nume)}</td><td class="r">${kg(m.netKg)}</td><td class="r">${m.ptPct ?? "—"}</td><td class="r">${kg(m.brutKg)}</td></tr>`).join("")}
-    </tbody></table>
-    <h2>Puncte de livrare (${c.stores.length})</h2>
-    <table class="m"><thead><tr><th>Magazin</th><th>Produs</th><th>Buc</th></tr></thead><tbody>
-    ${c.stores.map(s => {
-      const lines = c.products.flatMap(p => p.storeQty.filter(q => q.store === s).map(q => [p.produs, q.bucati] as const));
-      return lines.map(([produs, buc], k) => `<tr>${k ? "" : `<td rowspan="${lines.length}" class="b">${esc(s)}</td>`}<td>${esc(produs)}</td><td class="r">${buc.toLocaleString("ro-RO")}</td></tr>`).join("");
-    }).join("")}
-    </tbody></table></section>`}`).join("");
-  const frame = document.createElement("iframe");
-  frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
-  document.body.appendChild(frame);
-  const doc = frame.contentDocument!;
-  doc.open();
-  doc.write(`<!doctype html><html><head><meta charset="utf-8"><title>Rețetar ${ro(day)}</title><style>
-    @page{size:A4 landscape;margin:8mm} body{font-family:Arial,sans-serif;font-size:11px;color:#000;margin:0}
-    section{page-break-after:always} section:last-child{page-break-after:auto}
-    h1{font-size:16px;margin:0 0 2px} h2{font-size:13px;margin:10px 0 4px} .sub{margin:0 0 6px;font-style:italic}
-    table{border-collapse:collapse;width:100%} table.m{width:auto;min-width:50%} th,td{border:1px solid #000;padding:3px 5px;vertical-align:middle}
-    th{background:#d9e1f2} tr{page-break-inside:avoid} .c{text-align:center} .r{text-align:right} .b{font-weight:bold} .t td{font-weight:bold;background:#fce4d6} .chg{background:#fff2cc} .note{font-size:9px;font-style:italic}
-    *{-webkit-print-color-adjust:exact;print-color-adjust:exact}</style></head><body>${body}</body></html>`);
-  doc.close();
-  setTimeout(() => { frame.contentWindow!.focus(); frame.contentWindow!.print(); setTimeout(() => frame.remove(), 1000); }, 300);
-}
-
-/** Warehouse-only printout: raw-material totals and the stores they are for, without product recipe sheets. */
-function printMaterials(book: BookClient[], day: string, source: string) {
-  book = splitRecipePrintBook(book);
-  const body = book.map(c => `
-    <section><h1>Necesar materie primă pentru magazie</h1><p class="sub">${esc(c.client)} · Data producție: ${ro(day)} · ${esc(source)}</p>
-    <table><thead><tr><th>Materie primă</th><th>Kg net</th><th>PT %</th><th>Kg brut</th><th>Magazine (kg brut)</th></tr></thead><tbody>
-    ${c.materials.map(m => `<tr><td class="b">${esc(m.nume)}</td><td class="r">${kg(m.netKg)}</td><td class="r">${m.ptPct ?? "—"}</td><td class="r b">${kg(m.brutKg)}</td><td>${m.stores.map(s => `<div class="store"><span>${esc(s.store)}</span><span>${kg(s.brutKg)} kg</span></div>`).join("") || "—"}</td></tr>`).join("")}
-    <tr class="t"><td>TOTAL</td><td class="r">${kg(c.netKg, 1)}</td><td></td><td class="r">${kg(c.brutKg, 1)}</td><td>${c.stores.length} puncte de livrare</td></tr>
-    </tbody></table></section>`).join("");
-  const frame = document.createElement("iframe");
-  frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
-  document.body.appendChild(frame);
-  const doc = frame.contentDocument!;
-  doc.open();
-  doc.write(`<!doctype html><html><head><meta charset="utf-8"><title>Necesar materie primă ${ro(day)}</title><style>
-    @page{size:A4 portrait;margin:10mm} body{font-family:Arial,sans-serif;font-size:11px;color:#000;margin:0}
-    section{page-break-after:always} section:last-child{page-break-after:auto}
-    h1{font-size:17px;margin:0 0 3px} .sub{margin:0 0 10px;font-style:italic}
-    table{border-collapse:collapse;width:100%} th,td{border:1px solid #000;padding:5px;vertical-align:top}
-    th{background:#d9e1f2} tr{page-break-inside:avoid} .r{text-align:right;white-space:nowrap} .b{font-weight:bold}
-    .t td{font-weight:bold;background:#fce4d6} .store{display:flex;justify-content:space-between;gap:12px;border-bottom:1px dotted #999;padding:2px 0}
-    .store:last-child{border-bottom:0} *{-webkit-print-color-adjust:exact;print-color-adjust:exact}</style></head><body>${body}</body></html>`);
-  doc.close();
-  setTimeout(() => { frame.contentWindow!.focus(); frame.contentWindow!.print(); setTimeout(() => frame.remove(), 1000); }, 300);
 }
 
 /** Opens the Configurări recipe form for one recipe, loaded from the full recipe list. */
@@ -428,6 +359,8 @@ function BookPanel({ orders, recipes, losses, clientOf, unitsOf, day, source, fi
   const selectedLine: RecipeLine = RECIPE_LINES.find(l => l === params.get('retetar_linie')) ?? 'Rețete mixte';
   const [productQ, setProductQ] = useState("");
   const [clientQ, setClientQ] = useState("");
+  const [printedJob, setPrintedJob] = useState<{ day: string; client: string; products: BookProduct[] } | null>(null);
+  const [printing, setPrinting] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [mode, setMode] = useState<ViewMode>(() => {
     const saved = localStorage.getItem(MODE_KEY);
@@ -546,8 +479,18 @@ function BookPanel({ orders, recipes, losses, clientOf, unitsOf, day, source, fi
       },
     };
   }, [shown, clientOf, methods.data, seniorBoxes.data]);
+  const printComplete = (client: string) => {
+    const pages = allBook.filter(c => c.client === client);
+    if (!pages.length) return;
+    const job = { day, client, products: pages.flatMap(c => c.products) };
+    setPrinting(true);
+    printDocument(completePrintHtml(pages, packInfo, day, source), () => {
+      setPrinting(false);
+      if (tracked) setPrintedJob(job);
+    }, () => setPrinting(false));
+  };
   const printButtons = (b: BookClient[], size: "sm" | "default", scope: string) => (<>
-    <Button size={size} variant="outline" disabled={!b.length} aria-label={`Print preparare salate${scope}`} title="Doar rețetarul pentru linia aleasă" onClick={() => printBook(b, day, source, "Preparare", true)}><Printer className="h-4 w-4 mr-1" />1 · Preparare</Button>
+    {selectedLine === "Rețete mixte" && <Button size={size} variant="outline" disabled={!b.length} aria-label={`Print preparare salate${scope}`} title="Doar rețetarul pentru linia aleasă" onClick={() => printBook(b, day, source, "Preparare", true)}><Printer className="h-4 w-4 mr-1" />1 · Preparare</Button>}
     <Button size={size} variant="outline" disabled={!b.length} aria-label={`Print magazie${scope}`} title="Doar totalul pe materie primă" onClick={() => printMaterials(b, day, source)}><Printer className="h-4 w-4 mr-1" />2 · Magazie</Button>
     <Button size={size} variant="outline" disabled={!b.length || seniorBoxes.isPending || seniorBoxes.isError} aria-label={`Print capăt de linie${scope}`} title="Pe partener central: produs, bucăți, baxare, număr de baxuri, tip cutie" onClick={() => printPacking(packingRows(b, packInfo, false), "line", day, source)}><Printer className="h-4 w-4 mr-1" />3 · Capăt de linie</Button>
     <Button size={size} variant="outline" disabled={!allBook.length || seniorBoxes.isPending || seniorBoxes.isError} aria-label={`Print picking${scope}`} title="Toate liniile împreună, cu fiecare punct de livrare separat" onClick={() => printPacking(packingRows(scope ? allBook.filter(c => b.some(s => s.client === c.client)) : allBook, packInfo, true), "picking", day, source)}><Printer className="h-4 w-4 mr-1" />4 · Picking complet</Button>
@@ -560,10 +503,10 @@ function BookPanel({ orders, recipes, losses, clientOf, unitsOf, day, source, fi
           {RECIPE_LINES.map((line, i) => <TabsTrigger key={line} value={line}>{i + 1} · {line} ({bookForLine(allBook, line).reduce((s, c) => s + c.products.length, 0)})</TabsTrigger>)}
         </TabsList>
       </Tabs>
-      <p className="text-xs text-muted-foreground">Preparare, Magazie și Capăt de linie listează doar fila aleasă. Picking complet include toate cele patru linii pentru clienții filtrați, cu punctele de livrare separate.</p>
+      <p className="text-xs text-muted-foreground">Preparare se listează doar pentru Rețete mixte. Magazie și Capăt de linie au foi separate pe linii; Picking le reunește. „Listează tot” include toate liniile clientului afișate de filtre, indiferent de fila aleasă.</p>
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs text-muted-foreground">Foi separate pentru toate liniile:</span>
-        <Button size="sm" variant="outline" disabled={!allBook.length} onClick={() => printBook(allBook, day, source, 'Preparare', true)}>Preparare · toate liniile</Button>
+        <Button size="sm" variant="outline" disabled={!bookForLine(allBook, "Rețete mixte").length} onClick={() => printBook(allBook, day, source, 'Preparare', true)}>Preparare · rețete mixte</Button>
         <Button size="sm" variant="outline" disabled={!allBook.length} onClick={() => printMaterials(allBook, day, source)}>Magazie · toate liniile</Button>
         <Button size="sm" variant="outline" disabled={!allBook.length || seniorBoxes.isPending || seniorBoxes.isError} onClick={() => printPacking(packingRows(allBook, packInfo, false), 'line', day, source)}>Capăt de linie · toate liniile</Button>
       </div>
@@ -663,6 +606,8 @@ function BookPanel({ orders, recipes, losses, clientOf, unitsOf, day, source, fi
                 );
               })()}
               <div className="ml-auto flex flex-wrap gap-2">
+                <Button size="sm" disabled={printing || setPrinted.isPending || !seniorBoxes.data || seniorBoxes.isError || (tracked && !ticks.data)} aria-label={`Listează tot pentru ${c.client}`}
+                  onClick={() => printComplete(c.client)}><Printer className="h-4 w-4 mr-1" />Listează tot · toate liniile</Button>
                 {printButtons([c], "sm", ` ${c.client}`)}
                 <Button size="sm" variant="outline" onClick={() => exportBook([c], day, source, `${fileName} ${c.client.replace(/[\\/?*[\]:"<>|]/g, " ").trim()}`)}><Download className="h-4 w-4 mr-1" />Excel</Button>
               </div>
@@ -749,6 +694,22 @@ function BookPanel({ orders, recipes, losses, clientOf, unitsOf, day, source, fi
           </CardContent>
         </Card>
       ))}
+      <Dialog open={!!printedJob} onOpenChange={open => !open && !setPrinted.isPending && setPrintedJob(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader><DialogTitle>Ai listat toate foile?</DialogTitle></DialogHeader>
+          <p className="text-sm">{printedJob?.client} · {printedJob ? ro(printedJob.day) : ""}. Confirmă doar dacă ai listat pachetul. Se bifează produsele de pe toate liniile, cu cantitățile de pe aceste foi.</p>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button variant="outline" disabled={setPrinted.isPending} onClick={() => setPrintedJob(null)}>Nu, am anulat</Button>
+            <Button disabled={setPrinted.isPending || printedJob?.day !== day} onClick={async () => {
+              if (!printedJob || printedJob.day !== day) return;
+              try {
+                await setPrinted.mutateAsync({ printed: true, products: printedJob.products });
+                setPrintedJob(null); toast.success("Produsele de pe toate liniile au fost bifate ca listate.");
+              } catch { /* The mutation shows the error; keep the confirmation available for retry. */ }
+            }}>{setPrinted.isPending ? "Se bifează…" : "Da, am listat — bifează"}</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
       {editing && <EditRecipeById recipeId={editing} onClose={() => setEditing(null)} />}
     </div>
   );

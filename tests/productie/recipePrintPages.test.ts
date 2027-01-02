@@ -66,3 +66,37 @@ test('Lidl Mediterranean stays separate for production but joins the complete pi
   expect(picking).toContain('SALATE MIX MEDITERANEAN 125 GR LIDL');
   expect(picking).not.toContain(' — MIX MEDITERANEAN LIDL</h1>');
 });
+
+import { completePrintHtml, recipeHtml } from '../../src/components/productie/recipePrintDocs';
+import { printItems, printKey, printState } from '../../src/lib/productie/recipeProgress';
+test('complete Bamis job: preparation mixes only, four warehouse pages, four line pages and one picking', () => {
+  const book = fourBook();
+  const html = completePrintHtml(book, {partnerOf: () => 'BAMIS', boxOf: () => ({box:'Cutie Senior'})}, '2027-01-02', 'Senior');
+  const sections = html.match(/<section>[\s\S]*?<\/section>/g) ?? [];
+  expect(sections.length).toBe(10);
+  expect(sections.filter(s => s.includes('<h1>Preparare'))).toHaveLength(1);
+  expect(sections[0]).toContain('Salata Rustica 200g');
+  for (const r of fourRecipes.slice(1)) expect(sections[0]).not.toContain(r.produs);
+  expect(sections.filter(s => s.includes('<h1>Necesar materie primă'))).toHaveLength(4);
+  expect(sections.filter(s => s.includes('<h1>Capăt de linie'))).toHaveLength(4);
+  const picking = sections.filter(s => s.includes('<h1>Picking'));
+  expect(picking).toHaveLength(1);
+  for (const r of fourRecipes) expect(picking[0]).toContain(r.produs);
+});
+test('mono-only job has no preparation page and ticks cover all four lines at their printed quantities', () => {
+  const book = fourBook();
+  expect(recipeHtml(bookForLine(book, 'Aromate'), '2027-01-02', 'Senior', 'Preparare', true)).not.toContain('<section>');
+  const products = book.flatMap(c => c.products);
+  const items = products.flatMap(printItems);
+  expect(items.map(i => [i.produs_id, i.magazin, i.bucati]).sort((a,b) => String(a[0]).localeCompare(String(b[0])))).toEqual([
+    ['herb','BAMIS - CENTRU',30], ['mix','BAMIS - CENTRU',10], ['mono','BAMIS - CENTRU',20], ['spinach','BAMIS - CENTRU',40],
+  ]);
+  const ticks = new Map(items.map(i => [printKey(i.produs_id, i.magazin), i]));
+  for (const p of products) expect(printState(p, ticks).state).toBe('printed');
+  const herb = products.find(p => p.produsId === 'herb')!;
+  const changed = {...herb, bucati: 35, storeQty: herb.storeQty.map(s => ({...s,bucati:35}))};
+  expect(printState(changed, ticks).state).toBe('changed');
+  const monoJob = completePrintHtml(bookForLine(book, 'Aromate'), {partnerOf:()=> 'BAMIS',boxOf:()=>({})},'2027-01-02','Senior');
+  expect(monoJob.match(/<section>/g)).toHaveLength(3);
+  expect(monoJob).not.toContain('<h1>Preparare');
+});
