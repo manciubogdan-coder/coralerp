@@ -3,7 +3,19 @@
  * cases and box type, summed per main partner or kept per delivery point. Pure rules, no React.
  */
 import { packagingQuantity } from './orderPackaging';
-import type { BookClient } from './recipeBook';
+import { scaleBook, type BookClient, type BookProduct } from './recipeBook';
+
+const plain = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+export const isLidlMediterranean = (product: string, partner: string) => /\bMEDITERANEAN\b/.test(plain(product)) && /\bLIDL\b/.test(plain(partner));
+
+/** Partition printouts only, retaining each delivery point and recomputing each page's own totals. */
+export function splitRecipePrintBook(book: BookClient[]): BookClient[] {
+  return book.flatMap(client => {
+    const part = (separate: boolean) => scaleBook([client], (_c, product) => product.storeQty.filter(sq =>
+      isLidlMediterranean(product.produs, `${client.client} ${sq.store}`) === separate));
+    return [...part(false), ...part(true).map(c => ({ ...c, client: `${c.client} — MIX MEDITERANEAN LIDL` }))];
+  });
+}
 
 export type PackRow = {
   partner: string;
@@ -22,7 +34,7 @@ export type PackInfo = {
   /** Main partner of a delivery point. */
   partnerOf: (store: string) => string;
   /** Box type (and case size, used only when the order/store has none) for one product at one delivery point. */
-  boxOf: (produs: string, store: string) => { units?: string | null; box?: string | null } | undefined;
+  boxOf: (produs: string, store: string, product?: BookProduct) => { units?: string | null; box?: string | null } | undefined;
 };
 
 /**
@@ -34,7 +46,7 @@ export function packingRows(book: BookClient[], info: PackInfo, byStore: boolean
   const rows = new Map<string, PackRow & { produsId: string }>();
   book.forEach(c => c.products.forEach(p => p.storeQty.forEach(sq => {
     if (!sq.store || sq.bucati <= 0) return;
-    const found = info.boxOf(p.produs, sq.store);
+    const found = info.boxOf(p.produs, sq.store, p);
     const bucBax = String(sq.bucBax ?? found?.units ?? '').trim() || null;
     const cutie = String(found?.box ?? '').trim() || null;
     const q = bucBax ? packagingQuantity(sq.bucati, bucBax) : null;

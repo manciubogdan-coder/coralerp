@@ -27,7 +27,9 @@ import { SubstitutionPanel, useRawMaterialPrices, useSubstitutionSettings } from
 import { useOrders } from "@/hooks/productie/useProductionData";
 import { useProductionRealtime } from "@/hooks/productie/useProductionRealtime";
 import { advanceSupplements, printState, type LiveOrder } from "@/lib/productie/recipeProgress";
-import { packingRows } from "@/lib/productie/recipePrints";
+import { packingRows, splitRecipePrintBook } from "@/lib/productie/recipePrints";
+import { argusFetch } from "@/lib/argusApi";
+import { findRecipeBox, type RecipeBox } from "../../../supabase/functions/_shared/recipeBoxesRules";
 import { findOrderPackaging, type PackagingMethod } from "@/lib/productie/orderPackaging";
 import { supabaseCloud } from "@/integrations/supabase/cloudClient";
 import { printPacking } from "./recipePrintDocs";
@@ -64,7 +66,7 @@ function useRecipeData() {
     staleTime: 5 * 60_000,
     queryFn: async () => {
       const [recipes, losses] = await Promise.all([
-        pages(() => supabase.from("productie_retete").select("id, produs_id, activa, versiune, productie_produse(id, nume), productie_retete_ingrediente(cantitate_necesara, unitate_masura, productie_ingrediente(nume))").order("id")),
+        pages(() => supabase.from("productie_retete").select("id, produs_id, activa, versiune, productie_produse(id, nume, descriere), productie_retete_ingrediente(cantitate_necesara, unitate_masura, productie_ingrediente(nume))").order("id")),
         pages<LossRule>(() => supabase.from("products").select("name, pt_percent").order("id")),
       ]);
       // One recipe per product: the active one, latest version first.
@@ -75,6 +77,7 @@ function useRecipeData() {
       }
       const list: MixedRecipe[] = [...best.values()].map((r: any) => ({
         produsId: String(r.produs_id), recipeId: String(r.id), produs: r.productie_produse?.nume || "?",
+        seniorCode: r.productie_produse?.descriere?.match(/auto-import Senior ERP · cod ([^\]]+)/)?.[1]?.trim() ?? null,
         ingredients: (r.productie_retete_ingrediente || []).map((i: any) => ({ nume: i.productie_ingrediente?.nume || "?", kgPerBuc: toKg(Number(i.cantitate_necesara) || 0, i.unitate_masura) })),
       }));
       return { recipes: list, losses };
@@ -173,6 +176,7 @@ function exportBook(book: BookClient[], day: string, source: string, fileName: s
 
 /** `recipesOnly`: the salad-preparation printout, only the recipe table. */
 function printBook(book: BookClient[], day: string, source: string, title = BOOK_TITLE, recipesOnly = false) {
+  book = splitRecipePrintBook(book);
   const th = HEAD.map(h => `<th>${esc(h)}</th>`).join("");
   const body = book.map(c => `
     <section><h1>${esc(title)} — ${esc(c.client)}</h1><p class="sub">Data producție: ${ro(day)} · ${esc(source)}</p>
@@ -215,6 +219,7 @@ function printBook(book: BookClient[], day: string, source: string, title = BOOK
 
 /** Warehouse-only printout: raw-material totals and the stores they are for, without product recipe sheets. */
 function printMaterials(book: BookClient[], day: string, source: string) {
+  book = splitRecipePrintBook(book);
   const body = book.map(c => `
     <section><h1>Necesar materie primă pentru magazie</h1><p class="sub">${esc(c.client)} · Data producție: ${ro(day)} · ${esc(source)}</p>
     <table><thead><tr><th>Materie primă</th><th>Kg net</th><th>PT %</th><th>Kg brut</th><th>Magazine (kg brut)</th></tr></thead><tbody>
@@ -498,22 +503,28 @@ function BookPanel({ orders, recipes, losses, clientOf, unitsOf, day, source, fi
       }
     },
   });
+  const seniorBoxes = useQuery({
+    queryKey: ['retetar-senior-boxes'], staleTime: 5 * 60_000, retry: 1,
+    queryFn: () => argusFetch<{ boxes: RecipeBox[]; checked: number }>('retetar_boxes'),
+  });
+  const missingBoxes = useMemo(() => seniorBoxes.data ? [...new Set(book.flatMap(c => c.products
+    .filter(p => !findRecipeBox(p.produs, seniorBoxes.data.boxes, p.seniorCode, p.produsId)).map(p => p.produs)))].sort() : [], [book, seniorBoxes.data]);
   const packInfo = useMemo(() => {
     const byStore = new Map<string, { magazin: string; partner: string }>();
     shown.forEach(o => { const s = storeLabel(o); if (s && !byStore.has(s)) byStore.set(s, { magazin: String(o.magazin ?? ""), partner: clientOf(o) }); });
     return {
       partnerOf: (store: string) => byStore.get(store)?.partner ?? "",
-      boxOf: (produs: string, store: string) => {
+      boxOf: (produs: string, store: string, product?: BookProduct) => {
         const m = findOrderPackaging({ magazin: byStore.get(store)?.magazin ?? store, cantitate: 0, productie_produse: { nume: produs } }, methods.data || []);
-        return m ? { units: m.units_per_case, box: m.tertiary_packaging } : undefined;
+        return { units: m?.units_per_case, box: findRecipeBox(produs, seniorBoxes.data?.boxes ?? [], product?.seniorCode, product?.produsId) };
       },
     };
-  }, [shown, clientOf, methods.data]);
+  }, [shown, clientOf, methods.data, seniorBoxes.data]);
   const printButtons = (b: BookClient[], size: "sm" | "default", scope: string) => (<>
     <Button size={size} variant="outline" disabled={!b.length} aria-label={`Print preparare salate${scope}`} title="Doar rețetarul, pentru prepararea salatelor" onClick={() => printBook(b, day, source, "Preparare salate", true)}><Printer className="h-4 w-4 mr-1" />1 · Preparare salate</Button>
     <Button size={size} variant="outline" disabled={!b.length} aria-label={`Print magazie${scope}`} title="Doar totalul pe materie primă" onClick={() => printMaterials(b, day, source)}><Printer className="h-4 w-4 mr-1" />2 · Magazie</Button>
-    <Button size={size} variant="outline" disabled={!b.length} aria-label={`Print capăt de linie${scope}`} title="Pe partener central: produs, bucăți, baxare, număr de baxuri, tip cutie" onClick={() => printPacking(packingRows(b, packInfo, false), "line", day, source)}><Printer className="h-4 w-4 mr-1" />3 · Capăt de linie</Button>
-    <Button size={size} variant="outline" disabled={!b.length} aria-label={`Print picking${scope}`} title="Ca la capăt de linie, dar fiecare punct de livrare separat" onClick={() => printPacking(packingRows(b, packInfo, true), "picking", day, source)}><Printer className="h-4 w-4 mr-1" />4 · Picking</Button>
+    <Button size={size} variant="outline" disabled={!b.length || seniorBoxes.isPending || seniorBoxes.isError} aria-label={`Print capăt de linie${scope}`} title="Pe partener central: produs, bucăți, baxare, număr de baxuri, tip cutie" onClick={() => printPacking(packingRows(b, packInfo, false), "line", day, source)}><Printer className="h-4 w-4 mr-1" />3 · Capăt de linie</Button>
+    <Button size={size} variant="outline" disabled={!b.length || seniorBoxes.isPending || seniorBoxes.isError} aria-label={`Print picking${scope}`} title="Ca la capăt de linie, dar fiecare punct de livrare separat" onClick={() => printPacking(packingRows(b, packInfo, true), "picking", day, source)}><Printer className="h-4 w-4 mr-1" />4 · Picking</Button>
   </>);
 
   return (
@@ -546,7 +557,10 @@ function BookPanel({ orders, recipes, losses, clientOf, unitsOf, day, source, fi
       {!stock.isLoading && baseBook.length > 0 && (
         <SubstitutionPanel changes={subs.changes} costDelta={subs.costDelta} unpriced={subs.unpriced} applied={applySubs} setApplied={setApplySubs} prices={prices} ingredients={ingredientNames} />
       )}
-      {!!methods.error && <p className="text-sm text-destructive">Nu am putut citi tipurile de cutii: {(methods.error as Error).message}. Listările pentru capăt de linie și picking vor avea „—” la tipul de cutie.</p>}
+      {seniorBoxes.isPending && <p className="text-sm text-muted-foreground">Verific cutiile din rețetele Senior…</p>}
+      {!!seniorBoxes.error && <p className="text-sm text-destructive">Nu am putut verifica cutiile din Senior: {(seniorBoxes.error as Error).message}. Listările de ambalare sunt oprite până la citirea rețetelor.</p>}
+      {!!missingBoxes.length && <details className="text-sm text-destructive"><summary>{missingBoxes.length} produse fără cutie identificată în rețeta Senior</summary><ul className="list-disc pl-5">{missingBoxes.map(p => <li key={p}>{p}</li>)}</ul></details>}
+      {!!methods.error && <p className="text-sm text-destructive">Nu am putut citi modurile de ambalare: {(methods.error as Error).message}. Baxarea existentă pe comandă rămâne păstrată.</p>}
       {tracked && !!live?.error && <p className="text-sm text-destructive">Nu am putut citi producția din hală: {(live.error as Error).message}. Foile de mai jos rămân corecte, dar fără „Făcut în hală” și fără suplimentul peste avans.</p>}
       {tracked && !!ticks.error && <p className="text-sm text-destructive">Nu am putut citi bifele de printare: {(ticks.error as Error).message}</p>}
       {supBook.length > 0 && (

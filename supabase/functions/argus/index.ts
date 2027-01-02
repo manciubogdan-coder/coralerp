@@ -52,6 +52,7 @@ import { purchasingProjectionStep } from '../_shared/forecastProjectionRules.ts'
 import { encodeBase64, decodeBase64 } from "jsr:@std/encoding@1/base64";
 import { receptionPriceSafety } from '../_shared/receiptPriceSafety.ts';
 import { recipeCaseAudit } from "../_shared/recipeCaseAudit.ts";
+import { readRecipeBoxes } from "../_shared/recipeBoxes.ts";
 import { scanPrompt, parseScan } from "../_shared/futureScan.ts";
 import { argusMode, futureInstructions } from "../_shared/futureConversationRules.ts";
 import { futureTools } from "./futureTools.ts";
@@ -708,7 +709,7 @@ Deno.serve(async (req) => {
       await job; return json({ ok: true });
     }
     const token = req.headers.get("x-app-token");
-    const auth = action === 'horeca_groups_read' || action === 'retetar_print_set' || action === 'retetar_print_read' ? await requireHorecaReader(token, LEGACY_URL, LEGACY_ANON)
+    const auth = action === 'horeca_groups_read' || action === 'retetar_print_set' || action === 'retetar_print_read' || action === 'retetar_boxes' ? await requireHorecaReader(token, LEGACY_URL, LEGACY_ANON)
       : action === 'quality_vision' || action === 'aviz_nir_report' ? await requireQualityReader(token, LEGACY_URL, LEGACY_ANON)
       : SALES_PRICING_ACTIONS.has(action) ? await requirePricing(token)
       : PURCHASING_RADAR_ACTIONS.has(action) ? await requirePurchasing(token) : await requireAdmin(token);
@@ -791,6 +792,10 @@ Deno.serve(async (req) => {
       }
       case "recipe_case_audit": {
         try { return json(await recipeCaseAudit(c.cloud)); }
+        catch (e) { return json({ error: (e as Error).message }, 400); }
+      }
+      case "retetar_boxes": {
+        try { return json(await readRecipeBoxes(c.cloud)); }
         catch (e) { return json({ error: (e as Error).message }, 400); }
       }
       case "filter_options": {

@@ -3,7 +3,7 @@
  * grouped by main client (all Lidl stores together, HoReCa by client nickname).
  */
 export type RecipeIngredient = { nume: string; kgPerBuc: number };
-export type MixedRecipe = { produsId: string; produs: string; ingredients: RecipeIngredient[]; recipeId?: string };
+export type MixedRecipe = { produsId: string; produs: string; ingredients: RecipeIngredient[]; recipeId?: string; seniorCode?: string | null };
 export type RecipeBookOrder = { id?: string | null; magazin: string | null; punct_livrare?: string | null; produs_id: string | null; cantitate: number; baxare?: string | null; tip_comanda?: string | null };
 export type LossRule = { name: string; pt_percent: number | null };
 
@@ -13,7 +13,7 @@ export type BookIngredient = RecipeIngredient & { netKg: number; ptPct: number |
 export type StoreQty = { store: string; bucati: number; bucBax?: string | null };
 export type MaterialStoreQty = { store: string; netKg: number; brutKg: number };
 export type BookMaterial = { nume: string; netKg: number; ptPct: number | null; brutKg: number; stores: MaterialStoreQty[] };
-export type BookProduct = { produsId: string; recipeId?: string; produs: string; bucBax: string | null; bucati: number; ingredients: BookIngredient[]; netKg: number; brutKg: number; stores: string[]; storeQty: StoreQty[];
+export type BookProduct = { produsId: string; recipeId?: string; seniorCode?: string | null; produs: string; bucBax: string | null; bucati: number; ingredients: BookIngredient[]; netKg: number; brutKg: number; stores: string[]; storeQty: StoreQty[];
   /** Orders summed into this row, to follow their production. */
   orderIds?: string[] };
 export type BookClient = { client: string; products: BookProduct[]; stores: string[]; bucati: number; netKg: number; brutKg: number; materials: BookMaterial[] };
@@ -194,7 +194,7 @@ export function buildRecipeBook(
         return { ...i, netKg: round(netKg), ptPct: p, brutKg: round(netKg * (1 + (p ?? 0) / 100)) };
       });
       return {
-        produsId: id, recipeId: r.recipeId, produs: r.produs, bucBax: mostCommon(os.map(unitsOf)), bucati, ingredients,
+        produsId: id, recipeId: r.recipeId, seniorCode: r.seniorCode, produs: r.produs, bucBax: mostCommon(os.map(unitsOf)), bucati, ingredients,
         netKg: round(ingredients.reduce((s, i) => s + i.netKg, 0)), brutKg: round(ingredients.reduce((s, i) => s + i.brutKg, 0)),
         stores: [...new Set(os.map(storeLabel).filter(Boolean))].sort(),
         storeQty: storeTotals(os, unitsOf),
