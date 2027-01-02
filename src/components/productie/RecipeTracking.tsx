@@ -3,7 +3,6 @@ import { useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { supabaseCloud } from "@/integrations/supabase/cloudClient";
 import { argusFetch } from "@/lib/argusApi";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { BookProduct } from "@/lib/productie/recipeBook";
@@ -33,8 +32,7 @@ export function usePrintTicks(day: string, enabled: boolean) {
   return useQuery({
     queryKey: ticksKey(day), enabled, refetchInterval: 60_000,
     queryFn: async () => {
-      const rows = await pages<PrintTick>(() => supabaseCloud.from("productie_retetar_printari")
-        .select("produs_id, magazin, bucati, printed_by, printed_at").eq("data_productie", day).order("id"));
+      const { ticks: rows } = await argusFetch<{ ticks: PrintTick[] }>("retetar_print_read", { day });
       return new Map(rows.map(r => [printKey(r.produs_id, r.magazin), { ...r, bucati: Number(r.bucati) || 0 }]));
     },
   });

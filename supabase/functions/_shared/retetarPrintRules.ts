@@ -4,9 +4,14 @@ export type PrintChange = { day: string; printed: boolean; items: PrintItem[] };
 
 const MAX_ITEMS = 3000;
 
-export function validPrintChange(body: any): PrintChange {
-  const day = String(body?.day ?? '');
+export function validPrintDay(value: unknown): string {
+  const day = String(value ?? '');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(`${day}T00:00:00Z`))) throw new Error('Alege ziua de producție.');
+  return day;
+}
+
+export function validPrintChange(body: any): PrintChange {
+  const day = validPrintDay(body?.day);
   if (typeof body?.printed !== 'boolean') throw new Error('Alege bifat sau nebifat.');
   if (!Array.isArray(body?.items) || !body.items.length) throw new Error('Nu ai ales niciun produs.');
   if (body.items.length > MAX_ITEMS) throw new Error('Prea multe produse într-o singură bifare.');

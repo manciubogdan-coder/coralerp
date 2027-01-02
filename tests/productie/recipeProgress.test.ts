@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { buildRecipeBook, scaleBook, type MixedRecipe } from '../../src/lib/productie/recipeBook';
 import { advanceSupplements, printKey, printState, productProgress, type LiveOrder, type PrintTick } from '../../src/lib/productie/recipeProgress';
-import { validPrintChange } from '../../supabase/functions/_shared/retetarPrintRules';
+import { validPrintChange, validPrintDay } from '../../supabase/functions/_shared/retetarPrintRules';
 
 const lupino: MixedRecipe = { produsId: 'lupino', produs: 'Lupino 200 g LIDL', ingredients: [{ nume: 'Morcovi', kgPerBuc: 0.04 }, { nume: 'Varza', kgPerBuc: 0.16 }] };
 const day = '2026-12-31';
@@ -73,4 +73,9 @@ test('print tick request is validated', () => {
   expect(() => validPrintChange({ day, printed: true, items: [{ produs_id: 'abc', magazin: 'x', bucati: 1 }] })).toThrow();
   expect(() => validPrintChange({ day, printed: true, items: [{ produs_id: id, magazin: 'x', bucati: -1 }] })).toThrow();
   expect(() => validPrintChange({ day, printed: true, items: [] })).toThrow();
+});
+
+test('citirea bifelor acceptă doar o zi de producție reală', () => {
+  expect(validPrintDay('2027-01-03')).toBe('2027-01-03');
+  for (const bad of [null, '', '2027-1-3', '2027-13-40', "2027-01-03' or 1=1"]) expect(() => validPrintDay(bad)).toThrow();
 });
