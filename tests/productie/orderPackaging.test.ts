@@ -78,3 +78,15 @@ test('herb recipe sheets resolve catalogue packaging only for their own retailer
   expect(book[0].products[0].bucBax).toBe('4');
   expect(book[0].products[0].storeQty[0].bucBax).toBe('4');
 });
+
+test('Chivas 30 MC matches CHIVES 30g Metro Romania, not another retailer or weight', () => {
+  const catalogue = [
+    {client_name:'METRO CASH & CARRY ROMÂNIA',product_name:'CHIVES',weight:'30g',units_per_case:'4',tertiary_packaging:'Cutie'},
+    {client_name:'AUCHAN RETAIL ROMÂNIA',product_name:'CHIVES',weight:'30g',units_per_case:'6',tertiary_packaging:'Cutie'},
+  ];
+  expect(recipeOrderUnits('METRO - BUCURESTI','CHIVAS 30 MC',null,catalogue)).toBe('4');
+  expect(recipeOrderUnits('AUCHAN - BUCURESTI','CHIVAS 30',null,catalogue)).toBe('6');
+  expect(recipeOrderUnits('METRO - BUCURESTI','CHIVAS 100 MC',null,catalogue)).toBeNull();
+  expect(recipeOrderUnits('BAMIS','CHIVAS 30 MC',null,catalogue)).toBeNull();
+  expect(recipeOrderUnits('METRO - BUCURESTI','CHIVAS 30 MC','8',catalogue)).toBe('8');
+});

@@ -30,6 +30,7 @@ function product(value: string) {
     .replace(/\s+/g, ' ').trim();
   if (family === 'SPANAC BABY') family = 'BABY SPANAC';
   if (family === 'FETICA VALERIANA') family = 'VALERIANA';
+  if (family === 'CHIVAS') family = 'CHIVES';
   return { family, grams };
 }
 
