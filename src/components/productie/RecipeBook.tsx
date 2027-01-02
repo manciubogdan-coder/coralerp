@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import * as XLSX from "xlsx";
 import XLSXStyle from "xlsx-js-style";
@@ -19,7 +20,7 @@ import RecipeEditDialog from "./RecipeEditDialog";
 import { findCarton } from "../../../supabase/functions/_shared/mixedCartons";
 import { packagingUnits, resolveStorePackaging } from "../../../supabase/functions/_shared/packagingRules";
 import {
-  ALL_STORES, buildRecipeBook, scaleBook, grossNeeds, stockCheck, type StockLine, isMixed, lossFor, mainClient, manualOrders, matchMixedProduct, pickedStoresOf, sortPicked, storeLabel, toKg,
+  ALL_STORES, bookForLine, RECIPE_LINES, sheetOf, type RecipeLine, buildRecipeBook, scaleBook, grossNeeds, stockCheck, type StockLine, isMixed, lossFor, mainClient, manualOrders, matchMixedProduct, pickedStoresOf, sortPicked, storeLabel, toKg,
   type BookClient, type BookProduct, type LossRule, type ManualLine, type MixedRecipe, type RecipeBookOrder,
 } from "@/lib/productie/recipeBook";
 import { DEFAULT_SUBSTITUTIONS, priceFor, substituteBook } from "@/lib/productie/recipeSubstitution";
@@ -416,6 +417,8 @@ function BookPanel({ orders, recipes, losses, clientOf, unitsOf, day, source, fi
   /** Real orders only: the day's production list (operator figures), for print ticks, hall progress and the supplement above the advance. */
   live?: { orders: LiveOrder[] | undefined; error: unknown };
 }) {
+  const [params, setParams] = useSearchParams();
+  const selectedLine: RecipeLine = RECIPE_LINES.find(l => l === params.get('retetar_linie')) ?? 'Rețete mixte';
   const [productQ, setProductQ] = useState("");
   const [clientQ, setClientQ] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
@@ -458,13 +461,24 @@ function BookPanel({ orders, recipes, losses, clientOf, unitsOf, day, source, fi
   const prices = useRawMaterialPrices();
   const [applySubs, setApplySubs] = useState(() => localStorage.getItem(SUBS_KEY) !== "0");
   useEffect(() => { localStorage.setItem(SUBS_KEY, applySubs ? "1" : "0"); }, [applySubs]);
-  const subs = useMemo(() => substituteBook(baseBook, {
-    stock: stock.data?.lines ?? null, other, settings: subSettings.data ?? DEFAULT_SUBSTITUTIONS,
-    priceOf: n => priceFor(n, prices.data?.prices ?? []), ptOf: n => lossFor(n, losses),
-  }), [baseBook, stock.data, other, subSettings.data, prices.data, losses]);
-  const book = applySubs ? subs.book : baseBook;
+  const subs = useMemo(() => {
+    // Mono materials are reserved, never substituted as if they were mixed salads.
+    const reserved = new Map(other);
+    baseBook.forEach(c => c.products.filter(p => p.line !== 'Rețete mixte').forEach(p => p.ingredients.forEach(i => {
+      const k = plainKey(i.nume); reserved.set(k, (reserved.get(k) ?? 0) + i.brutKg);
+    })));
+    return substituteBook(bookForLine(baseBook, 'Rețete mixte'), {
+      stock: stock.data?.lines ?? null, other: reserved, settings: subSettings.data ?? DEFAULT_SUBSTITUTIONS,
+      priceOf: n => priceFor(n, prices.data?.prices ?? []), ptOf: n => lossFor(n, losses),
+    });
+  }, [baseBook, stock.data, other, subSettings.data, prices.data, losses]);
+  const allBook = useMemo(() => !applySubs ? baseBook : baseBook.map(c => {
+    const changed = new Map(subs.book.find(s => s.client === c.client)?.products.map(p => [p.produsId, p]) ?? []);
+    return sheetOf(c.client, c.products.map(p => changed.get(p.produsId) ?? p));
+  }), [applySubs, baseBook, subs.book]);
+  const book = useMemo(() => bookForLine(allBook, selectedLine), [allBook, selectedLine]);
   const ingredientNames = useMemo(() => [...new Set(recipes.flatMap(r => r.ingredients.map(i => i.nume.trim())).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ro")), [recipes]);
-  const check = useMemo(() => stockCheck(book, stock.data?.lines ?? [], other), [book, stock.data, other]);
+  const check = useMemo(() => stockCheck(allBook, stock.data?.lines ?? [], other), [allBook, stock.data, other]);
   const shortBySheet = useMemo(() => {
     const m = new Map<string, number>();
     check.shortages.forEach(s => m.set(s.sheet, (m.get(s.sheet) || 0) + 1));
@@ -507,8 +521,8 @@ function BookPanel({ orders, recipes, losses, clientOf, unitsOf, day, source, fi
     queryKey: ['retetar-senior-boxes'], staleTime: 5 * 60_000, retry: 1,
     queryFn: () => argusFetch<{ boxes: RecipeBox[]; checked: number }>('retetar_boxes'),
   });
-  const missingBoxes = useMemo(() => seniorBoxes.data ? [...new Set(book.flatMap(c => c.products
-    .filter(p => !findRecipeBox(p.produs, seniorBoxes.data.boxes, p.seniorCode, p.produsId)).map(p => p.produs)))].sort() : [], [book, seniorBoxes.data]);
+  const missingBoxes = useMemo(() => seniorBoxes.data ? [...new Set(allBook.flatMap(c => c.products
+    .filter(p => !findRecipeBox(p.produs, seniorBoxes.data.boxes, p.seniorCode, p.produsId)).map(p => p.produs)))].sort() : [], [allBook, seniorBoxes.data]);
   const packInfo = useMemo(() => {
     const byStore = new Map<string, { magazin: string; partner: string }>();
     shown.forEach(o => { const s = storeLabel(o); if (s && !byStore.has(s)) byStore.set(s, { magazin: String(o.magazin ?? ""), partner: clientOf(o) }); });
@@ -521,14 +535,26 @@ function BookPanel({ orders, recipes, losses, clientOf, unitsOf, day, source, fi
     };
   }, [shown, clientOf, methods.data, seniorBoxes.data]);
   const printButtons = (b: BookClient[], size: "sm" | "default", scope: string) => (<>
-    <Button size={size} variant="outline" disabled={!b.length} aria-label={`Print preparare salate${scope}`} title="Doar rețetarul, pentru prepararea salatelor" onClick={() => printBook(b, day, source, "Preparare salate", true)}><Printer className="h-4 w-4 mr-1" />1 · Preparare salate</Button>
+    <Button size={size} variant="outline" disabled={!b.length} aria-label={`Print preparare salate${scope}`} title="Doar rețetarul pentru linia aleasă" onClick={() => printBook(b, day, source, "Preparare", true)}><Printer className="h-4 w-4 mr-1" />1 · Preparare</Button>
     <Button size={size} variant="outline" disabled={!b.length} aria-label={`Print magazie${scope}`} title="Doar totalul pe materie primă" onClick={() => printMaterials(b, day, source)}><Printer className="h-4 w-4 mr-1" />2 · Magazie</Button>
     <Button size={size} variant="outline" disabled={!b.length || seniorBoxes.isPending || seniorBoxes.isError} aria-label={`Print capăt de linie${scope}`} title="Pe partener central: produs, bucăți, baxare, număr de baxuri, tip cutie" onClick={() => printPacking(packingRows(b, packInfo, false), "line", day, source)}><Printer className="h-4 w-4 mr-1" />3 · Capăt de linie</Button>
-    <Button size={size} variant="outline" disabled={!b.length || seniorBoxes.isPending || seniorBoxes.isError} aria-label={`Print picking${scope}`} title="Ca la capăt de linie, dar fiecare punct de livrare separat" onClick={() => printPacking(packingRows(b, packInfo, true), "picking", day, source)}><Printer className="h-4 w-4 mr-1" />4 · Picking</Button>
+    <Button size={size} variant="outline" disabled={!allBook.length || seniorBoxes.isPending || seniorBoxes.isError} aria-label={`Print picking${scope}`} title="Toate liniile împreună, cu fiecare punct de livrare separat" onClick={() => printPacking(packingRows(scope ? allBook.filter(c => b.some(s => s.client === c.client)) : allBook, packInfo, true), "picking", day, source)}><Printer className="h-4 w-4 mr-1" />4 · Picking complet</Button>
   </>);
 
   return (
     <div className="space-y-3">
+      <Tabs value={selectedLine} onValueChange={v => setParams(prev => { const next = new URLSearchParams(prev); next.set('retetar_linie', v); return next; })}>
+        <TabsList className="flex flex-wrap h-auto justify-start">
+          {RECIPE_LINES.map((line, i) => <TabsTrigger key={line} value={line}>{i + 1} · {line} ({bookForLine(allBook, line).reduce((s, c) => s + c.products.length, 0)})</TabsTrigger>)}
+        </TabsList>
+      </Tabs>
+      <p className="text-xs text-muted-foreground">Preparare, Magazie și Capăt de linie listează doar fila aleasă. Picking complet include toate cele patru linii pentru clienții filtrați, cu punctele de livrare separate.</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-xs text-muted-foreground">Foi separate pentru toate liniile:</span>
+        <Button size="sm" variant="outline" disabled={!allBook.length} onClick={() => printBook(allBook, day, source, 'Preparare', true)}>Preparare · toate liniile</Button>
+        <Button size="sm" variant="outline" disabled={!allBook.length} onClick={() => printMaterials(allBook, day, source)}>Magazie · toate liniile</Button>
+        <Button size="sm" variant="outline" disabled={!allBook.length || seniorBoxes.isPending || seniorBoxes.isError} onClick={() => printPacking(packingRows(allBook, packInfo, false), 'line', day, source)}>Capăt de linie · toate liniile</Button>
+      </div>
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm text-muted-foreground">Însumează:</span>
         {([["client", "Pe client"], ["total", "Centralizat pe produse"]] as const).map(([v, label]) => (
@@ -741,13 +767,13 @@ function OrdersRecipes() {
     <div className="space-y-3">
       <div className="flex flex-wrap items-end gap-3">
         <div><label className="text-xs text-muted-foreground">Data producție</label><Input type="date" value={day} onChange={e => e.target.value && setDay(e.target.value)} className="w-40" /></div>
-        <p className="text-xs text-muted-foreground max-w-3xl">Produsele mixte (rețetă cu mai multe ingrediente) din comenzile Senior ale zilei. Toate magazinele unui client sunt însumate (ex. toate depozitele Lidl), iar clienții HoReCa sunt însumați după porecla din Configurări → Clienți. Kg brut = kg net × (1 + PT %) din nomenclatorul de materii prime. Creionul de lângă produs deschide rețeta, ca în Configurări → Rețete. Bifa „Printat” ține minte ce ai dat în hală, iar „Făcut în hală” arată ce s-a lucrat în interfața operatorului.</p>
+        <p className="text-xs text-muted-foreground max-w-3xl">Produsele din comenzile Senior ale zilei, împărțite în Rețete mixte, Salate mono, Aromate și Spanac mare. Toate magazinele unui client sunt însumate (ex. toate depozitele Lidl), iar clienții HoReCa sunt însumați după porecla din Configurări → Clienți. Kg brut = kg net × (1 + PT %) din nomenclatorul de materii prime. Creionul de lângă produs deschide rețeta, ca în Configurări → Rețete. Bifa „Printat” ține minte ce ai dat în hală, iar „Făcut în hală” arată ce s-a lucrat în interfața operatorului.</p>
       </div>
       {loading && <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Se încarcă comenzile și rețetele…</div>}
       {error && <p className="text-sm text-destructive">Nu am putut încărca datele: {(error as Error).message}</p>}
       {!loading && !error && (
         <BookPanel orders={Array.isArray(orders.data) ? orders.data : []} recipes={recipeData.data!.recipes} losses={recipeData.data!.losses} clientOf={clientOf} unitsOf={unitsOf}
-          day={day} source="comenzi Senior" fileName="Retetar comenzi" empty={`Nu există comenzi Senior cu produse mixte pentru ${ro(day)}.`} live={live} />
+          day={day} source="comenzi Senior" fileName="Retetar comenzi" empty={`Nu există comenzi Senior cu rețete în această filă pentru ${ro(day)}.`} live={live} />
       )}
     </div>
   );

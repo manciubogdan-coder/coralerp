@@ -36,12 +36,13 @@ test('HoReCa clients with the same nickname are totalled under that nickname', (
   expect(book.map(c => [c.client, c.bucati])).toEqual([['CATERIN', 34]]);
 });
 
-test('single-ingredient products and advance production stay out of the recipe book', () => {
+test('single-ingredient products are included but advance production stays out of the recipe book', () => {
   const book = buildRecipeBook([
     { magazin: 'LIDL DISCOUNT SRL - ROMAN', produs_id: 'rucola', cantitate: 500 },
     { magazin: 'PRODUCTIE_AVANS', produs_id: 'lupino', cantitate: 100, tip_comanda: 'PRODUCTIE_AVANS' },
   ], [lupino, rucola], losses, clientOf);
-  expect(book).toEqual([]);
+  expect(book[0].products.map(p => p.produsId)).toEqual(['rucola']);
+  expect(book[0].bucati).toBe(500);
 });
 
 import { manualOrders, matchMixedProduct } from '../../src/lib/productie/recipeBook';

@@ -3,21 +3,22 @@
  * cases and box type, summed per main partner or kept per delivery point. Pure rules, no React.
  */
 import { packagingQuantity } from './orderPackaging';
-import { scaleBook, type BookClient, type BookProduct } from './recipeBook';
+import { bookForLine, RECIPE_LINES, recipeLine, scaleBook, type RecipeLine, type BookClient, type BookProduct } from './recipeBook';
 
 const plain = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
 export const isLidlMediterranean = (product: string, partner: string) => /\bMEDITERANEAN\b/.test(plain(product)) && /\bLIDL\b/.test(plain(partner));
 
 /** Partition printouts only, retaining each delivery point and recomputing each page's own totals. */
 export function splitRecipePrintBook(book: BookClient[]): BookClient[] {
-  return book.flatMap(client => {
+  return RECIPE_LINES.flatMap(line => bookForLine(book, line).flatMap(client => {
     const part = (separate: boolean) => scaleBook([client], (_c, product) => product.storeQty.filter(sq =>
       isLidlMediterranean(product.produs, `${client.client} ${sq.store}`) === separate));
-    return [...part(false), ...part(true).map(c => ({ ...c, client: `${c.client} — MIX MEDITERANEAN LIDL` }))];
-  });
+    return [...part(false).map(c => ({ ...c, client: `${c.client} — ${line}` })), ...part(true).map(c => ({ ...c, client: `${c.client} — ${line} — MIX MEDITERANEAN LIDL` }))];
+  }));
 }
 
 export type PackRow = {
+  line?: RecipeLine;
   partner: string;
   /** Delivery point; null on the end-of-line list, where a partner's stores are summed. */
   store: string | null;
@@ -53,7 +54,7 @@ export function packingRows(book: BookClient[], info: PackInfo, byStore: boolean
     const partner = info.partnerOf(sq.store) || c.client;
     const k = [partner, byStore ? sq.store : '', p.produsId, bucBax ?? '', cutie ?? ''].join('|');
     const r = rows.get(k);
-    if (!r) rows.set(k, { partner, store: byStore ? sq.store : null, produsId: p.produsId, produs: p.produs, bucati: sq.bucati, bucBax, baxuri: q ? q.fullCases : null, rest: q ? q.looseUnits : 0, cutie });
+    if (!r) rows.set(k, { line: p.line ?? recipeLine(p), partner, store: byStore ? sq.store : null, produsId: p.produsId, produs: p.produs, bucati: sq.bucati, bucBax, baxuri: q ? q.fullCases : null, rest: q ? q.looseUnits : 0, cutie });
     else {
       r.bucati += sq.bucati;
       r.baxuri = r.baxuri == null || !q ? null : r.baxuri + q.fullCases;

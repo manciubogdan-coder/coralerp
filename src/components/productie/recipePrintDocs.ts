@@ -1,5 +1,6 @@
 // Rețetar printouts for the end of the line and for picking (A4, printed through a hidden frame).
 import { casesText, isLidlMediterranean, type PackRow } from "@/lib/productie/recipePrints";
+import { RECIPE_LINES } from "@/lib/productie/recipeBook";
 
 const ro = (d: string) => d.split("-").reverse().join(".");
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
@@ -13,10 +14,10 @@ export function packingHtml(rows: PackRow[], kind: "line" | "picking", day: stri
     return `<tr class="t"><td colspan="${span}">${esc(label)}</td><td class="r">${n(list.reduce((s, r) => s + r.bucati, 0))}</td><td></td><td class="c">${known ? casesText({ baxuri: list.reduce((s, r) => s + (r.baxuri ?? 0), 0), rest: list.reduce((s, r) => s + r.rest, 0) }) : "—"}</td><td></td></tr>`;
   };
   const head = `<th>Produs</th><th>Bucăți</th><th>Baxare</th><th>Nr. baxuri</th><th>Tip cutie</th>`;
-  const groups = [
-    { rows: rows.filter(r => !isLidlMediterranean(r.produs, r.partner)), suffix: '' },
-    { rows: rows.filter(r => isLidlMediterranean(r.produs, r.partner)), suffix: ' — MIX MEDITERANEAN LIDL' },
-  ].filter(group => group.rows.length);
+  const groups = (kind === 'picking' ? [{ rows, suffix: '' }] : RECIPE_LINES.flatMap(line => [
+    { rows: rows.filter(r => (r.line ?? 'Rețete mixte') === line && !isLidlMediterranean(r.produs, r.partner)), suffix: ` — ${line}` },
+    { rows: rows.filter(r => (r.line ?? 'Rețete mixte') === line && isLidlMediterranean(r.produs, r.partner)), suffix: ` — ${line} — MIX MEDITERANEAN LIDL` },
+  ])).filter(group => group.rows.length);
   const body = groups.map(group => {
     const rows = group.rows, partners = [...new Set(rows.map(r => r.partner))];
     return kind === "line"
