@@ -14,6 +14,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { cn } from "@/lib/utils";
 import { makeSheets, withTemplatePack } from "@/lib/vanzari/orderSheets";
 import { orderWorkbook } from "@/lib/vanzari/orderWorkbook";
+import { findOrderPackaging } from "@/lib/productie/orderPackaging";
 import OrderSheetTable from "./OrderSheetTable";
 import { loadMixedCartons } from '@/hooks/productie/useMixedCartons';
 import { findCarton, expandCarton } from '../../../supabase/functions/_shared/mixedCartons';
@@ -178,8 +179,8 @@ export default function NecesarComenzi() {
   }, [recipes]);
 
   const matchPack = useCallback((l: Linie) => {
-    const c = norm(l.client), p = norm(l.produs);
-    return packaging.find((m) => norm(m.client_name).includes(c.split(" ")[0]) && norm(m.product_name).includes(p) && (!l.gramaj || String(m.weight).includes(String(l.gramaj))));
+    return findOrderPackaging({ cantitate: l.bucati, magazin: l.client,
+      productie_produse: { nume: `${l.produs} ${l.gramaj ?? ''} g` } }, packaging);
   }, [packaging]);
 
   // stoc per ingredient (potrivire pe nume, ca în balanța de materiale)

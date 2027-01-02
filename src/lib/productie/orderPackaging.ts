@@ -31,15 +31,27 @@ function product(value: string) {
   return { family, grams };
 }
 
-export function findOrderPackaging(order: PackagingOrder, methods: PackagingMethod[]) {
+/** Slash-separated catalogue names explicitly share packaging; paired weights stay paired. */
+function methodProducts(method: PackagingMethod) {
+  const names = method.product_name.split('/').map(name => name.replace(/\s*\(mixt\)\s*$/i, '').trim());
+  const weights = method.weight.split('/').map(weight => weight.trim());
+  if (weights.length !== 1 && weights.length !== names.length) return [];
+  const unit = method.weight.match(/(KG|GR|G)\s*$/i)?.[1] || '';
+  return names.map((name, i) => {
+    const weight = weights.length === 1 ? weights[0] : weights[i];
+    const withUnit = /[a-z]/i.test(weight) ? weight : `${weight}${unit}`;
+    return product(`${name} ${withUnit}`);
+  }).filter((identity): identity is NonNullable<typeof identity> => !!identity);
+}
+
+export function findOrderPackaging<T extends PackagingMethod>(order: PackagingOrder, methods: T[]) {
   const identity = product(order.productie_produse?.nume || '');
   if (!identity) return undefined;
   // Store is authoritative; the client relation is only a fallback, never a product suffix.
   const store = retailer(order.magazin || '');
   const client = retailer(order.productie_clienti?.nume || '');
   const candidates = methods.filter(method => {
-    const source = product(`${method.product_name} ${method.weight}`);
-    return source?.family === identity.family && source.grams === identity.grams;
+    return methodProducts(method).some(source => source.family === identity.family && source.grams === identity.grams);
   });
   const storeMatches = candidates.filter(method => retailer(method.client_name) === store);
   const knownStore = methods.some(method => retailer(method.client_name) === store);
