@@ -1,8 +1,25 @@
 import { expect, test } from 'bun:test';
-import { bindCartonBoxes, findRecipeBox, readCartonBoxDefinitions, recipeBoxes } from '../../supabase/functions/_shared/recipeBoxesRules';
+import { bindCartonBoxes, findRecipeBox, findRecipeUnits, readCartonBoxDefinitions, recipeBoxes } from '../../supabase/functions/_shared/recipeBoxesRules';
 import type { RecipeRow } from '../../supabase/functions/_shared/recipeCaseRules';
 
 const row = (override: Partial<RecipeRow> = {}): RecipeRow => ({ pa: 4830, pcode: '2910', pname: 'SALATA RUSTICA 200G', vid: 5086, vq: 4, impl: 1, ds: '2026-11-13', id: 4427, name: 'CUTII 4 MIXTE', q: 1, um: 'BUC', ...override });
+test('Bamis aromates get units from the exact Senior recipe yield and outer box, without a client catalogue', () => {
+  const boxes = recipeBoxes([row({ pname: 'BUSUIOC 15 GR', pcode: '3', name: 'CUTII AROMATE 4' })]);
+  expect(findRecipeUnits('BUSUIOC 15 GR', boxes, '3')).toBe('4');
+  expect(findRecipeUnits('BUSUIOC 30 GR', boxes)).toBeNull();
+});
+test('per-piece fractional box, lids, conflicting ratios and kilo recipes are handled without guessing', () => {
+  expect(findRecipeUnits('SALATA RUSTICA 200G', recipeBoxes([row({ vq: 1, q: 0.25 }), row({ id: 2, name: 'CAPAC CUTIE', vq: 1, q: 1 })]))).toBe('4');
+  expect(findRecipeUnits('SALATA RUSTICA 200G', recipeBoxes([row(), row({ id: 2, q: 2 })]))).toBeNull();
+  expect(findRecipeUnits('BUSUIOC KG', recipeBoxes([row({ pname: 'BUSUIOC KG' })]))).toBeNull();
+});
+test('shared Senior codes prefer the exact recipe name and mixed-carton components do not inherit whole-carton units', () => {
+  const boxes = recipeBoxes([row({ pcode: 'sc', pname: 'BUSUIOC 100 GR MC BULGARIA', vq: 6 }), row({ pa: 4, pcode: 'sc', pname: 'BUSUIOC 30 GR', vq: 4 })]);
+  expect(findRecipeUnits('BUSUIOC 30 GR', boxes, 'sc')).toBe('4');
+  expect(findRecipeUnits('BUSUIOC 15 GR', boxes, 'sc')).toBeNull();
+  const bound = bindCartonBoxes(recipeBoxes([row({ pname: 'Bax mixt' })]), [{ denumire: 'Bax mixt', enabled: true, components: [{ nume: 'Amorino', produs_id: 'a' }] }]);
+  expect(findRecipeUnits('Amorino', bound, null, 'a')).toBeNull();
+});
 test('Rustica uses its own positive Senior recipe box, not the packaging catalogue', () => {
   const boxes = recipeBoxes([row(), row({ vid: 1, impl: 0, name: 'Cutie veche' }), row({ id: 2, name: 'Ambalaj nefolosit', q: 0 })]);
   expect(findRecipeBox('SALATA RUSTICA 200 G', boxes, '2910')).toBe('CUTII 4 MIXTE');

@@ -30,7 +30,7 @@ import { useProductionRealtime } from "@/hooks/productie/useProductionRealtime";
 import { advanceSupplements, printState, type LiveOrder } from "@/lib/productie/recipeProgress";
 import { packingRows, splitRecipePrintBook } from "@/lib/productie/recipePrints";
 import { argusFetch } from "@/lib/argusApi";
-import { findRecipeBox, type RecipeBox } from "../../../supabase/functions/_shared/recipeBoxesRules";
+import { findRecipeBox, findRecipeUnits, type RecipeBox } from "../../../supabase/functions/_shared/recipeBoxesRules";
 import { findOrderPackaging, recipeOrderUnits, type PackagingMethod } from "@/lib/productie/orderPackaging";
 import { supabaseCloud } from "@/integrations/supabase/cloudClient";
 import { printPacking } from "./recipePrintDocs";
@@ -409,6 +409,13 @@ function StockCheckPanel({ check, source, loading, error, afterSubs }: {
   );
 }
 
+function useSeniorRecipeBoxes() {
+  return useQuery({
+    queryKey: ['retetar-senior-boxes-v2'], staleTime: 5 * 60_000, retry: 1,
+    queryFn: () => argusFetch<{ boxes: RecipeBox[]; checked: number }>('retetar_boxes'),
+  });
+}
+
 /** Shared sheet view: search by product and client, Excel/print for all or one client, edit recipes. */
 function BookPanel({ orders, recipes, losses, clientOf, unitsOf, day, source, fileName, empty, live }: {
   orders: RecipeBookOrder[]; recipes: MixedRecipe[]; losses: LossRule[];
@@ -449,10 +456,15 @@ function BookPanel({ orders, recipes, losses, clientOf, unitsOf, day, source, fi
       }
     },
   });
+  const seniorBoxes = useSeniorRecipeBoxes();
   const effectiveUnitsOf = useMemo(() => {
-    const names = new Map(recipes.map(r => [r.produsId, r.produs]));
-    return (o: RecipeBookOrder) => recipeOrderUnits(o.magazin, names.get(String(o.produs_id)) ?? '', unitsOf(o), methods.data ?? []);
-  }, [recipes, unitsOf, methods.data]);
+    const byId = new Map(recipes.map(r => [r.produsId, r]));
+    return (o: RecipeBookOrder) => {
+      const r = byId.get(String(o.produs_id));
+      return packagingUnits(unitsOf(o)) ?? findRecipeUnits(r?.produs ?? '', seniorBoxes.data?.boxes ?? [], r?.seniorCode, r?.produsId)
+        ?? recipeOrderUnits(o.magazin, r?.produs ?? '', null, methods.data ?? []);
+    };
+  }, [recipes, unitsOf, methods.data, seniorBoxes.data]);
   const baseBook = useMemo(() => {
     if (mode === "total") return sortPicked(buildRecipeBook(shown, recipes, losses, pickedStoresOf(unticked), effectiveUnitsOf));
     return buildRecipeBook(shown, recipes, losses, clientOf, effectiveUnitsOf);
@@ -521,10 +533,6 @@ function BookPanel({ orders, recipes, losses, clientOf, unitsOf, day, source, fi
   const SUP_SOURCE = "doar bucățile cerute de comenzile ferme peste avans";
 
   // The four printouts: salad preparation, warehouse, end of line (per main partner), picking (per delivery point).
-  const seniorBoxes = useQuery({
-    queryKey: ['retetar-senior-boxes'], staleTime: 5 * 60_000, retry: 1,
-    queryFn: () => argusFetch<{ boxes: RecipeBox[]; checked: number }>('retetar_boxes'),
-  });
   const missingBoxes = useMemo(() => seniorBoxes.data ? [...new Set(allBook.flatMap(c => c.products
     .filter(p => !findRecipeBox(p.produs, seniorBoxes.data.boxes, p.seniorCode, p.produsId)).map(p => p.produs)))].sort() : [], [allBook, seniorBoxes.data]);
   const packInfo = useMemo(() => {
@@ -836,6 +844,7 @@ function ManualNeeds() {
   const recipeData = useRecipeData();
   const cartons = useMixedCartons();
   const packaging = useOrderPackaging();
+  const seniorBoxes = useSeniorRecipeBoxes();
   const { clientOf, stores } = useClientOf();
   const saved = useMemo(() => { try { return JSON.parse(localStorage.getItem(DRAFT_KEY) || "{}"); } catch { return {}; } }, []);
   const [day, setDay] = useState<string>(saved.day || today());
@@ -856,7 +865,11 @@ function ManualNeeds() {
   ], [cartonDefs, mixed]);
   const labelOf = (id: string) => options.find(o => o.id === id)?.label ?? "";
   const idOf = (label: string) => options.find(o => o.label.toUpperCase() === label.trim().toUpperCase())?.id ?? "";
-  const unitsFor = (produsId: string, magazin: string) => produsId && magazin ? resolveStorePackaging(produsId, magazin, packaging.data || []) : null;
+  const unitsFor = (produsId: string, magazin: string) => {
+    const r = recipes.find(r => r.produsId === produsId);
+    return resolveStorePackaging(produsId, magazin, packaging.data || [])
+      ?? findRecipeUnits(r?.produs ?? '', seniorBoxes.data?.boxes ?? [], r?.seniorCode, produsId);
+  };
 
   const { orders, problems } = useMemo(() => manualOrders(lines, cartonDefs), [lines, cartonDefs]);
   const problemOf = new Map(problems.map(p => [p.id, p.message]));
@@ -869,7 +882,7 @@ function ManualNeeds() {
     const u = unitsFor(draftId, draft.magazin);
     if (u) setDraft(d => ({ ...d, bucBax: u }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draftId, draft.magazin, packaging.data]);
+  }, [draftId, draft.magazin, packaging.data, seniorBoxes.data]);
 
   const addLine = () => {
     const qty = Number(draft.cantitate.replace(",", "."));
