@@ -133,3 +133,31 @@ test('enough for the sheet but not for the other orders of the day is a warning,
   expect([varza.needKg, varza.leftKg, varza.otherKg, varza.leftAfterOtherKg, varza.status]).toEqual([1.35, 0.65, 1.35, -0.7, 'tight']);
   expect(shortages).toEqual([]);
 });
+
+test('end of line sums a partner’s stores; picking keeps each delivery point, with cases and box type', async () => {
+  const { packingRows, casesText } = await import('../../src/lib/productie/recipePrints');
+  const book = buildRecipeBook([
+    { magazin: 'LIDL DISCOUNT SRL - ARICESTI', produs_id: 'lupino', cantitate: 252, baxare: '6' },
+    { magazin: 'LIDL DISCOUNT SRL - FUNDENI', produs_id: 'lupino', cantitate: 184, baxare: '6' },
+    { magazin: 'LIDL DISCOUNT SRL - ROMAN', produs_id: 'lupino', cantitate: 40, baxare: '4' },
+    { magazin: 'OSCAR FOOD SRL', produs_id: 'lupino', cantitate: 5 },
+  ], [lupino], losses, () => 'CENTRALIZAT');
+  const info = {
+    partnerOf: (s: string) => clientOf({ magazin: s }),
+    boxOf: (_p: string, s: string) => s.startsWith('LIDL') ? { units: '8', box: 'Cutie Lidl' } : undefined,
+  };
+  const line = packingRows(book, info, false);
+  // Order/store case size wins over the packaging list; a store with another case size stays on its own row.
+  expect(line.map(r => [r.partner, r.bucati, r.bucBax, casesText(r), r.cutie])).toEqual([
+    ['CATERIN', 5, null, '—', null],
+    ['LIDL DISCOUNT SRL', 40, '4', '10', 'Cutie Lidl'],
+    ['LIDL DISCOUNT SRL', 436, '6', '72 + 4 buc', 'Cutie Lidl'],
+  ]);
+  const pick = packingRows(book, info, true);
+  expect(pick.map(r => [r.store, r.bucati, casesText(r)])).toEqual([
+    ['OSCAR FOOD SRL', 5, '—'],
+    ['LIDL DISCOUNT SRL - ARICESTI', 252, '42'],
+    ['LIDL DISCOUNT SRL - FUNDENI', 184, '30 + 4 buc'],
+    ['LIDL DISCOUNT SRL - ROMAN', 40, '10'],
+  ]);
+});

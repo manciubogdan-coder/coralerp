@@ -61,3 +61,17 @@ test('rules reject replacing an ingredient with itself and "always" without a su
   expect(() => validSubstitutions({ rules: [{ from: 'Scarola', to: ['scarola'] }], maxIncreasePct: 50 })).toThrow();
   expect(() => validSubstitutions({ rules: [{ from: 'Iceberg', to: [], always: true }], maxIncreasePct: 50 })).toThrow();
 });
+
+test('missing Mizuna Red: Latuga Rossa first, then Mizuna Green, then Rucola', async () => {
+  const { DEFAULT_SUBSTITUTIONS: D, substituteBook: sub } = await import('../../src/lib/productie/recipeSubstitution');
+  const { buildRecipeBook: build } = await import('../../src/lib/productie/recipeBook');
+  expect(D.rules.find(r => r.from === 'Mizuna Red')?.to).toEqual(['Latuga Rossa', 'Mizuna Green', 'Rucola']);
+  const recipe = { produsId: 'm', produs: 'Misticanza 100 g', ingredients: [{ nume: 'Mizuna Red', kgPerBuc: 0.05 }, { nume: 'Valeriana', kgPerBuc: 0.05 }] };
+  const book = build([{ magazin: 'X', produs_id: 'm', cantitate: 100 }], [recipe], [], () => 'X');
+  const run = (stock: { name: string; kg: number }[]) => sub(book, { stock: [{ name: 'Valeriana', kg: 5 }, ...stock], settings: D, priceOf: () => 1, ptOf: () => 0 })
+    .changes.find(c => c.nume === 'Mizuna Red')!.replaced;
+  expect(run([{ name: 'Latuga Rossa', kg: 10 }, { name: 'Mizuna Green', kg: 10 }, { name: 'Rucola', kg: 10 }])).toEqual([{ nume: 'Latuga Rossa', netKg: 5 }]);
+  expect(run([{ name: 'Mizuna Green', kg: 10 }, { name: 'Rucola', kg: 10 }])).toEqual([{ nume: 'Mizuna Green', netKg: 5 }]);
+  expect(run([{ name: 'Rucola', kg: 10 }])).toEqual([{ nume: 'Rucola', netKg: 5 }]);
+  expect(run([{ name: 'Latuga Rossa', kg: 2 }, { name: 'Rucola', kg: 10 }])).toEqual([{ nume: 'Latuga Rossa', netKg: 2 }, { nume: 'Rucola', netKg: 3 }]);
+});

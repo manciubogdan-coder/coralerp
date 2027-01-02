@@ -17,6 +17,7 @@ export const DEFAULT_SUBSTITUTIONS: SubstitutionSettings = {
     { from: "Iceberg", to: ["Pan di Zuchero"], always: true },
     { from: "Scarola", to: ["Pan di Zuchero"], always: false },
     { from: "Mizuna Green", to: ["Mizuna Red"], always: false },
+    { from: "Mizuna Red", to: ["Latuga Rossa", "Mizuna Green", "Rucola"], always: false },
     { from: "Morcovi", to: [], always: false },
   ],
   maxIncreasePct: 50,

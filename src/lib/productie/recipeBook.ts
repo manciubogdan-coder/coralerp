@@ -9,7 +9,8 @@ export type LossRule = { name: string; pt_percent: number | null };
 
 /** `origKgPerBuc`/`nota` are set only when a raw-material substitution changed the recipe for this sheet. */
 export type BookIngredient = RecipeIngredient & { netKg: number; ptPct: number | null; brutKg: number; origKgPerBuc?: number; nota?: string };
-export type StoreQty = { store: string; bucati: number };
+/** `bucBax`: pieces per case recorded for this delivery point (never borrowed from another store). */
+export type StoreQty = { store: string; bucati: number; bucBax?: string | null };
 export type MaterialStoreQty = { store: string; netKg: number; brutKg: number };
 export type BookMaterial = { nume: string; netKg: number; ptPct: number | null; brutKg: number; stores: MaterialStoreQty[] };
 export type BookProduct = { produsId: string; recipeId?: string; produs: string; bucBax: string | null; bucati: number; ingredients: BookIngredient[]; netKg: number; brutKg: number; stores: string[]; storeQty: StoreQty[];
@@ -26,10 +27,19 @@ export function storeLabel(o: { magazin?: string | null; punct_livrare?: string 
   return point && plain(point) !== 'STANDARD' && plain(point) !== plain(store) ? `${store} · ${point}` : store;
 }
 
-function storeTotals(orders: RecipeBookOrder[]): StoreQty[] {
-  const m = new Map<string, number>();
-  orders.forEach(o => { const s = storeLabel(o); if (s) m.set(s, (m.get(s) || 0) + (Number(o.cantitate) || 0)); });
-  return [...m.entries()].map(([store, bucati]) => ({ store, bucati })).sort((a, b) => b.bucati - a.bucati || a.store.localeCompare(b.store, 'ro'));
+function storeTotals(orders: RecipeBookOrder[], unitsOf: (o: RecipeBookOrder) => string | null = () => null): StoreQty[] {
+  const m = new Map<string, number>(), units = new Map<string, (string | null)[]>();
+  orders.forEach(o => {
+    const s = storeLabel(o); if (!s) return;
+    m.set(s, (m.get(s) || 0) + (Number(o.cantitate) || 0));
+    units.set(s, [...(units.get(s) || []), unitsOf(o)]);
+  });
+  const common = (values: (string | null)[]) => {
+    const count = new Map<string, number>();
+    values.forEach(v => { if (v) count.set(v, (count.get(v) || 0) + 1); });
+    return [...count.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+  };
+  return [...m.entries()].map(([store, bucati]) => ({ store, bucati, bucBax: common(units.get(store) || []) })).sort((a, b) => b.bucati - a.bucati || a.store.localeCompare(b.store, 'ro'));
 }
 
 /** Everything summed into one sheet, regardless of client or store. */
@@ -187,7 +197,7 @@ export function buildRecipeBook(
         produsId: id, recipeId: r.recipeId, produs: r.produs, bucBax: mostCommon(os.map(unitsOf)), bucati, ingredients,
         netKg: round(ingredients.reduce((s, i) => s + i.netKg, 0)), brutKg: round(ingredients.reduce((s, i) => s + i.brutKg, 0)),
         stores: [...new Set(os.map(storeLabel).filter(Boolean))].sort(),
-        storeQty: storeTotals(os),
+        storeQty: storeTotals(os, unitsOf),
         orderIds: os.map(o => o.id).filter(Boolean).map(String),
       };
     }).sort((a, b) => a.produs.localeCompare(b.produs, 'ro'));

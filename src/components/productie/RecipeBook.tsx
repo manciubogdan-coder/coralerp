@@ -27,6 +27,10 @@ import { SubstitutionPanel, useRawMaterialPrices, useSubstitutionSettings } from
 import { useOrders } from "@/hooks/productie/useProductionData";
 import { useProductionRealtime } from "@/hooks/productie/useProductionRealtime";
 import { advanceSupplements, printState, type LiveOrder } from "@/lib/productie/recipeProgress";
+import { packingRows } from "@/lib/productie/recipePrints";
+import { findOrderPackaging, type PackagingMethod } from "@/lib/productie/orderPackaging";
+import { supabaseCloud } from "@/integrations/supabase/cloudClient";
+import { printPacking } from "./recipePrintDocs";
 import { PrintTickBox, ProgressCell, useHallSessions, usePrintTicks, useSetPrinted } from "./RecipeTracking";
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
@@ -167,7 +171,8 @@ function exportBook(book: BookClient[], day: string, source: string, fileName: s
   XLSXStyle.writeFile(wb, `${fileName} ${ro(day)}.xlsx`);
 }
 
-function printBook(book: BookClient[], day: string, source: string, title = BOOK_TITLE) {
+/** `recipesOnly`: the salad-preparation printout, only the recipe table. */
+function printBook(book: BookClient[], day: string, source: string, title = BOOK_TITLE, recipesOnly = false) {
   const th = HEAD.map(h => `<th>${esc(h)}</th>`).join("");
   const body = book.map(c => `
     <section><h1>${esc(title)} — ${esc(c.client)}</h1><p class="sub">Data producție: ${ro(day)} · ${esc(source)}</p>
@@ -180,7 +185,7 @@ function printBook(book: BookClient[], day: string, source: string, title = BOOK
       ${k ? "" : `<td rowspan="${p.ingredients.length}" class="r b">${kg(p.netKg, 1)}</td><td rowspan="${p.ingredients.length}" class="r b">${kg(p.brutKg, 1)}</td>`}
     </tr>`).join("")).join("")}
     <tr class="t"><td></td><td colspan="4">TOTAL ${esc(c.client)}</td><td class="c">${c.bucati.toLocaleString("ro-RO")}</td><td colspan="3"></td><td class="r">${kg(c.netKg, 1)}</td><td class="r">${kg(c.brutKg, 1)}</td></tr>
-    </tbody></table>
+    </tbody></table>${recipesOnly ? "</section>" : `
     <h2>Total pe materie primă</h2>
     <table class="m"><thead><tr><th>Ingredient</th><th>Kg net</th><th>PT %</th><th>Kg brut</th></tr></thead><tbody>
     ${c.materials.map(m => `<tr><td>${esc(m.nume)}</td><td class="r">${kg(m.netKg)}</td><td class="r">${m.ptPct ?? "—"}</td><td class="r">${kg(m.brutKg)}</td></tr>`).join("")}
@@ -191,7 +196,7 @@ function printBook(book: BookClient[], day: string, source: string, title = BOOK
       const lines = c.products.flatMap(p => p.storeQty.filter(q => q.store === s).map(q => [p.produs, q.bucati] as const));
       return lines.map(([produs, buc], k) => `<tr>${k ? "" : `<td rowspan="${lines.length}" class="b">${esc(s)}</td>`}<td>${esc(produs)}</td><td class="r">${buc.toLocaleString("ro-RO")}</td></tr>`).join("");
     }).join("")}
-    </tbody></table></section>`).join("");
+    </tbody></table></section>`}`).join("");
   const frame = document.createElement("iframe");
   frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
   document.body.appendChild(frame);
@@ -480,6 +485,37 @@ function BookPanel({ orders, recipes, losses, clientOf, unitsOf, day, source, fi
   const SUP_TITLE = "Supliment peste producția în avans — pentru magazie";
   const SUP_SOURCE = "doar bucățile cerute de comenzile ferme peste avans";
 
+  // The four printouts: salad preparation, warehouse, end of line (per main partner), picking (per delivery point).
+  const methods = useQuery({
+    queryKey: ["retetar-packaging-methods"], staleTime: 5 * 60_000,
+    queryFn: async () => {
+      const rows: PackagingMethod[] = [];
+      while (true) {
+        const { data, error } = await supabaseCloud.from("packaging_methods").select("client_name, product_name, weight, units_per_case, tertiary_packaging").order("id").range(rows.length, rows.length + 999);
+        if (error) throw error;
+        rows.push(...(data || []));
+        if (!data || data.length < 1000) return rows;
+      }
+    },
+  });
+  const packInfo = useMemo(() => {
+    const byStore = new Map<string, { magazin: string; partner: string }>();
+    shown.forEach(o => { const s = storeLabel(o); if (s && !byStore.has(s)) byStore.set(s, { magazin: String(o.magazin ?? ""), partner: clientOf(o) }); });
+    return {
+      partnerOf: (store: string) => byStore.get(store)?.partner ?? "",
+      boxOf: (produs: string, store: string) => {
+        const m = findOrderPackaging({ magazin: byStore.get(store)?.magazin ?? store, cantitate: 0, productie_produse: { nume: produs } }, methods.data || []);
+        return m ? { units: m.units_per_case, box: m.tertiary_packaging } : undefined;
+      },
+    };
+  }, [shown, clientOf, methods.data]);
+  const printButtons = (b: BookClient[], size: "sm" | "default", scope: string) => (<>
+    <Button size={size} variant="outline" disabled={!b.length} aria-label={`Print preparare salate${scope}`} title="Doar rețetarul, pentru prepararea salatelor" onClick={() => printBook(b, day, source, "Preparare salate", true)}><Printer className="h-4 w-4 mr-1" />1 · Preparare salate</Button>
+    <Button size={size} variant="outline" disabled={!b.length} aria-label={`Print magazie${scope}`} title="Doar totalul pe materie primă" onClick={() => printMaterials(b, day, source)}><Printer className="h-4 w-4 mr-1" />2 · Magazie</Button>
+    <Button size={size} variant="outline" disabled={!b.length} aria-label={`Print capăt de linie${scope}`} title="Pe partener central: produs, bucăți, baxare, număr de baxuri, tip cutie" onClick={() => printPacking(packingRows(b, packInfo, false), "line", day, source)}><Printer className="h-4 w-4 mr-1" />3 · Capăt de linie</Button>
+    <Button size={size} variant="outline" disabled={!b.length} aria-label={`Print picking${scope}`} title="Ca la capăt de linie, dar fiecare punct de livrare separat" onClick={() => printPacking(packingRows(b, packInfo, true), "picking", day, source)}><Printer className="h-4 w-4 mr-1" />4 · Picking</Button>
+  </>);
+
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -500,9 +536,8 @@ function BookPanel({ orders, recipes, losses, clientOf, unitsOf, day, source, fi
           <datalist id="retetar-clienti">{allClients.map(c => <option key={c} value={c} />)}</datalist>
         </div>
         {(productQ || clientQ) && <Button variant="ghost" size="sm" onClick={() => { setProductQ(""); setClientQ(""); }}><X className="h-4 w-4 mr-1" />Șterge filtrele</Button>}
-        <div className="ml-auto flex gap-2">
-          <Button variant="outline" onClick={() => printBook(book, day, source)} disabled={!book.length}><Printer className="h-4 w-4 mr-1" />Printează tot</Button>
-          <Button variant="outline" onClick={() => printMaterials(book, day, source)} disabled={!book.length}><Printer className="h-4 w-4 mr-1" />Totaluri pentru magazie</Button>
+        <div className="ml-auto flex flex-wrap gap-2">
+          {printButtons(book, "default", "")}
           <Button onClick={() => exportBook(book, day, source, fileName)} disabled={!book.length}><Download className="h-4 w-4 mr-1" />Export Excel</Button>
         </div>
       </div>
@@ -511,6 +546,7 @@ function BookPanel({ orders, recipes, losses, clientOf, unitsOf, day, source, fi
       {!stock.isLoading && baseBook.length > 0 && (
         <SubstitutionPanel changes={subs.changes} costDelta={subs.costDelta} unpriced={subs.unpriced} applied={applySubs} setApplied={setApplySubs} prices={prices} ingredients={ingredientNames} />
       )}
+      {!!methods.error && <p className="text-sm text-destructive">Nu am putut citi tipurile de cutii: {(methods.error as Error).message}. Listările pentru capăt de linie și picking vor avea „—” la tipul de cutie.</p>}
       {tracked && !!live?.error && <p className="text-sm text-destructive">Nu am putut citi producția din hală: {(live.error as Error).message}. Foile de mai jos rămân corecte, dar fără „Făcut în hală” și fără suplimentul peste avans.</p>}
       {tracked && !!ticks.error && <p className="text-sm text-destructive">Nu am putut citi bifele de printare: {(ticks.error as Error).message}</p>}
       {supBook.length > 0 && (
@@ -574,8 +610,8 @@ function BookPanel({ orders, recipes, losses, clientOf, unitsOf, day, source, fi
                   </label>
                 );
               })()}
-              <div className="ml-auto flex gap-2">
-                <Button size="sm" variant="outline" onClick={() => printBook([c], day, source)}><Printer className="h-4 w-4 mr-1" />Printează</Button>
+              <div className="ml-auto flex flex-wrap gap-2">
+                {printButtons([c], "sm", ` ${c.client}`)}
                 <Button size="sm" variant="outline" onClick={() => exportBook([c], day, source, `${fileName} ${c.client.replace(/[\\/?*[\]:"<>|]/g, " ").trim()}`)}><Download className="h-4 w-4 mr-1" />Excel</Button>
               </div>
             </div>
