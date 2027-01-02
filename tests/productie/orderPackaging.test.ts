@@ -61,3 +61,20 @@ test('new sales lines retain primary and tertiary packaging from the same matche
   expect(found?.primary_packaging).toBe('folie personalizată');
   expect(found?.tertiary_packaging).toBe('Cutii Lidl M + capac');
 });
+import { recipeOrderUnits } from '../../src/lib/productie/orderPackaging';
+import { buildRecipeBook } from '../../src/lib/productie/recipeBook';
+test('herb recipe sheets resolve catalogue packaging only for their own retailer and weight', () => {
+  const herbs = [
+    {client_name:'KAUFLAND ROMÂNIA',product_name:'BUSUIOC',weight:'30g',units_per_case:'4',tertiary_packaging:'Cutie'},
+    {client_name:'AUCHAN RETAIL ROMÂNIA',product_name:'BUSUIOC',weight:'30g',units_per_case:'6',tertiary_packaging:'Cutie'},
+  ];
+  expect(recipeOrderUnits('KAUFLAND - PLOIESTI','Busuioc 30g',null,herbs)).toBe('4');
+  expect(recipeOrderUnits('AUCHAN - BUCURESTI','Busuioc 30g',null,herbs)).toBe('6');
+  expect(recipeOrderUnits('BAMIS','Busuioc 30g',null,herbs)).toBeNull();
+  expect(recipeOrderUnits('KAUFLAND','Busuioc 70g',null,herbs)).toBeNull();
+  expect(recipeOrderUnits('KAUFLAND','Busuioc 30g','8',herbs)).toBe('8');
+  const orders = [{magazin:'KAUFLAND - PLOIESTI',produs_id:'bus',cantitate:30}];
+  const book = buildRecipeBook(orders,[{produsId:'bus',produs:'Busuioc 30g',ingredients:[{nume:'Busuioc',kgPerBuc:.03}]}],[],() => 'KAUFLAND',o => recipeOrderUnits(o.magazin,'Busuioc 30g',null,herbs));
+  expect(book[0].products[0].bucBax).toBe('4');
+  expect(book[0].products[0].storeQty[0].bucBax).toBe('4');
+});

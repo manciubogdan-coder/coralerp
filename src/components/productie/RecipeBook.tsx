@@ -31,7 +31,7 @@ import { advanceSupplements, printState, type LiveOrder } from "@/lib/productie/
 import { packingRows, splitRecipePrintBook } from "@/lib/productie/recipePrints";
 import { argusFetch } from "@/lib/argusApi";
 import { findRecipeBox, type RecipeBox } from "../../../supabase/functions/_shared/recipeBoxesRules";
-import { findOrderPackaging, type PackagingMethod } from "@/lib/productie/orderPackaging";
+import { findOrderPackaging, recipeOrderUnits, type PackagingMethod } from "@/lib/productie/orderPackaging";
 import { supabaseCloud } from "@/integrations/supabase/cloudClient";
 import { printPacking } from "./recipePrintDocs";
 import { PrintTickBox, ProgressCell, useHallSessions, usePrintTicks, useSetPrinted } from "./RecipeTracking";
@@ -437,19 +437,35 @@ function BookPanel({ orders, recipes, losses, clientOf, unitsOf, day, source, fi
       (!pq || (names.get(String(o.produs_id)) || "").includes(pq)) &&
       (!cq || low(clientOf(o)).includes(cq) || low(o.magazin).includes(cq)));
   }, [orders, recipes, clientOf, productQ, clientQ]);
+  const methods = useQuery({
+    queryKey: ["retetar-packaging-methods"], staleTime: 5 * 60_000,
+    queryFn: async () => {
+      const rows: PackagingMethod[] = [];
+      while (true) {
+        const { data, error } = await supabaseCloud.from("packaging_methods").select("client_name, product_name, weight, units_per_case, tertiary_packaging").order("id").range(rows.length, rows.length + 999);
+        if (error) throw error;
+        rows.push(...(data || []));
+        if (!data || data.length < 1000) return rows;
+      }
+    },
+  });
+  const effectiveUnitsOf = useMemo(() => {
+    const names = new Map(recipes.map(r => [r.produsId, r.produs]));
+    return (o: RecipeBookOrder) => recipeOrderUnits(o.magazin, names.get(String(o.produs_id)) ?? '', unitsOf(o), methods.data ?? []);
+  }, [recipes, unitsOf, methods.data]);
   const baseBook = useMemo(() => {
-    if (mode === "total") return sortPicked(buildRecipeBook(shown, recipes, losses, pickedStoresOf(unticked), unitsOf));
-    return buildRecipeBook(shown, recipes, losses, clientOf, unitsOf);
-  }, [shown, recipes, losses, clientOf, unitsOf, mode, unticked]);
+    if (mode === "total") return sortPicked(buildRecipeBook(shown, recipes, losses, pickedStoresOf(unticked), effectiveUnitsOf));
+    return buildRecipeBook(shown, recipes, losses, clientOf, effectiveUnitsOf);
+  }, [shown, recipes, losses, clientOf, effectiveUnitsOf, mode, unticked]);
   // Stores with mixed products in the current filter, for ticking which ones are summed together.
   const storeRows = useMemo(() => {
     if (mode !== "total") return [];
     const clientByStore = new Map<string, string>();
     shown.forEach(o => { const s = storeLabel(o); if (s && !clientByStore.has(s)) clientByStore.set(s, clientOf(o)); });
     const qty = new Map<string, number>();
-    buildRecipeBook(shown, recipes, losses, () => ALL_STORES, unitsOf).forEach(c => c.products.forEach(p => p.storeQty.forEach(s => qty.set(s.store, (qty.get(s.store) || 0) + s.bucati))));
+    buildRecipeBook(shown, recipes, losses, () => ALL_STORES, effectiveUnitsOf).forEach(c => c.products.forEach(p => p.storeQty.forEach(s => qty.set(s.store, (qty.get(s.store) || 0) + s.bucati))));
     return [...qty.entries()].map(([store, bucati]) => ({ store, bucati, client: clientByStore.get(store) || "" }));
-  }, [mode, shown, recipes, losses, clientOf, unitsOf]);
+  }, [mode, shown, recipes, losses, clientOf, effectiveUnitsOf]);
 
   const stock = useStockFor(day);
   const other = useMemo(() => {
@@ -505,18 +521,6 @@ function BookPanel({ orders, recipes, losses, clientOf, unitsOf, day, source, fi
   const SUP_SOURCE = "doar bucățile cerute de comenzile ferme peste avans";
 
   // The four printouts: salad preparation, warehouse, end of line (per main partner), picking (per delivery point).
-  const methods = useQuery({
-    queryKey: ["retetar-packaging-methods"], staleTime: 5 * 60_000,
-    queryFn: async () => {
-      const rows: PackagingMethod[] = [];
-      while (true) {
-        const { data, error } = await supabaseCloud.from("packaging_methods").select("client_name, product_name, weight, units_per_case, tertiary_packaging").order("id").range(rows.length, rows.length + 999);
-        if (error) throw error;
-        rows.push(...(data || []));
-        if (!data || data.length < 1000) return rows;
-      }
-    },
-  });
   const seniorBoxes = useQuery({
     queryKey: ['retetar-senior-boxes'], staleTime: 5 * 60_000, retry: 1,
     queryFn: () => argusFetch<{ boxes: RecipeBox[]; checked: number }>('retetar_boxes'),

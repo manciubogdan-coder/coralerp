@@ -1,3 +1,5 @@
+import { packagingUnits } from '../../../supabase/functions/_shared/packagingRules';
+
 export type PackagingMethod = {
   client_name: string; product_name: string; weight: string;
   units_per_case: string; tertiary_packaging: string;
@@ -68,4 +70,11 @@ export function packagingQuantity(quantity: number, units: string) {
   const perCase = Number(units);
   if (perCase <= 0 || !Number.isFinite(quantity) || quantity < 0) return null;
   return { fullCases: Math.floor(quantity / perCase), looseUnits: quantity % perCase };
+}
+
+/** Recipe sheets use the same fallback as packing lists, without replacing an order/store value. */
+export function recipeOrderUnits(store: string | null, productName: string, recorded: string | null, methods: PackagingMethod[]) {
+  return packagingUnits(recorded) ?? packagingUnits(findOrderPackaging({
+    magazin: store ?? '', cantitate: 0, productie_produse: { nume: productName },
+  }, methods)?.units_per_case);
 }
